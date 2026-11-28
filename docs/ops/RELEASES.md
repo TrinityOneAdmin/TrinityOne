@@ -31,6 +31,10 @@ How we version and ship. Keep it short; update when the policy changes.
 
 ## Cutting a release
 
+> **For the ordered step-by-step (and the traps that bite every session — cut from `main` not
+> `integration`, the `versionName` line, `--skip-tests`/`--no-gw`, the a8 "Update now" step), read
+> [`DEPLOYMENT-RUNBOOK.md`](./DEPLOYMENT-RUNBOOK.md) first.** This section is the reference detail.
+
 Everything goes through **`scripts/release.sh`** (commit your code first — the web build deploys `git archive HEAD`, so uncommitted tracked edits silently don't ship).
 
 ```sh
