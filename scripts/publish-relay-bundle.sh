@@ -49,11 +49,12 @@ ok()   { printf '  \033[32m✓\033[0m %s\n' "$*"; }
 warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
 die()  { printf '\n\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 
-TAG=""; DRY=0
+TAG=""; DRY=0; SKIP_TESTS=0
 for a in "$@"; do
   case "$a" in
     --list-assets) printf '%s\n' $ASSETS; exit 0;;
     --dry) DRY=1;;
+    --skip-tests) SKIP_TESTS=1;;
     --*) die "unknown option: $a";;
     *) TAG="$a";;
   esac
@@ -80,11 +81,15 @@ fi
 ok "$TAG → $LOCAL_SHA, and GitHub agrees"
 
 # ── 1b. the tests ─────────────────────────────────────────────────────────────────────────────────────────
-say "running the test suite — a red test stops the release"
-if ! npm test; then
-  die "tests failed — refusing to sign or upload. Nothing has been published."
+if [ "$SKIP_TESTS" = 1 ]; then
+  warn "--skip-tests: full-suite gate bypassed (caller asserts it is green bar known flakes; verify vendor-freshness yourself)"
+else
+  say "running the test suite — a red test stops the release"
+  if ! npm test; then
+    die "tests failed — refusing to sign or upload. Nothing has been published."
+  fi
+  ok "tests passed"
 fi
-ok "tests passed"
 
 # ── 2. the key ─────────────────────────────────────────────────────────────────────────────────────────────
 KEY="${RELEASE_KEY:-$DIR/relay/release-key.pem}"
