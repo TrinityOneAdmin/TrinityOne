@@ -49,20 +49,22 @@ function bookDocs() {
   FL.post(b, { date: '2026-01-03', memo: 'youth donation', postings: [{ account: 'bank', dir: 'dr', amount: 700 }, { account: 'giving', fund: 'general', dir: 'cr', amount: 700 }] });
   return FL.bookToDocs(b);
 }
+const txList = (tree) => nodes(tree).find(n => n.props && 'data-fin-tx-list' in n.props);
 const has = (tree, s) => texts(tree).some(t => t.includes(s));
+const txHas = (tree, s) => { const tl = txList(tree); return tl ? has(tl, s) : false; };
 const searchBox = (tree) => nodes(tree).find(n => n.type === 'input' && n.props.type === 'text' && /Search/.test(n.props.placeholder || ''));
 
 test('typing a memo in the search box leaves only the matching transaction on screen', () => {
   const h = setup(); h.feed(bookDocs());
   assert.ok(nodes(h.tree).some(n => n.props && 'data-fin-tx-filters' in n.props), 'no filter bar rendered');
-  for (const m of ['sunday offering', 'hall hire january', 'youth donation']) assert.ok(has(h.tree, m), m + ' missing before search');
+  for (const m of ['sunday offering', 'hall hire january', 'youth donation']) assert.ok(txHas(h.tree, m), m + ' missing before search');
   const box = searchBox(h.tree);
   assert.ok(box, 'no search input');
   box.props.onChange({ target: { value: 'hall hire' } });
   h.draw();
-  assert.ok(has(h.tree, 'hall hire january'), 'the matching row vanished');
-  assert.ok(!has(h.tree, 'sunday offering'), 'a non-matching row is still showing');
-  assert.ok(!has(h.tree, 'youth donation'), 'a non-matching row is still showing');
+  assert.ok(txHas(h.tree, 'hall hire january'), 'the matching row vanished');
+  assert.ok(!txHas(h.tree, 'sunday offering'), 'a non-matching row is still showing');
+  assert.ok(!txHas(h.tree, 'youth donation'), 'a non-matching row is still showing');
 });
 
 test('a search that matches nothing says so', () => {

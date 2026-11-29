@@ -49,18 +49,20 @@ function bookDocs() {
   }
   return FL.bookToDocs(b);
 }
+const txList = (tree) => nodes(tree).find(n => n.props && 'data-fin-tx-list' in n.props);
 const has = (tree, s) => texts(tree).some(t => t.includes(s));
+const txHas = (tree, s) => { const tl = txList(tree); return tl ? has(tl, s) : false; };
 const nextBtn = (tree) => nodes(tree).find(n => n.type === 'button' && (n.kids || []).includes('Next'));
 
 test('55 transactions paginate: Page 1 of 2, then Next shows the remaining 5', () => {
   const h = setup(); h.feed(bookDocs());
   assert.ok(nodes(h.tree).some(n => n.props && 'data-fin-tx-pagination' in n.props), 'no pagination controls');
   assert.ok(texts(h.tree).join('').includes('Page 1 of 2'), 'not on Page 1 of 2');
-  assert.ok(has(h.tree, 'gift055') && has(h.tree, 'gift006'), 'page 1 should hold the newest 50 (gift055..gift006)');
-  assert.ok(!has(h.tree, 'gift005'), 'page 1 shows an entry that belongs on page 2');
+  assert.ok(txHas(h.tree, 'gift055') && txHas(h.tree, 'gift006'), 'page 1 should hold the newest 50 (gift055..gift006)');
+  assert.ok(!txHas(h.tree, 'gift005'), 'page 1 shows an entry that belongs on page 2');
   nextBtn(h.tree).props.onClick();
   h.draw();
   assert.ok(texts(h.tree).join('').includes('Page 2 of 2'), 'Next did not reach page 2');
-  assert.ok(has(h.tree, 'gift005') && has(h.tree, 'gift001'), 'page 2 missing the oldest entries');
-  assert.ok(!has(h.tree, 'gift055'), 'page 2 still shows page-1 entries');
+  assert.ok(txHas(h.tree, 'gift005') && txHas(h.tree, 'gift001'), 'page 2 missing the oldest entries');
+  assert.ok(!txHas(h.tree, 'gift055'), 'page 2 still shows page-1 entries');
 });

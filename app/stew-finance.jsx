@@ -3577,7 +3577,7 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
       {!_tabStripLifted && <FinTabStrip tab={tab} setTab={setTab} moreOpen={moreOpen} setMoreOpen={setMoreOpen} />}
 
       {/* ── TRANSACTIONS tab (default): recent transactions, then the Recurring-payments collapsible ── */}
-      {tab === 'transactions' && <div style={{ ...bkCard, marginBottom: 16, animation: 'lumenFade .25s ease both' }}>
+      {tab === 'transactions' && <div data-fin-tx-list style={{ ...bkCard, marginBottom: 16, animation: 'lumenFade .25s ease both' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
           <div style={{ ...bkSection, margin: 0 }}>Transactions{txFiltered.length !== book.journal.length ? <span style={{ fontWeight: 400, fontSize: 13, color: 'var(--ink-3)', marginLeft: 8 }}>{txFiltered.length} of {book.journal.length}</span> : <span style={{ fontWeight: 400, fontSize: 13, color: 'var(--ink-3)', marginLeft: 8 }}>{book.journal.length}</span>}</div>
           <div style={{ display: 'flex', gap: 8 }}>
