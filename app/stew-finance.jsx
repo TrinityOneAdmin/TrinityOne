@@ -3292,7 +3292,42 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
   }, [tick, fyStart]);
   const bank = React.useMemo(() => F.trialBalance(book), [tick]).rows.find(r => r.account === 'bank');
   const cash = bank ? bank.debit - bank.credit : 0;
-  const recent = React.useMemo(() => book.journal.slice(-16).reverse(), [tick]);
+  const [txSearch, setTxSearch] = React.useState('');
+  const [txDateRange, setTxDateRange] = React.useState('all');  // 'month' | 'quarter' | 'year' | 'all'
+  const [txAcctFilter, setTxAcctFilter] = React.useState('');   // account id or ''
+  const [txPage, setTxPage] = React.useState(0);
+  const TX_PAGE_SIZE = 50;
+  React.useEffect(() => { setTxPage(0); }, [txSearch, txAcctFilter, txDateRange]);
+  const txFiltered = React.useMemo(() => {
+    let items = book.journal.slice().reverse();
+    if (txSearch) {
+      const q = txSearch.toLowerCase();
+      items = items.filter(e => {
+        const v = booksEntryView(book, e);
+        return (v.memo && v.memo.toLowerCase().includes(q)) ||
+               (v.category && v.category.toLowerCase().includes(q)) ||
+               booksFmt(v.amount, book).includes(q);
+      });
+    }
+    if (txAcctFilter) {
+      items = items.filter(e => e.postings.some(p => p.account === txAcctFilter));
+    }
+    if (txDateRange !== 'all') {
+      const now = new Date();
+      let from;
+      if (txDateRange === 'month') { from = new Date(now.getFullYear(), now.getMonth(), 1); }
+      else if (txDateRange === 'quarter') { const qm = now.getMonth() - (now.getMonth() % 3); from = new Date(now.getFullYear(), qm, 1); }
+      else if (txDateRange === 'year') { from = new Date(now.getFullYear(), 0, 1); }
+      if (from) {
+        const fromISO = from.getFullYear() + '-' + String(from.getMonth() + 1).padStart(2, '0') + '-' + String(from.getDate()).padStart(2, '0');
+        items = items.filter(e => e.date >= fromISO);
+      }
+    }
+    return items;
+  }, [tick, txSearch, txAcctFilter, txDateRange]);
+  const txPageCount = Math.max(1, Math.ceil(txFiltered.length / TX_PAGE_SIZE));
+  const txPageClamped = Math.min(txPage, txPageCount - 1);
+  const txVisible = txFiltered.slice(txPageClamped * TX_PAGE_SIZE, (txPageClamped + 1) * TX_PAGE_SIZE);
   // PERF (#2 wiring): one journal pass per list instead of a per-row walk (invoiceStatus/billStatus were O(rows × journal)).
   // Gated on the active tab so the pass runs only for the tab on screen; keyed on `tick` + the side-doc list + the local day.
   const invoiceStatusMap = React.useMemo(() => (tab === 'invoices' && F.invoiceStatuses) ? F.invoiceStatuses(invoices, book.journal, booksTodayISO()) : null, [tick, tab, invoices, booksTodayISO()]);
@@ -3491,16 +3526,51 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
       {/* ── TRANSACTIONS tab (default): recent transactions, then the Recurring-payments collapsible ── */}
       {tab === 'transactions' && <div style={{ ...bkCard, marginBottom: 16, animation: 'lumenFade .25s ease both' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-          <div style={{ ...bkSection, margin: 0 }}>Recent transactions</div>
+          <div style={{ ...bkSection, margin: 0 }}>Transactions{txFiltered.length !== book.journal.length ? <span style={{ fontWeight: 400, fontSize: 13, color: 'var(--ink-3)', marginLeft: 8 }}>{txFiltered.length} of {book.journal.length}</span> : <span style={{ fontWeight: 400, fontSize: 13, color: 'var(--ink-3)', marginLeft: 8 }}>{book.journal.length}</span>}</div>
           <div style={{ display: 'flex', gap: 8 }}>
             {/* Share statement moved to the Finance header (reachable from any tab); only Export CSV stays here. */}
             <button onClick={exportCsv} title="Download all transactions as a spreadsheet (CSV) file" style={{ ...bkRowBtn, border: '1px solid var(--line)', background: 'transparent', borderRadius: 9, padding: '6px 11px', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12.5, color: 'var(--ink)', minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>Export CSV</button>
           </div>
         </div>
         {exported ? <div role="status" style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--ink-2)', margin: '-4px 0 10px' }}>{exported}</div> : null}
-        {recent.length === 0 && <div style={{ color: 'var(--ink-3)', fontSize: 14, padding: '10px 0' }}>No transactions yet — record your first with the button above.</div>}
-        {recent.map(e => { const v = booksEntryView(book, e); return (
-          <div key={e.seq} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 0', borderTop: '1px solid var(--line)', flexWrap: 'wrap' }}>
+        <div data-fin-tx-filters style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12, alignItems: 'center' }}>
+          <input
+            type="text"
+            placeholder="Search transactions…"
+            value={txSearch}
+            onChange={e => setTxSearch(e.target.value)}
+            style={{ ...bkFld, flex: 1, minWidth: 160, height: 38, fontSize: 13 }}
+          />
+          <select
+            value={txDateRange}
+            onChange={e => setTxDateRange(e.target.value)}
+            style={{ ...bkFld, flex: 'none', width: 'auto', minWidth: 120, height: 38, fontSize: 13, cursor: 'pointer' }}
+          >
+            <option value="all">All dates</option>
+            <option value="month">This month</option>
+            <option value="quarter">This quarter</option>
+            <option value="year">This year</option>
+          </select>
+          <select
+            value={txAcctFilter}
+            onChange={e => setTxAcctFilter(e.target.value)}
+            style={{ ...bkFld, flex: 'none', width: 'auto', minWidth: 140, height: 38, fontSize: 13, cursor: 'pointer' }}
+          >
+            <option value="">All accounts</option>
+            {[...book.accounts.values()].sort((a, b) => (a.code || '').localeCompare(b.code || '')).map(a =>
+              <option key={a.id} value={a.id}>{a.name}</option>
+            )}
+          </select>
+        </div>
+        {!narrow && <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 0', borderBottom: '2px solid var(--line)', fontSize: 11.5, fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '.5px' }}>
+          <div style={{ flex: 1, minWidth: 0 }}>Description</div>
+          <div style={{ width: 100, textAlign: 'right', flexShrink: 0 }}>Amount</div>
+          <div style={{ width: 140, textAlign: 'right', flexShrink: 0 }}>Actions</div>
+        </div>}
+        {txVisible.length === 0 && txFiltered.length === 0 && book.journal.length === 0 && <div style={{ color: 'var(--ink-3)', fontSize: 14, padding: '10px 0' }}>No transactions yet — record your first with the button above.</div>}
+        {txFiltered.length === 0 && book.journal.length > 0 && <div style={{ color: 'var(--ink-3)', fontSize: 14, padding: '10px 0' }}>No transactions match your filters.</div>}
+        {txVisible.map((e, idx) => { const v = booksEntryView(book, e); return (
+          <div key={e.seq} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 0', borderTop: '1px solid var(--line)', flexWrap: 'wrap', background: idx % 2 === 0 ? 'transparent' : 'color-mix(in oklab, var(--paper) 50%, var(--surface))' }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontWeight: 700, fontSize: 14, textDecoration: v.wasReversed ? 'line-through' : 'none', opacity: v.wasReversed ? .6 : 1 }}>{v.category}{v.memo ? <span style={{ color: 'var(--ink-3)', fontWeight: 400 }}> · {v.memo}</span> : ''}{v.wasReversed ? <span style={{ color: 'var(--ink-3)', fontWeight: 400, fontSize: 12, marginLeft: 6 }}>reversed</span> : ''}</div>
               <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>{v.date}{v.fund && v.fund !== 'general' ? ' · ' + ((book.funds.get(v.fund) || {}).name || v.fund) : ''}</div>
@@ -3517,6 +3587,11 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
             {!v.isReversal && !v.wasReversed && <button title="Reverse this entry" aria-label="Reverse this entry" onClick={() => setPendingReverse(e.seq)} style={{ ...bkRowIconBtn, border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--ink-3)', fontSize: 15, padding: 4 }}>↩</button>}
           </div>
         ); })}
+        {txPageCount > 1 && <div data-fin-tx-pagination style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, padding: '14px 0 4px', borderTop: '1px solid var(--line)' }}>
+          <button onClick={() => setTxPage(p => Math.max(0, p - 1))} disabled={txPageClamped === 0} style={{ ...bkRowBtn, border: '1px solid var(--line)', background: 'transparent', borderRadius: 8, padding: '0 14px', cursor: txPageClamped === 0 ? 'default' : 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 13, color: 'var(--ink)', opacity: txPageClamped === 0 ? 0.4 : 1 }}>Previous</button>
+          <span style={{ fontSize: 13, color: 'var(--ink-3)', fontFamily: 'var(--font-ui)' }}>Page {txPageClamped + 1} of {txPageCount}</span>
+          <button onClick={() => setTxPage(p => Math.min(txPageCount - 1, p + 1))} disabled={txPageClamped >= txPageCount - 1} style={{ ...bkRowBtn, border: '1px solid var(--line)', background: 'transparent', borderRadius: 8, padding: '0 14px', cursor: txPageClamped >= txPageCount - 1 ? 'default' : 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 13, color: 'var(--ink)', opacity: txPageClamped >= txPageCount - 1 ? 0.4 : 1 }}>Next</button>
+        </div>}
       </div>}
       {pendingReverse != null ? <window.SkConfirm icon="refresh" title="Reverse this entry?" body="It posts a matching reversal, which members see on shared statements. The original stays in the ledger." confirmLabel="Reverse" onConfirm={() => { undo(pendingReverse); setPendingReverse(null); }} onCancel={() => setPendingReverse(null)} /> : null}
 
