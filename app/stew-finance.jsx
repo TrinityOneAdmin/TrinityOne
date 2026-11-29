@@ -225,6 +225,8 @@ function booksEntryView(book, e) {
 const bkFld = { width: '100%', boxSizing: 'border-box', height: 44, padding: '0 13px', borderRadius: 11, border: '1px solid var(--line)', background: 'var(--surface)', outline: 'none', fontSize: 14.5, color: 'var(--ink)', fontFamily: 'var(--font-ui)' };
 const bkLbl = { fontSize: 11.5, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.5px', margin: '0 0 6px', display: 'block', textTransform: 'uppercase' };
 const bkCard = { background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 16, padding: 18 };
+// Small uppercase label for the summary dashboard cards (To collect / To pay / Recent activity).
+const bkDashLbl = { fontSize: 11.5, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.5px', textTransform: 'uppercase' };
 // Inline action buttons in the LIST ROWS (Correct, Edit, Archive, Mark paid, Approve, PDF, Credit note…) sit
 // several to a row and were ~24-30px tall — below a phone tap target. These tokens give each a real ≥44px
 // hit area (centred), as ONE source of truth so a point-of-use test can assert the size in one place. Spread
@@ -3330,6 +3332,9 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
   const txVisible = txFiltered.slice(txPageClamped * TX_PAGE_SIZE, (txPageClamped + 1) * TX_PAGE_SIZE);
   // PERF (#2 wiring): one journal pass per list instead of a per-row walk (invoiceStatus/billStatus were O(rows × journal)).
   // Gated on the active tab so the pass runs only for the tab on screen; keyed on `tick` + the side-doc list + the local day.
+  // Dashboard (summary tab): what is still owed TO the church and BY it. Voided bills are not owed.
+  const openInvs = React.useMemo(() => (F.openInvoices ? F.openInvoices(invoices, book.journal, booksTodayISO()) : []), [tick, invoices]);
+  const openBls = React.useMemo(() => (F.openBills ? F.openBills(bills.filter(b => !b.voided), book.journal, booksTodayISO()) : []), [tick, bills]);
   const invoiceStatusMap = React.useMemo(() => (tab === 'invoices' && F.invoiceStatuses) ? F.invoiceStatuses(invoices, book.journal, booksTodayISO()) : null, [tick, tab, invoices, booksTodayISO()]);
   const billStatusMap = React.useMemo(() => (tab === 'bills' && F.billStatuses) ? F.billStatuses(bills, book.journal, booksTodayISO()) : null, [tick, tab, bills, booksTodayISO()]);
   // ORPHAN bills (CLAUDE.md "a control must not report work it did not do"): a bill whose RECEIVE entry is absent
@@ -3489,7 +3494,7 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
             ))}
           </div>
         </div>
-        {monthlyIE.length > 0 && window.stewIsFinanceApp && window.stewIsFinanceApp() && (() => {
+        {monthlyIE.length > 0 && (() => {
           const max = Math.max(1, ...monthlyIE.map(m => Math.max(m.income, m.spending)));
           const W = 320, H = 200, padL = 8, padR = 8, padT = 24, padB = 32;
           const cw = (W - padL - padR) / monthlyIE.length;
@@ -3519,6 +3524,37 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
             </div>
           );
         })()}
+        {(openInvs.length > 0 || openBls.length > 0) && <div style={{ display: 'grid', gridTemplateColumns: narrow ? '1fr' : '1fr 1fr', gap: 12, marginBottom: 16 }}>
+          <button data-fin-to-collect onClick={() => setTab('invoices')} style={{ ...bkCard, cursor: 'pointer', textAlign: 'left', border: '1px solid var(--line)' }}>
+            <div style={{ ...bkDashLbl, margin: '0 0 6px' }}>To collect</div>
+            {openInvs.length > 0 ? <>
+              <div style={{ fontSize: 22, fontWeight: 800, fontFamily: 'var(--font-display, var(--font-ui))', color: 'var(--sage, #4f7a5e)' }}>{booksFmt(openInvs.reduce((s, x) => s + x.outstanding, 0), book)}</div>
+              <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 4 }}>{openInvs.length} open invoice{openInvs.length !== 1 ? 's' : ''}{openInvs.length > 0 ? ' · oldest due ' + openInvs.reduce((o, x) => !o || x.invoice.due < o ? x.invoice.due : o, '') : ''}</div>
+            </> : <div style={{ fontSize: 13, color: 'var(--ink-3)' }}>No outstanding invoices</div>}
+          </button>
+          <button data-fin-to-pay onClick={() => setTab('bills')} style={{ ...bkCard, cursor: 'pointer', textAlign: 'left', border: '1px solid var(--line)' }}>
+            <div style={{ ...bkDashLbl, margin: '0 0 6px' }}>To pay</div>
+            {openBls.length > 0 ? <>
+              <div style={{ fontSize: 22, fontWeight: 800, fontFamily: 'var(--font-display, var(--font-ui))', color: 'var(--clay-deep, #b4462f)' }}>{booksFmt(openBls.reduce((s, x) => s + x.outstanding, 0), book)}</div>
+              <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 4 }}>{openBls.length} open bill{openBls.length !== 1 ? 's' : ''}{openBls.length > 0 ? ' · next due ' + openBls.reduce((n, x) => !n || x.bill.due < n ? x.bill.due : n, '') : ''}</div>
+            </> : <div style={{ fontSize: 13, color: 'var(--ink-3)' }}>No outstanding bills</div>}
+          </button>
+        </div>}
+        {book.journal.length > 0 && <div style={{ ...bkCard, marginBottom: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <div style={{ ...bkDashLbl, margin: 0 }}>Recent activity</div>
+            <button onClick={() => setTab('transactions')} style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12, color: 'var(--clay)', padding: 0 }}>See all →</button>
+          </div>
+          {book.journal.slice(-5).reverse().map(e => { const v = booksEntryView(book, e); return (
+            <div key={e.seq} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '7px 0', borderTop: '1px solid var(--line)', fontSize: 13 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ fontWeight: 600 }}>{v.category}</span>
+                {v.memo ? <span style={{ color: 'var(--ink-3)', fontWeight: 400 }}> · {v.memo}</span> : null}
+              </div>
+              <div style={{ fontWeight: 700, color: v.isTransfer ? 'var(--ink-3)' : (v.inflow ? 'var(--sage, #4f7a5e)' : 'var(--clay-deep, #b4462f)'), whiteSpace: 'nowrap', marginLeft: 12 }}>{v.isTransfer ? '' : (v.inflow ? '+' : '−')}{booksFmt(v.amount, book)}</div>
+            </div>
+          ); })}
+        </div>}
       </> : null}
 
       {!_tabStripLifted && <FinTabStrip tab={tab} setTab={setTab} moreOpen={moreOpen} setMoreOpen={setMoreOpen} />}
