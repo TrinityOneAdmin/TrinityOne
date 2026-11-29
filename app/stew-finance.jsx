@@ -3670,13 +3670,33 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
               <span>{label}</span><span style={{ fontWeight: bold ? 800 : 700 }}>{booksFmt(val, book)}</span>
             </div>
           );
+          const rptLine = (label, val, opts = {}) => {
+            const { bold, indent, rule, doubleRule, accountId } = opts;
+            return (
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5, padding: '4px 0',
+                fontWeight: bold ? 800 : 400, paddingLeft: indent ? 20 : 0,
+                borderTop: rule ? '1px solid var(--line)' : 'none',
+                borderBottom: doubleRule ? '3px double var(--ink-2)' : 'none',
+                marginTop: rule || doubleRule ? 4 : 0 }}>
+                {accountId ? <button onClick={() => { setTxAcctFilter(accountId); setTab('transactions'); }} style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: 'inherit', fontSize: 'inherit', fontWeight: 'inherit', color: 'var(--clay)', padding: 0, textDecoration: 'underline', textDecorationColor: 'color-mix(in oklab, var(--clay) 40%, transparent)', textAlign: 'left' }}>{label}</button> : <span>{label}</span>}
+                <span style={{ fontWeight: bold ? 800 : 700, fontFamily: 'var(--font-ui)', fontVariantNumeric: 'tabular-nums' }}>{booksFmt(val, book)}</span>
+              </div>
+            );
+          };
+          const sectionHead = (title) => (
+            <div style={{ fontWeight: 800, fontSize: 13, fontFamily: 'var(--font-display, var(--font-ui))', color: 'var(--ink)', textTransform: 'uppercase', letterSpacing: '.5px', borderBottom: '2px solid var(--ink-2)', padding: '12px 0 4px', marginTop: 16, marginBottom: 2 }}>{title}</div>
+          );
           const kindOf = r => r.kind === 'restricted' ? ' · restricted' : r.kind === 'designated' ? ' · designated' : '';
           return (
           <div style={{ marginTop: 12 }}>
-            <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', marginBottom: 9 }}>
+            <style>{`@media print {
+  [data-fin-report-print-hide] { display: none !important; }
+  body { background: white !important; }
+}`}</style>
+            <div data-fin-report-print-hide style={{ display: 'flex', gap: 7, flexWrap: 'wrap', marginBottom: 9 }}>
               {FIN_REPORT_PRESETS.map(p => chip(rptPreset === p.key, () => setRptPreset(p.key), p.label, p.key))}
             </div>
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 12 }}>
+            <div data-fin-report-print-hide style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 12 }}>
               <div style={{ flex: '0 0 auto' }}>
                 <label style={bkLbl}>Period</label>
                 <select value={rptPeriod} onChange={e => setRptPeriod(e.target.value)} aria-label="Report period" style={{ ...bkFld, width: 'auto', minWidth: 170 }}>
@@ -3703,13 +3723,29 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
             <div style={{ fontWeight: 800, fontSize: 14, margin: '2px 0 2px', fontFamily: 'var(--font-display, var(--font-ui))' }}>{rptDef.label}</div>
             <div style={{ color: 'var(--ink-3)', fontSize: 12.5, marginBottom: 8 }}>{rptRange.label}</div>
 
-            {m.summary && (<div style={{ marginBottom: 8 }}>
-              {line('Total income', m.summary.income)}{line('Total spending', m.summary.expenditure)}{line(m.summary.surplus < 0 ? 'Deficit' : 'Surplus', m.summary.surplus, true)}
+            {m.summary && (<div style={{ marginBottom: 12 }}>
+              {rptLine('Total income', m.summary.income)}
+              {rptLine('Total expenditure', m.summary.expenditure)}
+              {rptLine(m.summary.surplus < 0 ? 'Deficit' : 'Surplus', m.summary.surplus, { bold: true, rule: true })}
             </div>)}
-            {m.income && m.income.length ? <div style={{ marginBottom: 8 }}><div style={{ ...bkLbl, margin: '6px 0 2px' }}>Income by category</div>{m.income.map(r => <div key={r.account}>{line(r.name, r.amount)}</div>)}</div> : null}
-            {m.spending && m.spending.length ? <div style={{ marginBottom: 8 }}><div style={{ ...bkLbl, margin: '6px 0 2px' }}>Spending by category</div>{m.spending.map(r => <div key={r.account}>{line(r.name, r.amount)}</div>)}</div> : null}
-            {m.givingFund && m.givingFund.length ? <div style={{ marginBottom: 8 }}><div style={{ ...bkLbl, margin: '6px 0 2px' }}>Giving by fund</div>{m.givingFund.map(r => <div key={r.fund}>{line(r.name + kindOf(r), r.amount)}</div>)}</div> : null}
-            {m.funds && m.funds.length ? <div style={{ marginBottom: 8 }}><div style={{ ...bkLbl, margin: '6px 0 2px' }}>Fund balances (closing)</div>{m.funds.map(r => <div key={r.fund}>{line(r.name + kindOf(r), r.balance)}</div>)}</div> : null}
+            {m.income && m.income.length ? <div style={{ marginBottom: 12 }}>
+              {sectionHead('Income')}
+              {m.income.map(r => <div key={r.account}>{rptLine(r.name, r.amount, { indent: true, accountId: r.account })}</div>)}
+              {rptLine('Total income', m.summary ? m.summary.income : m.income.reduce((s, r) => s + r.amount, 0), { bold: true, rule: true })}
+            </div> : null}
+            {m.spending && m.spending.length ? <div style={{ marginBottom: 12 }}>
+              {sectionHead('Expenditure')}
+              {m.spending.map(r => <div key={r.account}>{rptLine(r.name, r.amount, { indent: true, accountId: r.account })}</div>)}
+              {rptLine('Total expenditure', m.summary ? m.summary.expenditure : m.spending.reduce((s, r) => s + r.amount, 0), { bold: true, rule: true })}
+            </div> : null}
+            {m.givingFund && m.givingFund.length ? <div style={{ marginBottom: 12 }}>
+              {sectionHead('Giving by fund')}
+              {m.givingFund.map(r => <div key={r.fund}>{rptLine(r.name + kindOf(r), r.amount, { indent: true })}</div>)}
+            </div> : null}
+            {m.funds && m.funds.length ? <div style={{ marginBottom: 12 }}>
+              {sectionHead('Fund balances')}
+              {m.funds.map(r => <div key={r.fund}>{rptLine(r.name + kindOf(r), r.balance, { indent: true })}</div>)}
+            </div> : null}
             {m.fundMovements && m.fundMovements.length ? (
               <div style={{ marginBottom: 8 }}>
                 <div style={{ ...bkLbl, margin: '6px 0 4px' }}>Fund movements</div>
@@ -3740,22 +3776,32 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
               </div>
             ) : null}
             {m.receipts ? (() => { const rp = m.receipts; return (
-              <div style={{ marginBottom: 8 }}>
-                <div style={{ ...bkLbl, margin: '6px 0 2px' }}>Receipts</div>
-                {rp.receipts.map(r => <div key={r.account}>{line(r.name, r.amount)}</div>)}
-                {line('Total receipts', rp.totalReceipts, true)}
-                <div style={{ ...bkLbl, margin: '10px 0 2px' }}>Payments</div>
-                {rp.payments.map(r => <div key={r.account}>{line(r.name, r.amount)}</div>)}
-                {line('Total payments', rp.totalPayments, true)}
-                <div style={{ borderTop: '1px solid var(--line)', marginTop: 6, paddingTop: 4 }}>{line('Net cash movement', rp.net, true)}{line('Cash at start', rp.openingCash)}{line('Cash at end', rp.closingCash)}</div>
+              <div style={{ marginBottom: 12 }}>
+                {sectionHead('Receipts')}
+                {rp.receipts.map(r => <div key={r.account}>{rptLine(r.name, r.amount, { indent: true, accountId: r.account })}</div>)}
+                {rptLine('Total receipts', rp.totalReceipts, { bold: true, rule: true })}
+                {sectionHead('Payments')}
+                {rp.payments.map(r => <div key={r.account}>{rptLine(r.name, r.amount, { indent: true, accountId: r.account })}</div>)}
+                {rptLine('Total payments', rp.totalPayments, { bold: true, rule: true })}
+                <div style={{ marginTop: 12, paddingTop: 8, borderTop: '2px solid var(--ink-2)' }}>
+                  {rptLine('Net cash movement', rp.net, { bold: true })}
+                  {rptLine('Cash at start', rp.openingCash)}
+                  {rptLine('Cash at end', rp.closingCash, { bold: true, doubleRule: true })}
+                </div>
               </div>
             ); })() : null}
-            {m.balance ? <div style={{ marginBottom: 8 }}><div style={{ ...bkLbl, margin: '6px 0 2px' }}>Balance sheet</div>{line('Assets', m.balance.assets)}{line('Liabilities', m.balance.liabilities)}{line('Net funds', m.balance.funds, true)}</div> : null}
+            {m.balance ? <div style={{ marginBottom: 12 }}>
+              {sectionHead('Balance sheet')}
+              {rptLine('Assets', m.balance.assets, { indent: true })}
+              {rptLine('Liabilities', m.balance.liabilities, { indent: true })}
+              {rptLine('Net funds', m.balance.funds, { bold: true, doubleRule: true })}
+            </div> : null}
 
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--line)' }}>
+            <div data-fin-report-print-hide style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--line)' }}>
               <button onClick={exportReportPdf} title="Download this report as a PDF to print or share" style={{ border: '1px solid var(--line)', background: 'transparent', borderRadius: 9, padding: '6px 11px', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12.5, color: 'var(--ink)', minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>Export PDF</button>
               <button onClick={exportReportCsv} title="Download this report as a spreadsheet (CSV) file" style={{ border: '1px solid var(--line)', background: 'transparent', borderRadius: 9, padding: '6px 11px', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12.5, color: 'var(--ink)', minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>Export CSV</button>
               <button onClick={exportReportHtml} title="Download this report as a printable web page" style={{ border: '1px solid var(--line)', background: 'transparent', borderRadius: 9, padding: '6px 11px', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12.5, color: 'var(--ink)', minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>Export HTML</button>
+              <button onClick={() => window.print()} title="Print this report" style={{ border: '1px solid var(--line)', background: 'transparent', borderRadius: 9, padding: '6px 11px', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12.5, color: 'var(--ink)', minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>Print</button>
             </div>
             {rptFlash ? <div role="status" style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--ink-2)', marginTop: 8 }}>{rptFlash}</div> : null}
           </div>
