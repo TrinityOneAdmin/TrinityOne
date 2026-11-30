@@ -915,7 +915,7 @@ function BooksBudgetReport({ book, F, budget, from, to }) {
     fundName: r.fund ? ((book.funds.get(r.fund) || {}).name || r.fund) : '',
   }));
   if (!rows.length) return (
-    <div style={{ textAlign: 'center', padding: '32px 20px', color: 'var(--ink-3)', animation: 'lumenFade .3s ease both' }}><div style={{ fontSize: 32, marginBottom: 8, opacity: 0.5 }}>📊</div><div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>No budget set</div><div style={{ fontSize: 13, lineHeight: 1.5, maxWidth: 320, margin: '0 auto' }}>Tap Edit budget to plan income and spending by category.</div></div>
+    <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--ink-3)', animation: 'lumenFade .3s ease both' }}><div style={{ fontSize: 32, marginBottom: 16, opacity: 0.5 }}>📊</div><div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>No budget set</div><div style={{ fontSize: 13, lineHeight: 1.5, maxWidth: 320, margin: '0 auto' }}>Tap Edit budget to plan income and spending by category.</div></div>
   );
   return (
     <div>
@@ -2451,6 +2451,7 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
       if (e.key === 'n' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); setRecording(true); }
       if (e.key === '/' && tab === 'transactions') { e.preventDefault(); const el = document.querySelector('[data-fin-tx-search]'); if (el) el.focus(); }
       if (e.key === '?') { setShowShortcuts(sh => !sh); }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const keys = FIN_TABS.map(t => t.key); const i = keys.indexOf(tab); if (i < 0) return; const next = e.key === 'ArrowLeft' ? (i > 0 ? i - 1 : keys.length - 1) : (i < keys.length - 1 ? i + 1 : 0); e.preventDefault(); setTab(keys[next]); }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
@@ -3621,7 +3622,7 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
           <div style={{ width: 100, textAlign: 'right', flexShrink: 0 }}>Amount</div>
           <div style={{ width: 140, textAlign: 'right', flexShrink: 0 }}>Actions</div>
         </div>}
-        {txVisible.length === 0 && txFiltered.length === 0 && book.journal.length === 0 && <div style={{ textAlign: 'center', padding: '32px 20px', color: 'var(--ink-3)', animation: 'lumenFade .3s ease both' }}><div style={{ fontSize: 32, marginBottom: 8, opacity: 0.5 }}>📒</div><div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>No transactions yet</div><div style={{ fontSize: 13, lineHeight: 1.5, maxWidth: 320, margin: '0 auto' }}>Record your first transaction to start tracking income and spending.</div></div>}
+        {txVisible.length === 0 && txFiltered.length === 0 && book.journal.length === 0 && <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--ink-3)', animation: 'lumenFade .3s ease both' }}><div style={{ fontSize: 32, marginBottom: 16, opacity: 0.5 }}>📒</div><div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>No transactions yet</div><div style={{ fontSize: 13, lineHeight: 1.5, maxWidth: 320, margin: '0 auto' }}>Record your first transaction to start tracking income and spending.</div></div>}
         {txFiltered.length === 0 && book.journal.length > 0 && <div style={{ color: 'var(--ink-3)', fontSize: 14, padding: '10px 0' }}>No transactions match your filters.</div>}
         {txVisible.map((e, idx) => { const v = booksEntryView(book, e); return (
           <div key={e.seq} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 0', borderTop: '1px solid var(--line)', flexWrap: 'wrap', background: idx % 2 === 0 ? 'transparent' : 'color-mix(in oklab, var(--paper) 50%, var(--surface))' }}>
@@ -4034,7 +4035,7 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
           return (
           <div style={{ marginTop: 12 }}>
             {invFlash ? <div role="status" style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--ink-2)', margin: '0 0 8px' }}>{invFlash}</div> : null}
-            {rows.length === 0 && <div style={{ textAlign: 'center', padding: '32px 20px', color: 'var(--ink-3)', animation: 'lumenFade .3s ease both' }}><div style={{ fontSize: 32, marginBottom: 8, opacity: 0.5 }}>📄</div><div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>No invoices yet</div><div style={{ fontSize: 13, lineHeight: 1.5, maxWidth: 320, margin: '0 auto' }}>Raise one for facility hire or any amount owed to the church.</div></div>}
+            {rows.length === 0 && <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--ink-3)', animation: 'lumenFade .3s ease both' }}><div style={{ fontSize: 32, marginBottom: 16, opacity: 0.5 }}>📄</div><div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>No invoices yet</div><div style={{ fontSize: 13, lineHeight: 1.5, maxWidth: 320, margin: '0 auto' }}>Raise one for facility hire or any amount owed to the church.</div></div>}
             {rows.map(inv => {
               const status = inv.credit ? 'credit' : (invoiceStatusMap ? invoiceStatusMap.get(inv.id) : F.invoiceStatus(inv, today, book.journal));
               const total = F.invoiceTotal(inv);
@@ -4083,7 +4084,7 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
             <div style={{ color: 'var(--ink-3)', fontSize: 12.5, marginBottom: 8 }}>Recording a bill books the expense now (accrual) and tracks what is owed. A bill must be <b>approved</b> before it can be paid{billApprovalMode === 'dual' ? ' — dual control is on, so a DIFFERENT finance steward than the one who recorded it must approve it (you cannot approve your own bill).' : '.'}</div>
             {hasRemoved ? <button onClick={() => setShowRemovedBills(v => !v)} style={{ border: '1px solid var(--line)', background: 'transparent', borderRadius: 8, padding: '4px 10px', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12, color: 'var(--ink-3)', marginBottom: 8 }}>{showRemovedBills ? 'Hide removed bills' : 'Show removed bills'}</button> : null}
             {billFlash ? <div role="status" style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--ink-2)', margin: '0 0 8px' }}>{billFlash}</div> : null}
-            {rows.length === 0 && <div style={{ textAlign: 'center', padding: '32px 20px', color: 'var(--ink-3)', animation: 'lumenFade .3s ease both' }}><div style={{ fontSize: 32, marginBottom: 8, opacity: 0.5 }}>📋</div><div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>No bills yet</div><div style={{ fontSize: 13, lineHeight: 1.5, maxWidth: 320, margin: '0 auto' }}>Record a bill you have received — approval and payment tracking are built in.</div></div>}
+            {rows.length === 0 && <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--ink-3)', animation: 'lumenFade .3s ease both' }}><div style={{ fontSize: 32, marginBottom: 16, opacity: 0.5 }}>📋</div><div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>No bills yet</div><div style={{ fontSize: 13, lineHeight: 1.5, maxWidth: 320, margin: '0 auto' }}>Record a bill you have received — approval and payment tracking are built in.</div></div>}
             {rows.map(bill => {
               const status = billStatusMap ? billStatusMap.get(bill.id) : F.billStatus(bill, today, book.journal);
               const approved = F.isBillApproved(bill, { mode: billApprovalMode, approvals: billApprovals, recordedBy: bill.by || '' });
@@ -4169,7 +4170,7 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
       {showShortcuts && <div onClick={() => setShowShortcuts(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.4)', zIndex: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', animation: 'lumenFade .15s ease both' }}>
         <div style={{ ...bkCard, maxWidth: 320, width: '90%', boxShadow: 'var(--shadow-lg, 0 8px 32px rgba(0,0,0,.18))' }} onClick={e => e.stopPropagation()}>
           <div style={{ fontWeight: 800, fontSize: 15, fontFamily: 'var(--font-display, var(--font-ui))', marginBottom: 12 }}>Keyboard shortcuts</div>
-          {[['N', 'New transaction'], ['/', 'Search transactions'], ['?', 'Toggle this help']].map(([key, desc]) => (
+          {[['N', 'New transaction'], ['/', 'Search transactions'], ['← →', 'Switch tabs'], ['?', 'Toggle this help']].map(([key, desc]) => (
             <div key={key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', borderTop: '1px solid var(--line)', fontSize: 13 }}>
               <span>{desc}</span>
               <kbd style={{ background: 'var(--surface, #f5f0e8)', border: '1px solid var(--line)', borderRadius: 4, padding: '2px 8px', fontSize: 12, fontFamily: 'var(--font-ui)', fontWeight: 700 }}>{key}</kbd>

@@ -100,14 +100,14 @@ test('every tab is reachable via the strip and reveals its own panel', () => {
     assert.ok(h.button(probe), 'reaching "' + key + '" did not reveal its panel (no "' + probe + '")');
   }
   h.goTab('transactions');
-  assert.match(h.screen(), /Recent transactions/, 'reaching Transactions did not show the recent-transactions list');
+  assert.match(h.screen(), /Transactions \d/, 'reaching Transactions did not show the transactions list');
 });
 
-test('the DEFAULT tab is Transactions (the recent-transactions list), not any other panel', () => {
+test('the DEFAULT tab is Transactions (the transactions list), not any other panel', () => {
   const h = setup();
   h.draw();
-  h.feedItems(seedItems());   // a real book so the recent list has a row
-  assert.match(h.screen(), /Recent transactions/, 'the recent-transactions card is not shown by default — Transactions is not the default tab');
+  h.feedItems(seedItems());   // a real book so the list has a row
+  assert.match(h.screen(), /Transactions \d/, 'the transactions card is not shown by default — Transactions is not the default tab');
   assert.ok(!h.button('Export PDF'), 'the Reports panel is showing by default — only its tab should reveal it');
   assert.ok(!h.button('Add account'), 'the Accounts & funds panel is showing by default — only its tab should reveal it');
   assert.ok(!h.button('New bill'), 'the Bills panel is showing by default — only its tab should reveal it');
@@ -122,7 +122,7 @@ test('selecting a tab shows THAT panel and hides the others', () => {
   h.goTab('reports');
   assert.ok(h.button('Export PDF'), 'the Reports tab did not reveal the Reports panel (no Export PDF)');
   assert.ok(!h.button('Add account'), 'the Accounts & funds panel is still showing on the Reports tab');
-  assert.ok(!/Recent transactions/.test(h.screen()), 'the Transactions panel is still showing on the Reports tab');
+  assert.ok(!/Transactions \d/.test(h.screen()), 'the Transactions panel is still showing on the Reports tab');
 
   h.goTab('accounts');
   assert.ok(h.button('Add account'), 'the Accounts & funds tab did not reveal its panel (no Add account)');
@@ -133,7 +133,7 @@ test('selecting a tab shows THAT panel and hides the others', () => {
   assert.ok(!h.button('Add account'), 'the Accounts & funds panel is still showing on the Bills tab');
 
   h.goTab('transactions');
-  assert.match(h.screen(), /Recent transactions/, 'returning to the Transactions tab did not bring the recent list back');
+  assert.match(h.screen(), /Transactions \d/, 'returning to the Transactions tab did not bring the transactions list back');
   assert.ok(!h.button('New bill'), 'the Bills panel is still showing on the Transactions tab');
 });
 

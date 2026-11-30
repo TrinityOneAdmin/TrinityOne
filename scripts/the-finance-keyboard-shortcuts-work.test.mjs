@@ -45,6 +45,16 @@ test('N typed into an input does not open the dialog', () => {
   assert.equal(hasRecord(h.tree), false);
 });
 
+test('ArrowRight advances to the next tab, ArrowLeft goes back', () => {
+  const h = setup();
+  const tabStrip = () => nodes(h.tree).find(n => typeof n.type === 'function' && n.type.name === 'FinTabStrip');
+  assert.equal(tabStrip().props.tab, 'transactions', 'default tab should be transactions');
+  key(h, 'ArrowRight');
+  assert.equal(tabStrip().props.tab, 'reports', 'ArrowRight from transactions should go to reports');
+  key(h, 'ArrowLeft');
+  assert.equal(tabStrip().props.tab, 'transactions', 'ArrowLeft from reports should go back to transactions');
+});
+
 test('pressing ? shows the shortcuts overlay and ? again hides it', () => {
   const h = setup();
   assert.equal(hasText(h.tree, 'Keyboard shortcuts'), false);
