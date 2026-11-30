@@ -651,7 +651,8 @@ function shareCardFontsIn() {
 // Draw the card for `verse` in style `st` (a CARD_STYLES entry). Returns { bytes (PNG), layout, fontsOk }. Throws if the
 // canvas cannot produce one. `comment`: the member's thoughts, drawn under the reference ('' for none).
 let _layoutCache = { key: '', layout: null };
-async function shareCardRender(verse, st, probe, comment) {
+// `opts` (optional): { stencil: a stencil id or entry (default 'stars'), color: the motif's colour (default the card's text colour) }.
+async function shareCardRender(verse, st, probe, comment, opts) {
   await shareCardFonts();
   const fontsOk = shareCardFontsIn();
   const G = SHARECARD_GEOM;
@@ -690,7 +691,8 @@ async function shareCardRender(verse, st, probe, comment) {
     for (const d of SHARECARD_SPARKLE) cx.stroke(new Path2D(d));
     cx.restore();
   };
-  sparkle(W - 360, -64, 420, fg, k.border ? 0.06 : 0.14, 1.3);
+  const stn = opts && opts.stencil ? (typeof opts.stencil === 'string' ? shareCardStencilById(opts.stencil) : opts.stencil) : SHARECARD_STENCILS[0];
+  if (stn && typeof stn.draw === 'function') stn.draw(cx, W, H, (opts && opts.color) || fg, k.border ? 0.06 : 0.14);
 
   const vlh = L.size * G.VLH, clh = L.cSize * G.CLH;
   const block = G.MARK + G.GAP1 + L.lines.length * vlh + G.GAP2 + G.REF + (L.cLines.length ? G.GAP3 + L.cLines.length * clh : 0);
@@ -725,13 +727,14 @@ async function shareCardRender(verse, st, probe, comment) {
   return { bytes: new Uint8Array(await blob.arrayBuffer()), layout: L, fontsOk };
 }
 // The PNG bytes alone (the card with no thoughts).
-async function shareCardPng(verse, st, probe) { return (await shareCardRender(verse, st, probe, '')).bytes; }
+async function shareCardPng(verse, st, probe, opts) { return (await shareCardRender(verse, st, probe, '', opts)).bytes; }
 
 // THE SHARE BUTTON: the card as a PNG plus the verse words (verseShareText, app/app.jsx — words and reference,
 // no link) and the member's own thoughts, if any (`verse.shareThoughts`, from VerseShareSheet's "Add thoughts"). If the picture cannot be made, the words alone go, still with no link, and the member is told.
 // `opts.ready`: PNG bytes ShareCard drew when the card opened (or the style changed). With them, nothing is
 // awaited before the share sheet is asked for — a browser only allows navigator.share close to the tap, and
 // the font wait + toBlob could outlast that. Without them the card is drawn now (slower, still correct).
+// `opts.render`: the { stencil, color } passed on to shareCardRender when the card has to be drawn now.
 // `opts.stillOpen()`: false once the member has closed the card while it was being drawn — then nothing opens.
 // The share's title (Android EXTRA_SUBJECT; an email's subject) is the reference, not a made-up label.
 async function shareCardShare(verse, st, probe, ctx, opts) {
@@ -744,7 +747,7 @@ async function shareCardShare(verse, st, probe, ctx, opts) {
   const text = verseShareText(verse) + (thoughts ? '\n\n' + thoughts : '');
   let bytes = o.ready || null;
   if (!bytes) {
-    try { bytes = (await shareCardRender(verse, st, probe, thoughts)).bytes; }
+    try { bytes = (await shareCardRender(verse, st, probe, thoughts, o.render)).bytes; }
     catch (e) { try { console.warn('shareCardPng: ' + ((e && e.message) || e)); } catch (e2) {} }
     if (o.stillOpen && !o.stillOpen()) return 'closed';
   }
