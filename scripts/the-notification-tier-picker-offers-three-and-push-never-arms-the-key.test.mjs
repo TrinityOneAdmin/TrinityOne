@@ -2,8 +2,9 @@
 // Run: node --test scripts/the-notification-tier-picker-offers-three-and-push-never-arms-the-key.test.mjs
 //
 // Owner decisions (2026-11-25, reference/SCOPE-notifications.md §8/§9/§15):
-//  - Platform-honest tiers: iOS offers "Prompt alerts" (APNs push) + "Off"; Android offers "On-device only"
-//    (today's polling) + "Off". iOS does NOT list On-device (its BGAppRefresh native isn't wired — deferred
+//  - 2026-11-30: the radio picker became ONE "Alerts while closed" switch (NotifToggleRow). iOS: on = push;
+//    Android: on = on-device polling; off = off. The tier machinery and storage keys are unchanged.
+//  - Platform-honest tiers (still true behind the switch): iOS = APNs push + off; Android = polling + off. iOS does NOT list On-device (its BGAppRefresh native isn't wired — deferred
 //    follow-up), and Android does NOT list Prompt alerts (push is out of scope there). Never a one-size list.
 //  - Prompt alerts is PUSH-ONLY: it must NEVER write the lock-readable "Stay open 30 days" key (dpBgKeyWrite ->
 //    DirectPushBridge.writeBgKey) — that key is the safeguarding cost generic push exists to remove.
@@ -17,7 +18,7 @@
 // bridges: ApnsBridge (push, scripts/ios-fixup.sh) and DirectPushBridge (on-device, present on feat/ios-bgrefresh).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadScreen, miniReact, find, button } from './render-jsx-screen.mjs';
+import { loadScreen, miniReact, find, texts } from './render-jsx-screen.mjs';
 
 const Stub = (n) => { const f = function () { return null; }; Object.defineProperty(f, 'name', { value: n }); return f; };
 
@@ -29,7 +30,7 @@ function harness(platform = 'ios', seed, opts = {}) {
   const spies = { ensurePerm: 0, register: 0, writeBgKey: 0, deleteBgKey: 0, deletePushToken: 0, publishPushToken: [] };
   const win = {
     addEventListener() {}, removeEventListener() {},
-    TrinityNotif: { isNative: () => true, permission: () => permState, get: () => ({ enabled: true, dm: true, announce: true, serving: true, reminders: true }), set: async (p) => p, ensurePerm: async () => { spies.ensurePerm++; permState = grant ? 'granted' : 'denied'; return grant; } },
+    TrinityNotif: { isNative: () => true, permission: () => permState, get: () => ({ enabled: !opts.masterOff, dm: true, announce: true, serving: true, reminders: true }), set: async (p) => p, ensurePerm: async () => { spies.ensurePerm++; permState = grant ? 'granted' : 'denied'; return grant; } },
     TrinityIdentity: { hasPin: () => false, isLocked: () => false, canRemember: () => false, rememberedUntil: async () => 0 },
     Fellowship: { deletePushToken: async () => { spies.deletePushToken++; return { ok: true }; }, publishPushToken: async (t, e) => { spies.publishPushToken.push([t, e]); return { ok: true }; } },
     Capacitor: { getPlatform: () => platform, Plugins: {
@@ -40,40 +41,54 @@ function harness(platform = 'ios', seed, opts = {}) {
   };
   const { React, draw } = miniReact();
   const mod = loadScreen('app/screens-extras.jsx', ['NotifSettingsScreen', 'dpBootNotifications'], {
-    React, Icon: Stub('Icon'), IconBtn: Stub('IconBtn'), safeCssColor: (c) => c, UserAvatar: Stub('UserAvatar'), Sheet: Stub('Sheet'), NotifToggleRow: Stub('NotifToggleRow'),
-    Overlay: function Overlay(p) { return React.createElement('div', {}, p.open ? p.children : null); },
+    React, Icon: Stub('Icon'), IconBtn: Stub('IconBtn'), safeCssColor: (c) => c, UserAvatar: Stub('UserAvatar'), Sheet: Stub('Sheet'),     Overlay: function Overlay(p) { return React.createElement('div', {}, p.open ? p.children : null); },
     window: win, localStorage, setTimeout, clearTimeout, lsGet: (k, d) => d, lsSet() {}, useTrinityAudio: () => ({}), fetch: async () => ({}),
     navigator: { userAgent: '' }, document: { addEventListener() {}, removeEventListener() {} },
   });
-  const tree = draw(mod.NotifSettingsScreen, { open: true, onClose() {}, ctx: { toast() {} } });
-  return { tree, spies, store, win, boot: mod.dpBootNotifications };
+  const props = { open: true, onClose() {}, ctx: { toast() {} } };
+  const tree = draw(mod.NotifSettingsScreen, props);
+  return { tree, redraw: () => draw(mod.NotifSettingsScreen, props), spies, store, win, boot: mod.dpBootNotifications };
 }
 
-const selectedLabel = (tree) => {
-  const on = find(tree, (n) => n.type === 'button' && n.props && n.props['aria-pressed'] === true);
-  assert.equal(on.length, 1, 'exactly one tier is selected');
-  for (const label of ['Prompt alerts', 'On-device only', 'Off']) if (button(tree, label)[0] === on[0]) return label;
-  return null;
+// THE ONE SWITCH under "WHILE THE APP IS CLOSED" (the real NotifToggleRow, drawn by the real screen).
+const closedSwitch = (tree) => {
+  const sw = find(tree, (n) => n.type === 'button' && n.props && n.props.role === 'switch' && String(n.props['aria-label'] || '').startsWith('Alerts while closed'));
+  assert.equal(sw.length, 1, 'exactly one "Alerts while closed" switch');
+  return sw[0];
 };
+const flip = (sw) => sw.props.onClick({ stopPropagation() {} });
+const isOn = (tree) => closedSwitch(tree).props['aria-checked'] === true;
 
-test('iOS lists Prompt alerts + Off, and NOT On-device (its native is unwired)', () => {
+test('iOS: one switch, worded for Apple push; no radio buttons, no "On-device only"', () => {
   const { tree } = harness('ios');
-  assert.equal(button(tree, 'Prompt alerts').length, 1, 'iOS must offer Prompt alerts');
-  assert.equal(button(tree, 'Off').length, 1, 'iOS must offer Off');
-  assert.equal(button(tree, 'On-device only').length, 0, 'iOS must NOT offer the unwired On-device tier');
+  closedSwitch(tree);
+  const all = texts(tree).join(' | ');
+  assert.ok(all.includes('Apple'), 'iOS switch sub-text names Apple');
+  assert.ok(!all.includes('On-device only'), 'iOS must NOT offer the unwired On-device tier');
+  assert.ok(!all.includes('Prompt alerts'), 'the old radio label is gone');
+  assert.equal(find(tree, (n) => n.props && 'aria-pressed' in n.props).length, 0, 'no radio-style aria-pressed node remains');
 });
 
-test('Android lists On-device only + Off, and NOT Prompt alerts (push out of scope)', () => {
+test('Android: one switch, worded for on-device checking; no push wording', () => {
   const { tree } = harness('android');
-  assert.equal(button(tree, 'On-device only').length, 1, 'Android must keep its On-device polling tier');
-  assert.equal(button(tree, 'Off').length, 1, 'Android must offer Off');
-  assert.equal(button(tree, 'Prompt alerts').length, 0, 'Android must NOT offer push (out of scope)');
+  closedSwitch(tree);
+  const all = texts(tree).join(' | ');
+  assert.ok(all.includes('checks now and then'));
+  assert.ok(!all.includes('A wake-up signal through Apple'), 'Android switch must NOT be worded as push (out of scope)');
+  assert.ok(!all.includes('On-device only') && !all.includes('Prompt alerts'));
+  assert.equal(find(tree, (n) => n.props && 'aria-pressed' in n.props).length, 0);
 });
 
-test('iOS: choosing Prompt alerts registers for APNs and NEVER arms the lock-readable key', async () => {
+test('web: no "while the app is closed" switch at all', () => {
+  const { tree } = harness('web');
+  assert.equal(find(tree, (n) => n.props && n.props.role === 'switch' && String(n.props['aria-label'] || '').startsWith('Alerts while closed')).length, 0);
+});
+
+test('iOS: flipping ON registers for APNs and NEVER arms the lock-readable key', async () => {
   const { tree, spies, store, win } = harness('ios', { 'trinityone.notif.tier': 'off' });
-  await button(tree, 'Prompt alerts')[0].props.onClick();
-  assert.equal(spies.register, 1, 'Prompt alerts must register for remote notifications');
+  assert.equal(closedSwitch(tree).props['aria-checked'], false);
+  await flip(closedSwitch(tree));
+  assert.equal(spies.register, 1, 'switching on must register for remote notifications');
   assert.equal(spies.writeBgKey, 0, 'PUSH MUST NOT arm the lock-readable "Stay open 30 days" key');
   assert.equal(store.get('trinityone.notif.tier'), 'push');
   assert.equal(store.get('trinityone.directpush.optin'), '0', 'push does not opt into the on-device reader');
@@ -82,31 +97,43 @@ test('iOS: choosing Prompt alerts registers for APNs and NEVER arms the lock-rea
   assert.deepEqual(spies.publishPushToken, [['AABB1122', 'production']], 'an arriving token publishes the signed pushtoken doc');
 });
 
-test('iOS: turning Off deregisters the push token', async () => {
-  const { tree, spies } = harness('ios', { 'trinityone.notif.tier': 'off' });
-  await button(tree, 'Prompt alerts')[0].props.onClick();
-  await button(tree, 'Off')[0].props.onClick();
+test('iOS: flipping OFF deregisters the push token', async () => {
+  const { tree, spies, redraw } = harness('ios', { 'trinityone.notif.tier': 'off' });
+  await flip(closedSwitch(tree));
+  const t2 = redraw();
+  assert.equal(isOn(t2), true, 'the switch shows on after flipping on');
+  await flip(closedSwitch(t2));
   assert.equal(spies.deletePushToken, 1, 'leaving push must tell the relay to forget this device token');
   assert.equal(spies.writeBgKey, 0, 'no lock-readable key is ever touched on the push/off path');
+  assert.equal(isOn(redraw()), false);
 });
 
-test('Android: On-device only arms the key; Off clears it; push is never registered', async () => {
-  const { tree, spies, store } = harness('android', { 'trinityone.notif.tier': 'off' });
-  await button(tree, 'On-device only')[0].props.onClick();
-  assert.equal(spies.writeBgKey, 1, 'On-device only arms the lock-readable key (its reader needs it)');
+test('Android: flipping ON arms the key; flipping OFF clears it; push is never registered', async () => {
+  const { tree, spies, store, redraw } = harness('android', { 'trinityone.notif.tier': 'off' });
+  await flip(closedSwitch(tree));
+  assert.equal(spies.writeBgKey, 1, 'on arms the lock-readable key (its reader needs it)');
   assert.equal(spies.register, 0, 'Android never registers for push');
   assert.equal(store.get('trinityone.directpush.optin'), '1', 'the legacy reader key is kept in step');
-  await button(tree, 'Off')[0].props.onClick();
-  assert.equal(spies.deleteBgKey, 1, 'Off clears the lock-readable key the on-device tier wrote');
+  await flip(closedSwitch(redraw()));
+  assert.equal(spies.deleteBgKey, 1, 'off clears the lock-readable key the on-device tier wrote');
   assert.equal(store.get('trinityone.notif.tier'), 'off');
+});
+
+test('master switch off: the closed-app switch is disabled and flipping does nothing', async () => {
+  const { tree, spies, store } = harness('ios', { 'trinityone.notif.tier': 'off' }, { masterOff: true });
+  const sw = closedSwitch(tree);
+  assert.equal(sw.props.disabled, true, 'dimmed and disabled while the master switch is off');
+  await flip(sw);
+  assert.equal(spies.register, 0);
+  assert.equal(store.get('trinityone.notif.tier'), 'off', 'nothing armed');
 });
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 test('fresh install defaults ON per platform: Android on-device, iOS push pre-selected, web off', () => {
-  assert.equal(selectedLabel(harness('ios').tree), 'Prompt alerts');
-  assert.equal(selectedLabel(harness('android').tree), 'On-device only');
-  assert.equal(selectedLabel(harness('web').tree), 'Off');
+  assert.equal(isOn(harness('ios').tree), true);
+  assert.equal(isOn(harness('android').tree), true);
+  assert.equal(find(harness('web').tree, (n) => n.props && n.props.role === 'switch' && String(n.props['aria-label'] || '').startsWith('Alerts while closed')).length, 0);
 });
 
 test('Android fresh install: the on-device key is ARMED AT BOOT (point of use: dpBootNotifications), push never registered', async () => {
@@ -153,15 +180,15 @@ test('iOS boot WITH permission granted: registers, and an arriving token is publ
 
 test('iOS picker: choosing Prompt alerts when permission is refused does not register or publish', async () => {
   const { tree, spies, win } = harness('ios', { 'trinityone.notif.tier': 'off' }, { permission: 'default', grant: false });
-  await button(tree, 'Prompt alerts')[0].props.onClick();
+  await flip(closedSwitch(tree));
   assert.equal(spies.register, 0);
   assert.deepEqual(spies.publishPushToken, []);
   assert.equal(spies.writeBgKey, 0);
 });
 
 test('migration: Android legacy opt-in stays On-device; a legacy iOS opt-in clamps to a LISTED tier (push, the iOS default)', () => {
-  assert.equal(selectedLabel(harness('android', { 'trinityone.directpush.optin': '1' }).tree), 'On-device only',
+  assert.equal(isOn(harness('android', { 'trinityone.directpush.optin': '1' }).tree), true,
     'Android must keep an existing on-device opt-in, never silently turn it off');
-  assert.equal(selectedLabel(harness('ios', { 'trinityone.directpush.optin': '1' }).tree), 'Prompt alerts',
+  assert.equal(isOn(harness('ios', { 'trinityone.directpush.optin': '1' }).tree), true,
     'iOS never offered a working on-device tier, so a legacy opt-in clamps to the listed iOS default (never a selected-but-unlisted option)');
 });
