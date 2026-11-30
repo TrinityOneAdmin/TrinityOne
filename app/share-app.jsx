@@ -771,8 +771,43 @@ const CARD_STYLES = [
     cv: { from: ['#2a2218', '#2a2218'], to: ['#16120c', '#16120c'], fg: ['#F3ECDC', '#F3ECDC'], mark: ['var(--clay)', '#C25A38'], ref: ['#F3ECDC', '#F3ECDC'] } },
 ];
 const shareCardNextGen = (g) => (g < 2 ? g + 1 : g);   // the font redraw counter: at most 2 per opening
+// One chip of the pattern strip: a 52px square with the motif drawn small, its name under it. The whole button is the
+// hit target (wider than 44px, and 52 + label tall).
+function ShareStencilChip({ stencil, selected, onPick }) {
+  const ref = React.useRef(null);
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!el || !el.getContext) return;
+    try {
+      let col = '#7a6e60';
+      try { col = getComputedStyle(el).color || col; } catch (e) {}
+      const cx = el.getContext('2d'); if (!cx) return;
+      cx.clearRect(0, 0, el.width, el.height);
+      const k = el.width / 52;
+      cx.save(); cx.scale(k, k);
+      if (stencil.draw) stencil.draw(cx, 52, 52, col, 0.85, { x: 4, y: 4, size: 44 });
+      else { cx.strokeStyle = col; cx.globalAlpha = 0.6; cx.lineWidth = 2.4; cx.lineCap = 'round'; cx.beginPath(); cx.arc(26, 26, 13, 0, Math.PI * 2); cx.moveTo(17, 35); cx.lineTo(35, 17); cx.stroke(); }
+      cx.restore();
+    } catch (e) {}
+  }, [stencil]);
+  return (
+    <button aria-label={'Pattern: ' + stencil.label} aria-pressed={selected} onClick={onPick} style={{
+      flexShrink: 0, width: 56, background: 'none', border: 0, padding: 0, cursor: 'pointer', scrollSnapAlign: 'start',
+      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, fontFamily: 'var(--font-ui)' }}>
+      <span style={{ width: 52, height: 52, borderRadius: 14, boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--surface)',
+        border: selected ? '2.5px solid var(--clay)' : '1px solid var(--line)' }}>
+        <canvas ref={ref} width={104} height={104} aria-hidden="true" style={{ width: 48, height: 48, color: 'var(--ink-2)' }} />
+      </span>
+      <span style={{ fontSize: 10.5, color: selected ? 'var(--ink)' : 'var(--ink-3)', fontWeight: selected ? 700 : 500 }}>{stencil.label}</span>
+    </button>
+  );
+}
+function shareCardStorage() { try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; } }
 function ShareCard({ verse, open, onClose, ctx }) {
-  const [style, setStyle] = React.useState(0);
+  const [pref, setPref] = React.useState(() => shareCardLoadPref(shareCardStorage()));   // { styleId, custom, stencil }; remembered
+  const prefRef = React.useRef(pref);
+  prefRef.current = pref;
+  const pickTimer = React.useRef(null);
   const [busy, setBusy] = React.useState(false);
   const [png, setPng] = React.useState(null);   // { key, bytes, url, truncated } drawn ahead of the tap; or { key, failed }
   const cardRef = React.useRef(null);
@@ -794,7 +829,17 @@ function ShareCard({ verse, open, onClose, ctx }) {
     f.addEventListener('loadingdone', again);
     return () => { try { f.removeEventListener('loadingdone', again); } catch (e) {} };
   }, [open]);
-  React.useEffect(() => { if (open) setStyle(0); }, [open]);
+  // the member's last choice is what the card opens with (not always clay + stars); nothing is written here, only on a tap
+  React.useEffect(() => { if (open) setPref(shareCardLoadPref(shareCardStorage())); }, [open]);
+  React.useEffect(() => () => { try { clearTimeout(pickTimer.current); } catch (e) {} }, []);
+  const choose = (next) => { setPref(next); shareCardSavePref(shareCardStorage(), next); };
+  // the colour input fires on every drag; the card is redrawn (and the choice saved) once it has been still for 150ms
+  const [picked, setPicked] = React.useState('#C25A38');
+  const pickColour = (hex) => {
+    setPicked(hex);
+    try { clearTimeout(pickTimer.current); } catch (e) {}
+    pickTimer.current = setTimeout(() => choose({ ...prefRef.current, styleId: 'custom', custom: { from: hex.toLowerCase(), to: null } }), 150);
+  };
   // the preview's blob URL is let go when the card closes, and when ShareCard itself goes away; closing also resets
   // the font-redraw counter, so the next opening gets its own two
   React.useEffect(() => {
@@ -804,12 +849,13 @@ function ShareCard({ verse, open, onClose, ctx }) {
     if (p) { try { p.url && URL.revokeObjectURL(p.url); } catch (e) {} setPng(null); }
   }, [open]);
   React.useEffect(() => () => { const p = pngRef.current; try { p && p.url && URL.revokeObjectURL(p.url); } catch (e) {} }, []);
-  const pngKey = open && verse ? [style, verse.ref, verse.version, verse.text, verse.shareThoughts || '', fontGen].join('\u0001') : '';
+  const styleKey = pref.styleId + (pref.styleId === 'custom' && pref.custom ? pref.custom.from + (pref.custom.to || '') : '');
+  const pngKey = open && verse ? [styleKey, pref.stencil, verse.ref, verse.version, verse.text, verse.shareThoughts || '', fontGen].join('\u0001') : '';
   // DRAW THE PICTURE AS SOON AS THE CARD OPENS (and again when the style changes), so the tap shares at once.
   React.useEffect(() => {
     if (!pngKey) return;
     let live = true;
-    Promise.resolve().then(() => shareCardRender(verse, CARD_STYLES[style], cardRef.current, verse.shareThoughts || ''))
+    Promise.resolve().then(() => shareCardRender(verse, shareCardStyleOf(prefRef.current), cardRef.current, verse.shareThoughts || '', { stencil: prefRef.current.stencil }))
       .then((r) => {
         if (!live) return;
         let url = null;
@@ -820,12 +866,12 @@ function ShareCard({ verse, open, onClose, ctx }) {
     return () => { live = false; };
   }, [pngKey]);
   if (!verse) return null;
-  const s = CARD_STYLES[style];
+  const s = shareCardStyleOf(pref);
   const ready = !!(png && png.key === pngKey);
   const share = async () => {
     if (busyRef.current) return;
     busyRef.current = true; setBusy(true);
-    try { await shareCardShare(verse, s, cardRef.current, ctx, { ready: ready && png.bytes ? png.bytes : null, stillOpen: () => openRef.current }); }
+    try { await shareCardShare(verse, s, cardRef.current, ctx, { ready: ready && png.bytes ? png.bytes : null, stillOpen: () => openRef.current, render: { stencil: pref.stencil } }); }
     finally { busyRef.current = false; setBusy(false); }
   };
   return (
@@ -855,12 +901,26 @@ function ShareCard({ verse, open, onClose, ctx }) {
           <div style={{ padding: '0 26px', fontSize: 12.5, color: 'var(--ink-3)', textAlign: 'center' }}>{'The card shows the start \u2014 all the words go with it.'}</div>
         ) : null}
         <div style={{ padding: '4px 26px 8px' }}>
-          <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginBottom: 18 }}>
+          <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginBottom: 12 }}>
             {CARD_STYLES.map((c, i) => (
-              <button key={c.id} aria-label={'Card style ' + (i + 1)} onClick={() => setStyle(i)} style={{
+              <button key={c.id} aria-label={'Card style ' + (i + 1)} onClick={() => choose({ ...pref, styleId: c.id, custom: null })} style={{
                 width: 46, height: 46, borderRadius: 14, background: c.bg, cursor: 'pointer',
-                border: style === i ? '2.5px solid var(--clay)' : '1px solid var(--line)', flexShrink: 0,
+                border: pref.styleId === c.id ? '2.5px solid var(--clay)' : '1px solid var(--line)', flexShrink: 0,
               }} />
+            ))}
+            {/* any colour of the member's own: the native picker under a swatch (the words turn white or dark by themselves) */}
+            <label style={{ position: 'relative', width: 46, height: 46, borderRadius: 14, flexShrink: 0, cursor: 'pointer', boxSizing: 'border-box', overflow: 'hidden',
+              background: pref.styleId === 'custom' && pref.custom ? 'linear-gradient(155deg, ' + pref.custom.from + ', ' + shareCardCustomStyle(pref.custom.from, pref.custom.to).custom.to + ')'
+                : 'conic-gradient(#e0533d, #e8b93c, #5fae62, #3fa7c9, #6c5fd0, #d35fa3, #e0533d)',
+              border: pref.styleId === 'custom' ? '2.5px solid var(--clay)' : '1px solid var(--line)' }}>
+              <input type="color" aria-label="Pick your own card colour" value={pref.styleId === 'custom' && pref.custom ? pref.custom.from : picked}
+                onChange={(e) => pickColour(e.target.value)}
+                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer', border: 0, padding: 0 }} />
+            </label>
+          </div>
+          <div role="group" aria-label="Card pattern" style={{ display: 'flex', gap: 10, overflowX: 'auto', scrollSnapType: 'x mandatory', padding: '2px 2px 10px', marginBottom: 6, WebkitOverflowScrolling: 'touch' }}>
+            {SHARECARD_STENCILS.map((t) => (
+              <ShareStencilChip key={t.id} stencil={t} selected={pref.stencil === t.id} onPick={() => choose({ ...pref, stencil: t.id })} />
             ))}
           </div>
           <button onClick={share} disabled={busy} style={{
