@@ -79,7 +79,7 @@ return {
   EditGroupMembersModal: { group, onClose }, GroupLeadersModal: { group, onClose },
   CategoriesModal: { cats: [], groups: [], onClose },
   DashGroups: {}, DashNetworksPanel: {},
-  NewPlanModal: { onClose }, NewDevotionalModal: { onClose, editing: null, seriesOptions: [] },
+  NewPlanModal: { onClose }, NewDevotionalModal: { onClose, editing: null, seriesOptions: [] }, NewPlanningModal: { onClose, editing: null, groups: [] },
   BulkUploadModal: { kind: 'devotionals', onClose },
   CkModal: { title: 'Title', children: null, onClose }, SchModal: { title: 'Title', children: null, onClose },
   StewBackupModal: { church, onClose }, WebAddressModal: { church, onClose },
