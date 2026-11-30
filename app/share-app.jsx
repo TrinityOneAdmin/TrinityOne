@@ -380,21 +380,10 @@ function shareCardDrawCrown(cx, W, H, color, alpha, box) {
     }
   });
 }
-function shareCardDrawDove(cx, W, H, color, alpha, box) {
-  shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
-    const body = new Path2D(); body.moveTo(8, 80); body.bezierCurveTo(26, 66, 44, 62, 60, 56); body.bezierCurveTo(68, 52, 72, 46, 76, 36);
-    body.bezierCurveTo(78, 32, 84, 32, 88, 38); body.lineTo(94, 40); body.lineTo(86, 44);
-    body.bezierCurveTo(84, 62, 66, 80, 36, 78); body.bezierCurveTo(26, 78, 16, 80, 8, 80); cx.stroke(body);
-    const wing = new Path2D(); wing.moveTo(40, 62); wing.bezierCurveTo(38, 36, 56, 16, 80, 8); wing.bezierCurveTo(70, 28, 68, 46, 58, 58); cx.stroke(wing);
-    const tail = new Path2D(); tail.moveTo(8, 80); tail.lineTo(2, 92); tail.moveTo(14, 78); tail.lineTo(10, 92); cx.stroke(tail);
-    cx.stroke(shareCardPoly([[94, 40], [98, 52], [90, 60]], false));
-    for (const [x, y, d] of [[98, 52, -20], [94, 57, 20]]) { cx.save(); cx.translate(x, y); cx.rotate(d * Math.PI / 180); cx.stroke(shareCardLeaf(7, 2.2, 0)); cx.restore(); }
-  });
-}
 function shareCardDrawFlames(cx, W, H, color, alpha, box) {
   shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
-    for (const [x, h] of [[30, 70], [50, 90], [70, 70]]) {
-      const top = 94 - h, w = 15, p = new Path2D(); p.moveTo(x, top);
+    for (const [x, h] of [[24, 66], [50, 90], [76, 66]]) {
+      const top = 94 - h, w = 12, p = new Path2D(); p.moveTo(x, top);
       p.bezierCurveTo(x + w, top + h * 0.45, x + w, 94, x, 94); p.bezierCurveTo(x - w, 94, x - w, top + h * 0.45, x, top); cx.stroke(p);
       const q = new Path2D(); q.moveTo(x, top + h * 0.5); q.bezierCurveTo(x + 6, top + h * 0.68, x + 6, 90, x, 90); q.bezierCurveTo(x - 6, 90, x - 6, top + h * 0.68, x, top + h * 0.5); cx.stroke(q);
     }
@@ -410,8 +399,8 @@ function shareCardDrawPalm(cx, W, H, color, alpha, box) {
     };
     const s = new Path2D(); s.moveTo(P[0][0], P[0][1]); s.quadraticCurveTo(P[1][0], P[1][1], P[2][0], P[2][1]); cx.stroke(s);
     for (let i = 0; i < 6; i++) {
-      const [x, y, ang] = at(0.3 + i * 0.12), len = 34 - i * 3.5;
-      for (const side of [-1, 1]) { cx.save(); cx.translate(x, y); cx.rotate(ang + side * 1.05); cx.stroke(shareCardLeaf(len, 5, 0)); cx.restore(); }
+      const [x, y, ang] = at(0.28 + i * 0.13), len = 30 - i * 3;
+      for (const side of [-1, 1]) { cx.save(); cx.translate(x, y); cx.rotate(ang + side * 0.95); cx.stroke(shareCardLeaf(len, 3.2, 0)); cx.restore(); }
     }
   });
 }
@@ -433,7 +422,6 @@ var SHARECARD_STENCILS = [
   { id: 'holly', label: 'Holly', draw: shareCardDrawHolly },
   { id: 'tree', label: 'Tree', draw: shareCardDrawTree },
   { id: 'fish', label: 'Fish', draw: shareCardDrawFish },
-  { id: 'dove', label: 'Dove', draw: shareCardDrawDove },
   { id: 'crown', label: 'Crown', draw: shareCardDrawCrown },
   { id: 'flames', label: 'Flames', draw: shareCardDrawFlames },
   { id: 'palm', label: 'Palm', draw: shareCardDrawPalm },

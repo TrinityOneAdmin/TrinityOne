@@ -163,7 +163,7 @@ test('the card draws every stencil, the default is the old stars picture, a cust
     assert.equal(out.dflt, out.explicitStars, 'no opts and stencil "stars" are the same picture');
     if (oldPng !== undefined) assert.equal(out.dflt, oldPng, 'the default card is pixel-identical to the card before stencils existed');
     assert.equal(out.deterministic, true, 'a stencil draws the same picture twice (no Math.random)');
-    assert.equal(out.distinct, 11, 'eleven stencils, eleven different pictures');
+    assert.equal(out.distinct, 10, 'ten stencils, ten different pictures');
     const near = (a, b, tol = 6) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
     assert.ok(near(out.custom.corner, [0x1E, 0x5A, 0xA8]), 'custom colour corner ' + out.custom.corner);
     assert.ok(out.paper.ink > 50 && out.paper.ink < out.stencils.cross.ink, `a bordered card draws the motif fainter (${out.paper.ink} vs ${out.stencils.cross.ink})`);
@@ -213,8 +213,8 @@ test('the pattern strip is on the screen, and tapping a chip changes the picture
   const group = find(tree, (n) => n.props && n.props.role === 'group' && n.props['aria-label'] === 'Card pattern')[0];
   assert.ok(group, 'no "Card pattern" group on the screen');
   const chips = find(group, (n) => n.type === 'button');
-  assert.deepEqual(chips.map((b) => b.props['aria-label']), ['Stars', 'Cross', 'Holly', 'Tree', 'Fish', 'Dove', 'Crown', 'Flames', 'Palm', 'Wheat', 'None'].map((l) => 'Pattern: ' + l));
-  assert.deepEqual(chips.map((b) => b.props['aria-pressed']), [true, ...Array(10).fill(false)], 'stars is the default and is shown pressed');
+  assert.deepEqual(chips.map((b) => b.props['aria-label']), ['Stars', 'Cross', 'Holly', 'Tree', 'Fish', 'Crown', 'Flames', 'Palm', 'Wheat', 'None'].map((l) => 'Pattern: ' + l));
+  assert.deepEqual(chips.map((b) => b.props['aria-pressed']), [true, ...Array(9).fill(false)], 'stars is the default and is shown pressed');
   assert.ok(card.shapes().some((s) => s.startsWith('M3.5') || s.startsWith('M12 3.5')), 'by default the sparkle is drawn');
   assert.ok(!card.shapes().some((s) => s === 'MLLLLLLLLLLLZ'), 'no cross yet');
   assert.equal(store.m.size, 0, 'opening the card writes nothing');
