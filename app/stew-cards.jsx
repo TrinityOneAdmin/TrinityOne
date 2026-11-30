@@ -138,12 +138,51 @@ function ConsoleFinanceCard({ card, church }) {
 // this before rendering; anything else (unknown type, or no card) falls back to the plain-text body. Adding a
 // future card type means extending this and ConsoleCard, NOT touching GroupChatModal.
 function cardRenderable(card) {
-  return !!(card && typeof card === 'object' && card.type === 'finance');
+  return !!(card && typeof card === 'object' && (card.type === 'finance' || (card.type === 'planning' && !!consolePlanningClean(card))));
+}
+
+// ── a PLANNING card (2026-11-30): the console's own copy of the member app's PlanningCard (app/screens-chat.jsx) ─────────
+// Same layout and the same caps (title 120, subtitle 200, text 12000); text is only ever a React text node, and bidi /
+// zero-width controls are stripped. Drawn only for a message the engine has already vouched for as the church's own
+// (subscribeGroupChat's cardFor). "Read full document" opens the whole text in place (a console bubble is wide enough).
+const CONSOLE_PLANNING_LIMITS = { title: 120, subtitle: 200, text: 12000 };
+function consolePlanningClean(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.type !== 'planning') return null;
+  const o = {};
+  for (const k of Object.keys(CONSOLE_PLANNING_LIMITS)) {
+    const v = typeof raw[k] === 'string' ? raw[k].replace(/[​‪-‮⁠-⁤⁦-⁩﻿]/g, '') : '';
+    o[k] = v.slice(0, CONSOLE_PLANNING_LIMITS[k]);
+  }
+  o.title = o.title.trim(); o.subtitle = o.subtitle.trim();
+  return (o.title || o.text.trim()) ? o : null;
+}
+function ConsolePlanningCard({ card, church }) {
+  const ch = church || {};
+  const ink = cardInk(ch.accent);
+  const c = consolePlanningClean(card);
+  const [open, setOpen] = React.useState(false);
+  if (!c) return null;
+  const long = c.text.length > 200 || c.text.split('\n').length > 6;
+  const clamp = open ? {} : { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 8, overflow: 'hidden' };
+  return (
+    <div data-console-card="planning" style={{ maxWidth: 300, borderRadius: 16, overflow: 'hidden', background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: 'var(--shadow)', textAlign: 'left' }}>
+      <div style={{ padding: '10px 15px 9px', borderBottom: '2px solid ' + ink }}>
+        <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: '.6px', color: ink, textTransform: 'uppercase' }}>Planning</div>
+        {c.title ? <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 16, color: 'var(--ink)', lineHeight: 1.2, marginTop: 3, overflowWrap: 'anywhere' }}>{c.title}</div> : null}
+        {c.subtitle ? <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2, overflowWrap: 'anywhere' }}>{c.subtitle}</div> : null}
+      </div>
+      <div style={{ padding: '10px 15px 13px' }}>
+        {c.text ? <div style={{ fontSize: 13.5, lineHeight: 1.45, color: 'var(--ink-2)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', ...clamp }}>{c.text}</div> : null}
+        {long ? <button onClick={(e) => { if (e && e.stopPropagation) e.stopPropagation(); setOpen(v => !v); }} style={{ border: 'none', background: 'none', padding: '8px 0 0', cursor: 'pointer', fontSize: 13, fontWeight: 700, color: ink, fontFamily: 'var(--font-ui)' }}>{open ? 'Show less' : 'Read full document'}</button> : null}
+      </div>
+    </div>
+  );
 }
 
 // The dispatcher: a card object → its console component, or null for a type this build can't draw.
 function ConsoleCard({ card, church }) {
   if (!card || typeof card !== 'object') return null;
   if (card.type === 'finance') return <ConsoleFinanceCard card={card} church={church} />;
+  if (card.type === 'planning') return <ConsolePlanningCard card={card} church={church} />;
   return null;
 }

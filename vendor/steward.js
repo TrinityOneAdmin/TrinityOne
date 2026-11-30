@@ -26745,7 +26745,7 @@ zoo`.split("\n");
       const nameSubs = [];
       let pending = [], batchTimer = null;
       let hidden = /* @__PURE__ */ new Set();
-      const cardFor = (card, by) => card && card.type === "finance" && !(by && (by === pub || _careRosterKnown && _careRoster.has(by))) ? null : card;
+      const cardFor = (card, by) => card && (card.type === "finance" || card.type === "planning") && !(by && (by === pub || _careRosterKnown && _careRoster.has(by))) ? null : card;
       const attach = () => [...byId.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0)).map((m) => {
         if (hidden.has(m.id)) return { ...m, card: cardFor(m.card, m.by), name: names.get(m.by) || "", removed: true, text: "", replyTo: "", quote: null, reactions: [], myReaction: "" };
         const q = m.replyTo ? byId.get(m.replyTo) : null;

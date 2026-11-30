@@ -13071,7 +13071,7 @@ window.Steward = {
     // this is the same rule. FAILS CLOSED until a roster has been read (`_careRosterKnown`): the body text shows
     // instead. Decided at EVERY emit, and the roster's arrival re-emits (_memberEmitters below), so a steward's
     // card appears once the roster lands. Any other card type is untouched (cardRenderable draws finance only).
-    const cardFor = (card, by) => (card && card.type === 'finance' && !(by && (by === pub || (_careRosterKnown && _careRoster.has(by))))) ? null : card;
+    const cardFor = (card, by) => (card && (card.type === 'finance' || card.type === 'planning') && !(by && (by === pub || (_careRosterKnown && _careRoster.has(by))))) ? null : card;   // finance AND planning are the CHURCH's voice
     const attach = () => [...byId.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0)).map(m => {
       // ONE pass: a second .map that re-read `rx` would put the reactions back on a removed message.
       if (hidden.has(m.id)) return { ...m, card: cardFor(m.card, m.by), name: names.get(m.by) || '', removed: true, text: '', replyTo: '', quote: null, reactions: [], myReaction: '' };
