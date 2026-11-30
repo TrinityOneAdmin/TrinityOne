@@ -9278,7 +9278,9 @@
     "trinityone/careavail:",
     // netkeyc: is the CHURCH's hop-2 re-seal of a joined network's ring (Networks N5b, ported 2026-11-18), sealed under this same name key.
     // Without this a member whose name key lands AFTER the document stays on "locked" until the app restarts.
-    "trinityone/netkeyc:"
+    "trinityone/netkeyc:",
+    // planning: is sealed under the same name key (steward.src.js publishPlanningDoc) — a late key must re-open it too.
+    "trinityone/planning:"
   ];
   function _replayReseats(cp, hub) {
     try {
@@ -13190,7 +13192,7 @@
       const cp = toPub(churchNpub);
       if (!cp || !groupId || !msg || !msg.id) return { ok: false, reason: "not-sent" };
       const _pc = msg.card;
-      const pinText = _pc && _pc.type === "finance" ? [typeof _pc.title === "string" ? _pc.title.trim() : "", "Financial statement", typeof _pc.periodLabel === "string" ? _pc.periodLabel.trim() : ""].filter(Boolean).join(" \xB7 ") : msg.text || "";
+      const pinText = _pc && _pc.type === "finance" ? [typeof _pc.title === "string" ? _pc.title.trim() : "", "Financial statement", typeof _pc.periodLabel === "string" ? _pc.periodLabel.trim() : ""].filter(Boolean).join(" \xB7 ") : _pc && _pc.type === "planning" && typeof _pc.title === "string" && _pc.title.trim() ? "Planning \xB7 " + _pc.title.trim().slice(0, 120) : msg.text || "";
       const content = JSON.stringify({ msgId: msg.id, text: pinText, by: msg.pubkey || msg.by || "", ts: msg._ts || msg.ts || Math.floor(Date.now() / 1e3) });
       const evt = finalizeEvent2(_monotonicF({ kind: 30078, created_at: Math.floor(Date.now() / 1e3), tags: [["d", "trinityone/pin:" + groupId], ["t", NET], ["t", groupId], ["p", cp]], content }), sk);
       try {
@@ -14025,6 +14027,26 @@
       });
     },
     // ── serving: services, per-service rotas, rosters, events the church publishes ──
+    // ── PLANNING DOCUMENTS of ONE group (2026-11-30): the master documents behind the planning cards in that group's chat ──
+    // Read through _subChurchAddr (which opens the sealed body under the church name key, honours a tombstone only from a church
+    // voice, and keeps every copy through _churchVoice trust), then narrowed to THIS group. A document with no group (a steward-only
+    // note) or another group's is never returned; a draft is held back from members. The relay gates the same documents on read
+    // (canRead PLANNING_D), so this is the second wall, not the first.
+    // CALLERS (rule 2): none in app/ yet — the chat card (PlanningCard) carries its own text; this is the engine for a reader that
+    // wants the live document. Tested by a-planning-document-engine-roundtrip.
+    subscribeGroupPlanningDocs(churchNpub, groupId, onDocs) {
+      if (!groupId) {
+        onDocs([]);
+        return () => {
+        };
+      }
+      return window.Fellowship._subChurchAddr(
+        churchNpub,
+        "trinityone/planning:",
+        (c, id) => ({ id, groupId: c.groupId || "", title: c.title || "", subtitle: c.subtitle || "", text: c.text || "", draft: !!c.draft, created: c.created || 0 }),
+        (docs) => onDocs(docs.filter((d) => !d._locked && d.groupId === groupId && !d.draft).sort((a, b) => (b.created || b.ts || 0) - (a.created || a.ts || 0)))
+      );
+    },
     subscribeChurchServices(churchNpub, cb) {
       return window.Fellowship._subChurchAddr(churchNpub, "trinityone/service:", (c, id) => ({ id, date: c.date, time: c.time, name: c.name }), cb);
     },
