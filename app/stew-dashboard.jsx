@@ -6027,6 +6027,29 @@ function DashRelaysCard() {
     for (const s of (syncStates || [])) m.set(String(s.url || '').trim().toLowerCase().replace(/\/+$/, ''), s);
     return m;
   }, [syncStates]);
+  // SOFTWARE VERSION + UPDATE AVAILABILITY per relay, from each relay's PUBLIC /status via
+  // window.Steward.relayVersions (src/steward.src.js). Display-only and advisory: every field is an unproven
+  // claim from an unauthenticated GET, already type-checked by the engine, and is drawn as plain text. It admits
+  // nothing and changes no relay list. Guarded so an older engine without the method shows no version line.
+  // There is deliberately NO "Update now" here: operators update from the relay's own control panel.
+  const [versions, setVersions] = React.useState(null);
+  React.useEffect(() => {
+    let ok = true;
+    const got = new Map();
+    const onEach = (e) => { if (!ok || !e) return; got.set(normUrl(e.url), e);
+      setVersions((prev) => { const m = new Map((prev || []).map(x => [normUrl(x.url), x])); for (const [k, v] of got) m.set(k, v); return Array.from(m.values()); }); };
+    (async () => {
+      try { const m = window.Steward.relayVersions ? await window.Steward.relayVersions(onEach) : null; if (ok && m) setVersions(m); } catch {}
+    })();
+    return () => { ok = false; };
+  }, [status.length, recheck]);
+  const versionByUrl = React.useMemo(() => {
+    const m = new Map();
+    for (const v of (versions || [])) m.set(normUrl(v.url), v);
+    return m;
+  }, [versions]);
+  // Two or more ANSWERING relays reporting different builds. 'noversion' and 'unreachable' relays say nothing, so they never count.
+  const mixedVersions = new Set((versions || []).filter(v => v && v.state === 'ok' && v.version).map(v => v.version)).size > 1;
   // WORDING for the failed-sync states (owner-approved, MOCKUPS-sync-failure-display-2026-11-14). Plain text only; every
   // apostrophe is the curly one on purpose (see the note at the Remove confirmation below). It never names the partner
   // relay, never suggests editing a list or a key, and never suggests adding or removing a relay as the cure for a refusal.
@@ -6265,6 +6288,12 @@ function DashRelaysCard() {
         {/* One line per relay: address, role, health. It used to stack the URL over an indented meta row —
             right for a narrow card, but this card is wide now and two relays were eating a third of it for
             two short addresses. Everything sits inline and wraps only if the card actually gets narrow. */}
+        {mixedVersions ? (
+          <div data-relay-versions-mixed="true" style={{ display: 'flex', gap: 9, alignItems: 'center', padding: '10px 13px', borderRadius: 12, background: 'var(--surface-2)', border: '1px solid var(--line)', marginBottom: 10 }}>
+            <span style={{ width: 8, height: 8, borderRadius: 999, background: 'var(--clay-ink)', flexShrink: 0 }} />
+            <div style={{ fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.5 }}>Your relays run different software versions.</div>
+          </div>
+        ) : null}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {status.map(r => {
             // `self` is UNCHANGED and still URL-based ON PURPOSE: it gates the Remove (trash) button below,
@@ -6324,6 +6353,25 @@ function DashRelaysCard() {
                   {dropping.includes(r.url) ? <span style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>Removing…</span> : null}
                   {!self && r.url !== own && !dropping.includes(r.url) && !(window.Steward && window.Steward.canRemoveRelay && !window.Steward.canRemoveRelay(r.url)) ? <button onClick={() => setConfirmDrop(r.url)} title="Remove relay" aria-label="Remove relay" style={{ border: '1px solid var(--line)', background: 'var(--surface)', borderRadius: 9, padding: '5px 7px', cursor: 'pointer', color: 'var(--ink-3)', display: 'flex' }}><Icon name="trash" size={14} color="currentColor" /></button> : null}
                 </div>
+                {(() => {
+                  const ver = versionByUrl.get(normUrl(r.url));
+                  if (!ver) return null;
+                  const u = ver.update;
+                  const dateOnly = ver.builtAt ? String(ver.builtAt).slice(0, 10) : '';
+                  let chip = null, tag = '';
+                  if (ver.state === 'unreachable') { tag = 'unreachable'; chip = <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>Version unknown</span>; }
+                  else if (ver.state === 'noversion') { tag = 'noversion'; chip = <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>Version not reported</span>; }
+                  else if (u && u.stalled) { tag = 'stalled'; chip = <SkPill tint="clay">Update stalled</SkPill>; }
+                  else if (u && u.pending) { tag = 'pending'; chip = <SkPill tint="ink">Update in progress…</SkPill>; }
+                  else if (u && u.available === true) { tag = 'available'; chip = <SkPill tint="gold">{u.latestShort ? 'Update available: ' + u.latestShort : 'Update available'}</SkPill>; }
+                  else if (u && u.available === false) { tag = 'current'; chip = <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--sage-ink)' }}>Up to date</span>; }
+                  return (
+                    <div data-relay-version={ver.state === 'ok' ? ver.versionShort : ver.state} data-relay-update={tag || undefined} style={{ flexBasis: '100%', display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap', fontSize: 12, color: 'var(--ink-3)' }}>
+                      {ver.state === 'ok' ? <span>Software <span style={{ fontFamily: 'var(--mono)' }}>{ver.versionShort}</span>{dateOnly ? ' · built ' + dateOnly : ''}</span> : null}
+                      {chip}
+                    </div>
+                  );
+                })()}
                 {relaySync && relaySync.state && SYNC_COPY[relaySync.state] && relaySync.state !== 'unreached' && (relaySync.state !== 'island' || normUrl(r.url) === firstIslandUrl) ? <div style={{ flexBasis: '100%', paddingTop: 8, borderTop: '1px solid var(--line)' }}>{syncExplain(relaySync, true)}</div> : null}
                 {relaySync && relaySync.state === 'unreached' ? <div style={{ flexBasis: '100%', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                   <button onClick={() => setRecheck(n => n + 1)} style={{ border: '1px solid var(--line)', background: 'var(--surface)', borderRadius: 9, padding: '3px 10px', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font-ui)', color: 'var(--ink-2)' }}>{pendingUrls.includes(normUrl(relaySync.url)) ? 'Checking…' : 'Check again'}</button>

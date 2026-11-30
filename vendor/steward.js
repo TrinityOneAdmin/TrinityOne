@@ -24791,6 +24791,56 @@ zoo`.split("\n");
       const settled = await Promise.allSettled(relays().map(one));
       return settled.filter((x) => x.status === "fulfilled").map((x) => x.value);
     },
+    // Fetch each relay's SOFTWARE VERSION and update availability from its public GET /status, for the Relays list.
+    // Read-only and display-only: it walks relays() (the gated publish list) and adds nothing to it. Every field is
+    // an unproven claim from an unauthenticated GET, so each is type-checked and nothing is trusted past its shape:
+    // versionShort must look like a git hash, builtAt like an ISO date, the update block is reduced to booleans and a
+    // hash. Each result is { url, state: 'ok'|'unreachable'|'noversion', version, versionShort, builtAt, update }.
+    //   · 'unreachable' — no answer in 6s, or not JSON.   · 'noversion' — answered, but with no usable version
+    //     (an older relay, or a box that is not ours).
+    //   · `onEach(result)` is called as each answer lands; the returned array is in relay order. One dead relay
+    //     (6s at most) never holds the others up.
+    async relayVersions(onEach) {
+      const HASH = /^[0-9a-f]{7,40}$/i, ISO = /^\d{4}-\d{2}-\d{2}(T[0-9:.+\-Z]+)?$/;
+      const one = async (u) => {
+        let base = String(u).replace(/\/relay\/?$/i, "").replace(/\/+$/, "");
+        base = base.replace(/^wss:/i, "https:").replace(/^ws:/i, "http:");
+        let res = { url: u, state: "unreachable", version: null, versionShort: null, builtAt: null, update: null };
+        try {
+          const s = await Promise.race([
+            fetch(base + "/status", { cache: "no-store" }).then((r) => r.json()),
+            new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 6e3))
+          ]);
+          if (!s || typeof s !== "object") throw new Error("shape");
+          const short = typeof s.versionShort === "string" && HASH.test(s.versionShort) ? s.versionShort.toLowerCase() : null;
+          if (!short) res = { ...res, state: "noversion" };
+          else {
+            const builtAt = typeof s.builtAt === "string" && ISO.test(s.builtAt) ? s.builtAt : null;
+            const version = typeof s.version === "string" && HASH.test(s.version) ? s.version.toLowerCase() : short;
+            let update = null;
+            const u2 = s.update;
+            if (u2 && typeof u2 === "object") {
+              update = {
+                available: typeof u2.available === "boolean" ? u2.available : null,
+                latestShort: typeof u2.latestShort === "string" && HASH.test(u2.latestShort) ? u2.latestShort.toLowerCase() : null,
+                latestBuiltAt: typeof u2.latestBuiltAt === "string" && ISO.test(u2.latestBuiltAt) ? u2.latestBuiltAt : null,
+                pending: u2.pending === true,
+                stalled: u2.stalled === true
+              };
+            }
+            res = { url: u, state: "ok", version, versionShort: short, builtAt, update };
+          }
+        } catch {
+        }
+        try {
+          if (typeof onEach === "function") onEach(res);
+        } catch {
+        }
+        return res;
+      };
+      const settled = await Promise.allSettled(relays().map(one));
+      return settled.filter((x) => x.status === "fulfilled").map((x) => x.value);
+    },
     // D2: make redundancy automatic. If the church already runs >=2 separate relay boxes and sync isn't already on,
     // switch it on — so a church that has taken the step of adding a real second relay gets live cross-relay backup
     // without hunting for a toggle. Idempotent + safe: a single-box church can't sync (nothing to mirror to) and is
