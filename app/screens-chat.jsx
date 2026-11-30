@@ -1159,7 +1159,7 @@ function ChatCardThoughts({ text, me }) {
   return (
     <div data-card-thoughts="1" style={{ maxWidth: 270, marginTop: 6, borderRadius: 18, padding: '10px 14px', background: me ? 'var(--clay)' : 'var(--surface)', color: me ? '#fff' : 'var(--ink)',
       border: me ? 'none' : '1px solid var(--line)', boxShadow: 'var(--shadow)', borderBottomRightRadius: me ? 5 : 18, borderBottomLeftRadius: me ? 18 : 5 }}>
-      <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, textWrap: 'pretty', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{text}</p>
+      <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, textWrap: 'pretty', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{TrinityLinkify.render(text)}</p>
     </div>
   );
 }
@@ -1185,7 +1185,7 @@ function Bubble({ m, ctx, summary, onReact, pickerOpen, onOpenPicker, live, canM
               <Icon name="sparkle" size={13} stroke={2} color="#fff" /> SHARED A VERSE</div>
             <p style={{ fontFamily: 'var(--font-read)', fontSize: 17, lineHeight: 1.42, margin: '0 0 9px', fontWeight: 500, textWrap: 'pretty' }}>“{m.verse.text}”</p>
             <div style={{ fontWeight: 700, fontSize: 12.5 }}>{m.verse.ref} · {m.verse.version}</div>
-            {m.verse.comment ? <div style={{ fontSize: 13.5, lineHeight: 1.4, marginTop: 10, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,.22)', textWrap: 'pretty' }}>{m.verse.comment}</div> : null}
+            {m.verse.comment ? <div style={{ fontSize: 13.5, lineHeight: 1.4, marginTop: 10, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,.22)', textWrap: 'pretty' }}>{TrinityLinkify.render(m.verse.comment)}</div> : null}
           </div>
         </div>
         {react}
@@ -1209,7 +1209,7 @@ function Bubble({ m, ctx, summary, onReact, pickerOpen, onOpenPicker, live, canM
                   order of service and nowhere to put it, so she pasted it into a notice and the congregation
                   received hymn numbers, readings and prayers welded into one paragraph. `pretty` still handles
                   the wrapping within each line. */}
-              <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, textWrap: 'pretty', whiteSpace: 'pre-wrap' }}>{m.text}</p>
+              <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, textWrap: 'pretty', whiteSpace: 'pre-wrap' }}>{TrinityLinkify.render(m.text)}</p>
             </div>
           </div>
           {react}
@@ -1246,7 +1246,7 @@ function Bubble({ m, ctx, summary, onReact, pickerOpen, onOpenPicker, live, canM
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, fontWeight: 800, letterSpacing: '.5px', color: 'var(--clay)', marginBottom: 6 }}>
             <Icon name="pen" size={13} color="var(--clay)" /> NOTE · {c.ref}</div>
           {c.text ? <p style={{ fontFamily: 'var(--font-read)', fontSize: 14, lineHeight: 1.4, margin: '0 0 8px', color: 'var(--ink-2)', fontStyle: 'italic', textWrap: 'pretty' }}>“{c.text}”</p> : null}
-          <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, color: 'var(--ink)', textWrap: 'pretty', whiteSpace: 'pre-wrap' }}>{c.note}</p>
+          <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, color: 'var(--ink)', textWrap: 'pretty', whiteSpace: 'pre-wrap' }}>{TrinityLinkify.render(c.note)}</p>
         </div>
         {react}
       </Row>
@@ -1289,7 +1289,7 @@ function Bubble({ m, ctx, summary, onReact, pickerOpen, onOpenPicker, live, canM
       <div style={{ maxWidth: 270, borderRadius: 18, padding: '10px 14px', background: bg, color: fg,
         border: me ? 'none' : '1px solid var(--line)', boxShadow: 'var(--shadow)',
         borderBottomRightRadius: me ? 5 : 18, borderBottomLeftRadius: me ? 18 : 5 }}>
-        <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, textWrap: 'pretty', whiteSpace: 'pre-wrap' }}>{m.text}</p>
+        <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, textWrap: 'pretty', whiteSpace: 'pre-wrap' }}>{TrinityLinkify.render(m.text)}</p>
       </div>
       {react}
     </Row>
