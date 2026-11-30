@@ -33,7 +33,7 @@ test('the serving card cannot render without a church', () => {
   // Re-anchored 2026-10-14: the serving card is now ONE "What's happening" card (You're serving folded onto it as a
   // single line); the gate is `{!ctx.church ? null : (` and the card follows. Anchor on the gate, then confirm the
   // card (its "your rota" subtitle) sits directly behind it.
-  const at = TODAY.indexOf('{!ctx.church ? null : ');
+  const at = TODAY.indexOf('{!ctx.church || !anyHappening ? null : ');
   assert.notEqual(at, -1,
     'the serving card renders unconditionally again — "What’s happening · RSVP · your rota" on a locked phone says church as loudly as the name did');
   // Read the gate's first rendered element to its opening-tag '>' rather than a fixed-width window, so this

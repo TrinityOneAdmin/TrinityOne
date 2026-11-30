@@ -1602,6 +1602,13 @@ function ServingEntry({ ctx }) {
   // waiting" line is the `rota` feature — gated here to MATCH the identical strip on Today (screens-today.jsx).
   // The hub card itself stays: it is the member's entry to the Serving overlay, where Care also lives.
   const rotaFeatOn = !(ctx.church && ctx.church.features && ctx.church.features.rota === false);
+  // Same gate as the Today card (screens-today.jsx anyHappening): hide the card when every section behind it is off.
+  const calFeatOn = !(ctx.church && ctx.church.features && ctx.church.features.calendar === false);
+  const careFeatOn = !!(ctx.care && ctx.care.settings && ctx.care.settings.enabled);
+  const _reg = ctx.checkinRegister || {};
+  const kidsFeatOn = !!(_reg.cleared || _reg.notYet || _reg.withdrawn || (_reg.keysHeld > 0));
+  const netFeatOn = window.NETWORKS_ENABLED === true && (ctx.netTabs || []).length > 0;
+  const anyHappening = rotaFeatOn || calFeatOn || careFeatOn || kidsFeatOn || netFeatOn;
   // same per-slot dismiss as the Today strip (same localStorage key); a pending ask is never dismissable
   const [, setDismissTick] = React.useState(0);
   const servKey = next ? [next.id || '', next.date || '', next.teamName || '', next.role || ''].join('|') : '';
@@ -1610,6 +1617,7 @@ function ServingEntry({ ctx }) {
   const dismiss = (e) => { if (e) e.stopPropagation(); try { if (servKey) localStorage.setItem('trinityone.servStripDismiss', servKey); } catch {} setDismissTick(t => t + 1); };
   // ONE card: the "What's happening" entry point, with "You're serving" / "Can you serve?" folded onto it as a
   // single line underneath when there's a slot (owner 2026-10-14) — not a separate alternate card.
+  if (!anyHappening) return null;
   return (
     <div style={{ position: "relative", marginBottom: 14 }}>
       <button onClick={() => ctx.openServing && ctx.openServing()} style={{ width: '100%', display: 'flex', flexDirection: 'column', padding: 0, borderRadius: 18, cursor: 'pointer', textAlign: 'left', fontFamily: 'var(--font-ui)', boxShadow: 'var(--shadow)', background: 'var(--surface)', border: '1px solid var(--line)', overflow: 'hidden' }}>
@@ -1617,7 +1625,7 @@ function ServingEntry({ ctx }) {
           <div style={{ width: 44, height: 44, borderRadius: 13, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'color-mix(in oklab, var(--sage) 16%, var(--surface))', color: 'var(--sage)' }}><Icon name="calCheck" size={22} /></div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15.5, display: 'flex', alignItems: 'center' }}>What's happening{ctx.netLine ? <NetUnreadDot line={ctx.netLine} /> : null}</div>
-            <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink-3)' }}>See what's on · RSVP · your rota{(ctx.care && ctx.care.settings && ctx.care.settings.enabled) ? <span onClick={(e) => { e.stopPropagation(); ctx.openServing && ctx.openServing('care'); }} style={{ color: 'var(--clay)' }}> · Care</span> : null}</div>
+            <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink-3)' }}>{['See what\u2019s on', calFeatOn && 'RSVP', rotaFeatOn && 'your rota'].filter(Boolean).join(' \u00b7 ')}{careFeatOn ? <span onClick={(e) => { e.stopPropagation(); ctx.openServing && ctx.openServing('care'); }} style={{ color: 'var(--clay)' }}> · Care</span> : null}</div>
           </div>
           <Icon name="chevR" size={18} color="var(--ink-3)" />
         </div>

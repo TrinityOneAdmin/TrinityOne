@@ -243,7 +243,7 @@ async function servingEntry(ctxOver = {}, flag = true) {
   });
   const key = '__ntse_' + Math.random().toString(36).slice(2);
   globalThis[key] = { React, Icon: Stub('Icon'), localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, ...real };
-  const pre = `const React = globalThis.${key}.React;\nconst Icon = globalThis.${key}.Icon;\nconst localStorage = globalThis.${key}.localStorage;\nconst NetUpdateLine = globalThis.${key}.NetUpdateLine;\nconst NetUnreadDot = globalThis.${key}.NetUnreadDot;`;
+  const pre = `const React = globalThis.${key}.React;\nconst Icon = globalThis.${key}.Icon;\nconst localStorage = globalThis.${key}.localStorage;\nconst NetUpdateLine = globalThis.${key}.NetUpdateLine;\nconst NetUnreadDot = globalThis.${key}.NetUnreadDot;\nconst window = {};`;
   const m = await import('data:text/javascript;base64,' + Buffer.from(pre + '\n' + js).toString('base64'));
   const opened = [];
   const ctx = { servNext: SERV_NEXT, servPending: [], openServing: (t) => opened.push(t), care: { settings: { enabled: false } }, church: { features: {} }, ...ctxOver };
