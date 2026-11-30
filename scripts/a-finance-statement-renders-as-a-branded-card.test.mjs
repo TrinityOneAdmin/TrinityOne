@@ -269,8 +269,9 @@ test('DELETION: with the finance branch disabled the card stops rendering and th
     const names = Object.keys(g);
     const esbuild = join(ROOT, 'node_modules/.bin/esbuild');
     const kit = execFileSync(esbuild, [join(ROOT, 'app/reply-kit.jsx'), '--jsx=transform', '--log-level=error'], { encoding: 'utf8', maxBuffer: 1 << 26 });
+    const lk = execFileSync(esbuild, [join(ROOT, 'app/linkify.jsx'), '--jsx=transform', '--log-level=error'], { encoding: 'utf8', maxBuffer: 1 << 26 });
     const js = execFileSync(esbuild, [sabPath, '--jsx=transform', '--log-level=error'], { encoding: 'utf8', maxBuffer: 1 << 26 });
-    const mod = new Function(...names, kit + '\n' + js + '\nreturn { Bubble, evtToMsg };')(...names.map(k => g[k]));
+    const mod = new Function(...names, kit + '\n' + lk + '\n' + js + '\nreturn { Bubble, evtToMsg };')(...names.map(k => g[k]));
 
     const m = mod.evtToMsg(cardEvent());
     assert.equal(m.kind, 'card', 'control: evtToMsg still detects the card (only the render branch is disabled)');
