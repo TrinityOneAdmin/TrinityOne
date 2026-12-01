@@ -57,6 +57,10 @@ export function loadScreen(relPath, exportNames, globals) {
   if (relPath !== 'app/header-more.jsx' && !names.includes('useHeaderMore') && js.includes('useHeaderMore')) {
     js = compileScreen('app/header-more.jsx') + '\n' + js;
   }
+  // app/linkify.jsx (`TrinityLinkify`, URLs in chat text become links) is a classic-script global too; same rule.
+  if (relPath !== 'app/linkify.jsx' && !names.includes('TrinityLinkify') && js.includes('TrinityLinkify')) {
+    js = compileScreen('app/linkify.jsx') + '\n' + js;
+  }
   if (relPath !== 'app/reply-kit.jsx' && !names.includes('TrinityReplyKit') && js.includes('TrinityReplyKit')) {
     js = compileScreen('app/reply-kit.jsx') + '\n' + js;
   }

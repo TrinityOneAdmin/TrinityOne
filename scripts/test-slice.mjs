@@ -22,6 +22,12 @@ import { join } from 'node:path';
 // on globalThis. It is built with a private React/Icon, so nothing else leaks onto the global scope; only the
 // hook-free pieces (handlers, style, cue, quote, bar) are meaningful here — useSwipe needs the caller's React.
 function withReplyKit(body) {
+  if (body.includes('TrinityLinkify') && !globalThis.TrinityLinkify) {
+    const root = new URL('../', import.meta.url).pathname;
+    const js = execFileSync(join(root, 'node_modules/.bin/esbuild'), [join(root, 'app/linkify.jsx'), '--jsx=transform', '--log-level=error'], { encoding: 'utf8' });
+    const React = { createElement: (type, props, ...kids) => ({ type, props: props || {}, kids }) };
+    globalThis.TrinityLinkify = new Function('React', 'window', js + '\nreturn TrinityLinkify;')(React, globalThis.window || {});
+  }
   if (body.includes('TrinityReplyKit') && !globalThis.TrinityReplyKit) {
     const root = new URL('../', import.meta.url).pathname;
     const js = execFileSync(join(root, 'node_modules/.bin/esbuild'), [join(root, 'app/reply-kit.jsx'), '--jsx=transform', '--log-level=error'], { encoding: 'utf8' });

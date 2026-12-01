@@ -35,6 +35,9 @@ function compileFrom(exportNames, globals, src = CHAT_SRC) {
   if (!names.includes('TrinityReplyKit') && js.includes('TrinityReplyKit')) {
     js = execFileSync(ESBUILD, [join(ROOT, 'app/reply-kit.jsx'), '--jsx=transform', '--log-level=error'], { encoding: 'utf8' }) + '\n' + js;
   }
+  if (!names.includes('TrinityLinkify') && js.includes('TrinityLinkify')) {
+    js = execFileSync(ESBUILD, [join(ROOT, 'app/linkify.jsx'), '--jsx=transform', '--log-level=error'], { encoding: 'utf8' }) + '\n' + js;
+  }
   return new Function(...names, js + '\nreturn { ' + exportNames.join(', ') + ' };')(...names.map(k => globals[k]));
 }
 

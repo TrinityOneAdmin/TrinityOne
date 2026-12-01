@@ -319,6 +319,7 @@ async function inBrowser(body) {
     await run(`(() => { const st = document.createElement('style'); st.textContent = ${JSON.stringify(kf[0])}; document.head.appendChild(st); })()`);
     await run(PAGE_STUBS);
     await run(compileScreen('app/reply-kit.jsx'));
+    await run(compileScreen('app/linkify.jsx'));
     await run(compileScreen('app/screens-chat.jsx'));
     return await run(body);
   } finally {
