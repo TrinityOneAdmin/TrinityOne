@@ -1063,6 +1063,7 @@ function planningCardClean(raw) {
     o[k] = v.slice(0, PLANNING_LIMITS[k]);
   }
   o.title = o.title.trim(); o.subtitle = o.subtitle.trim();
+  o.branded = raw.branded !== false;
   return (o.title || o.text.trim()) ? o : null;   // a card with nothing to show is no card: draw the plain body
 }
 // is the text long enough that eight lines will cut it off? (a heuristic: ~34 characters a line on a phone)
@@ -1084,26 +1085,59 @@ function chatActivityPreview(e) {
   return k === 'verse' ? '📖 Shared a verse' : k === 'devotional' ? '🌅 Shared a devotional'
     : k === 'note' ? '📝 Shared a note' : k === 'prayer' ? '🙏 ' + e.content : e.content;
 }
-function PlanningReader({ card, ink, onClose }) {
+function PlanningReader({ card, ink, church, onClose }) {
   useCE(() => {
     const k = (e) => { if (e && e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, []);
-  return (
-    <div onClick={(e) => { if (e && e.stopPropagation) e.stopPropagation(); onClose(); }} style={{ position: 'fixed', inset: 0, zIndex: 80, background: 'rgba(34,28,22,.44)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
-      <div onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={'Planning document: ' + (card.title || '')} style={{ width: '100%', maxWidth: 520, maxHeight: '88%', overflowY: 'auto', background: 'var(--surface)', borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: '18px 18px 26px', fontFamily: 'var(--font-ui)' }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 10 }}>
+  var root = document.querySelector('.trinity');
+  var cls = root ? root.className : 'trinity';
+  return ReactDOM.createPortal(
+    <div className={cls} onClick={(e) => { if (e && e.stopPropagation) e.stopPropagation(); onClose(); }}
+      style={{ position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(34,28,22,.44)',
+        backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'safe center',
+        justifyContent: 'center', padding: 16 }}>
+      <div onClick={e => e.stopPropagation()} role="dialog" aria-modal="true"
+        aria-label={'Planning document: ' + (card.title || '')}
+        style={{ width: '100%', maxWidth: (typeof Capacitor !== 'undefined' && Capacitor.isNativePlatform && Capacitor.isNativePlatform()) ? 560 : 'min(1120px, 80vw)', maxHeight: '100%', display: 'flex',
+          flexDirection: 'column', background: 'var(--surface)', borderRadius: 20,
+          border: '1px solid var(--line)', boxShadow: '0 24px 70px rgba(0,0,0,.28)',
+          overflow: 'hidden', fontFamily: 'var(--font-ui)' }}>
+        {card.branded && church.banner ? <img src={church.banner} alt="" style={{ display: 'block', width: '100%', height: 100, objectFit: 'cover', flexShrink: 0 }} /> : null}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12,
+          padding: '13px 16px 11px', borderBottom: '2px solid ' + ink, flexShrink: 0 }}>
+          <button aria-label="Back" onClick={onClose}
+            style={{ border: '1px solid var(--line)', background: 'var(--surface)',
+              borderRadius: 10, minWidth: 36, minHeight: 36, display: 'flex',
+              alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
+              flexShrink: 0 }}>
+            <Icon name="chevL" size={16} />
+          </button>
+          {card.branded ? (church.picture
+            ? <img src={church.picture} alt="" style={{ width: 38, height: 38, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }} />
+            : <div style={{ width: 38, height: 38, borderRadius: 10, flexShrink: 0, background: ink, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 14 }}>{(String(church.name || '').trim().split(/\s+/).map(function(w){return w[0]||'';}).join('').slice(0,2).toUpperCase()) || ''}</div>) : null}
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.6px', color: ink, textTransform: 'uppercase' }}>Planning</div>
-            <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 20, lineHeight: 1.2, color: 'var(--ink)', marginTop: 3, overflowWrap: 'anywhere' }}>{card.title}</div>
-            {card.subtitle ? <div style={{ fontSize: 14, color: 'var(--ink-3)', marginTop: 3, overflowWrap: 'anywhere' }}>{card.subtitle}</div> : null}
+            {card.branded ? <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 16, color: ink, lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis' }}>{church.name || ''}</div> : null}
+            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.4px', color: 'var(--ink-3)', textTransform: 'uppercase', marginTop: 2 }}>Planning</div>
           </div>
-          <button aria-label="Close" onClick={onClose} style={{ border: 'none', background: 'var(--surface-2)', borderRadius: 999, width: 32, height: 32, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--ink-3)', flexShrink: 0 }}><Icon name="x" size={17} /></button>
         </div>
-        <div style={{ fontFamily: 'var(--font-read)', fontSize: 15.5, lineHeight: 1.55, color: 'var(--ink)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{card.text}</div>
+        <div style={{ padding: '10px 18px 6px', flexShrink: 0 }}>
+          {card.title ? <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 20,
+            lineHeight: 1.2, color: 'var(--ink)',
+            overflowWrap: 'anywhere' }}>{card.title}</div> : null}
+          {card.subtitle ? <div style={{ fontSize: 14, color: 'var(--ink-3)', marginTop: 3,
+            overflowWrap: 'anywhere' }}>{card.subtitle}</div> : null}
+        </div>
+        <div className="no-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: 'auto',
+          padding: '14px 18px 26px' }}>
+          <div style={{ fontFamily: 'var(--font-read)', fontSize: 15.5, lineHeight: 1.55,
+            color: 'var(--ink)', whiteSpace: 'pre-wrap',
+            overflowWrap: 'anywhere' }}>{card.text}</div>
+        </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 function PlanningCard({ card, church }) {
@@ -1126,7 +1160,7 @@ function PlanningCard({ card, church }) {
           ? <button onClick={(e) => { if (e && e.stopPropagation) e.stopPropagation(); setOpen(true); }} style={{ border: 'none', background: 'none', padding: '8px 0 0', cursor: 'pointer', fontSize: 13, fontWeight: 700, color: ink, fontFamily: 'var(--font-ui)' }}>Read full document</button>
           : null}
       </div>
-      {open ? <PlanningReader card={c} ink={ink} onClose={() => setOpen(false)} /> : null}
+      {open ? <PlanningReader card={c} ink={ink} church={ch} onClose={() => setOpen(false)} /> : null}
     </div>
   );
 }
@@ -3314,7 +3348,7 @@ function DMThread({ peer, open, onClose, ctx, docked }) {
               {/* Same as the group bubble: the line breaks are in the message, HTML just collapses them.
                   This sibling was never reported — only the notice was — and fixing one of two is how half a
                   defect ships. */}
-              <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, textWrap: 'pretty', wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>{m.content}</p>
+              <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, textWrap: 'pretty', wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>{TrinityLinkify.render(m.content)}</p>
             </div>}
             {m.careOffer && !m.mine ? <CareOfferAccept offer={m.careOffer} ctx={ctx} /> : null}
             {/* THE STATE THE COMMIT CLAIMED AND DID NOT SHIP. c2aacf7 queued a failed private message and

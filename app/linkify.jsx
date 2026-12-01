@@ -13,8 +13,9 @@
 // "https://good.com@evil.com" is never drawn as a link to good.com); no raw-HTML injection anywhere — React
 // escapes the text and the attribute. At most 20 links per message; a text over 5000 chars is not scanned.
 //
-// Users (CLAUDE.md rule 2), all in app/screens-chat.jsx: Bubble plain text · Bubble flagged-notice text ·
-// verse-card comment (NOT the scripture) · ChatCardThoughts · commentary note card's `note` (NOT its quoted text).
+// Users (CLAUDE.md rule 2): [screens-chat.jsx] Bubble plain text · Bubble flagged-notice text ·
+// verse-card comment (NOT the scripture) · ChatCardThoughts · commentary note card's `note` (NOT its quoted text) ·
+// DMThread plain-text bubble · [screens-today.jsx] Care conversation bubble.
 // Deliberately NOT linkified: devotional title/excerpt, poll question/options, scripture text, card previews,
 // the steward console (it has its own copies of the chat components).
 var TrinityLinkify = (function () {

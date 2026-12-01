@@ -16574,6 +16574,7 @@ window.Steward = {
       text: String(doc.text || '').slice(0, 12000),
       created: Number(doc.created) > 0 ? Number(doc.created) : now(),   // STABLE across edits
     };
+    if (doc.branded !== false) body.branded = true;
     if (doc.draft) body.draft = true;
     if (_addrLocked(PLANNING_D + id)) return _saveFailed('locked');   // a copy we cannot open must not be overwritten blind
     const content = await _sealChurchDocReady(body);
@@ -16591,7 +16592,7 @@ window.Steward = {
   async postPlanningCard(doc) {
     if (!doc || !doc.groupId) throw new Error('This document has no group, so there is no chat to share it to.');
     const title = String(doc.title || '').slice(0, 120), subtitle = String(doc.subtitle || '').slice(0, 200), text = String(doc.text || '').slice(0, 12000);
-    const envelope = { type: 'planning', id: doc.id || '', title, subtitle, text };
+    const envelope = { type: 'planning', id: doc.id || '', title, subtitle, text, branded: doc.branded !== false };
     const fallback = [title, subtitle].filter(Boolean).join('\n') + '\n\n' + text;   // what an OLD app shows in place of the card
     const ok = await this.publishPost(fallback, doc.groupId, null, { tags: [['card', '1', JSON.stringify(envelope)]] });
     if (ok === null) {

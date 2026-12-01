@@ -8146,6 +8146,7 @@ function NewPlanningModal({ onClose, editing, groups }) {
   const [title, setTitle] = React.useState(editing ? editing.title || '' : '');
   const [subtitle, setSubtitle] = React.useState(editing ? editing.subtitle || '' : '');
   const [text, setText] = React.useState(editing ? editing.text || '' : '');
+  const [branded, setBranded] = React.useState(editing ? editing.branded !== false : true);
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState('');
   // Once a save lands, a retry of "Save and share" after a refused SHARE must reuse the same document id — never mint a second one.
@@ -8159,7 +8160,7 @@ function NewPlanningModal({ onClose, editing, groups }) {
     if (!canSave) return;
     setBusy(true); setErr('');
     const S = window.Steward;
-    const doc = { id: saved.current ? saved.current.id : undefined, created: saved.current ? saved.current.created : undefined, groupId, title: title.trim(), subtitle: subtitle.trim(), text };
+    const doc = { id: saved.current ? saved.current.id : undefined, created: saved.current ? saved.current.created : undefined, groupId, title: title.trim(), subtitle: subtitle.trim(), text, branded };
     Promise.resolve(S.publishPlanningDoc(doc)).then((out) => {
       if (out == null) { setBusy(false); setErr(planningSaveWords(S.lastSaveFailure ? S.lastSaveFailure() : '')); return null; }
       saved.current = { id: out.id, created: out.created };
@@ -8190,6 +8191,9 @@ function NewPlanningModal({ onClose, editing, groups }) {
           {label('Text')}
           <textarea ref={bodyRef} aria-label="Planning text" value={text} maxLength={PLANNING_MAX.text} onChange={e => setText(e.target.value)} placeholder="Write the plan…" style={{ display: 'block', width: '100%', boxSizing: 'border-box', minHeight: 240, border: '1px solid var(--line)', borderRadius: 12, background: 'var(--surface-2)', padding: '12px 14px', fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.5, color: 'var(--ink)', resize: 'vertical' }} />
           <div style={{ fontSize: 12, color: text.length >= PLANNING_MAX.text ? 'var(--clay-ink)' : 'var(--ink-3)', textAlign: 'right', margin: '4px 0 10px' }} aria-live="polite">{text.length.toLocaleString()} / {PLANNING_MAX.text.toLocaleString()}</div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, color: 'var(--ink)', cursor: 'pointer', margin: '6px 0 10px' }}>
+            <input type="checkbox" checked={branded} onChange={e => setBranded(e.target.checked)} /> Show church banner &amp; logo
+          </label>
         </div>
         {err ? <div role="alert" style={{ flex: '0 0 auto', padding: '10px 28px 0', fontSize: 13, color: 'var(--clay-ink)' }}>{err}</div> : null}
         <div style={{ flex: '0 0 auto', display: 'flex', gap: 10, padding: '14px 28px 24px', borderTop: '1px solid var(--line)', flexWrap: 'wrap' }}>
