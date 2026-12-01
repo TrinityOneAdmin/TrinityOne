@@ -29055,7 +29055,7 @@ zoo`.split("\n");
         }
         let saved = null;
         try {
-          saved = await w(() => window.Steward.publishRoster(r.team, { roles: r.roles || [], people, pods }));
+          saved = await w(() => window.Steward.publishRoster(r.team, { roles: r.roles || [], people, pods, hidden: !!r.hidden }));
         } catch (e) {
           saved = null;
         }
@@ -30241,7 +30241,8 @@ zoo`.split("\n");
       const roles = (roster.roles || []).map((r) => ({ id: r.id || "r" + Math.random().toString(36).slice(2, 7), name: r.name || "Role" }));
       const people = (roster.people || []).filter((p) => !(p && p.pub && _localBlocked.has(String(p.pub).toLowerCase()))).map((p) => ({ id: p.id || "p" + Math.random().toString(36).slice(2, 7), name: p.name || "", pub: p.pub || "" }));
       const pods = (roster.pods || []).map((p) => ({ id: p.id || "pod" + Math.random().toString(36).slice(2, 7), name: p.name || "Pod", fills: p.fills && typeof p.fills === "object" ? p.fills : {} }));
-      const sealed = await _sealChurchDocReady({ roles, people, pods });
+      const hidden = !!roster.hidden;
+      const sealed = await _sealChurchDocReady({ roles, people, pods, hidden });
       if (sealed == null) return _saveFailed("nokey");
       if (_addrLocked(ROSTER_D + teamId)) return _saveFailed("locked");
       const podPubs = {};
@@ -30255,7 +30256,7 @@ zoo`.split("\n");
       }
       const content = JSON.stringify({ pubs: people.map((p) => p.pub).filter(Boolean), podPubs, e: JSON.parse(sealed).e });
       const po = {};
-      return publish(feChurch({ kind: 30078, created_at: now(), tags: [["d", ROSTER_D + teamId], ["t", NET]], content }), po).then((ok) => ok ? { id: teamId, roles, people, pods } : _saveFailed(/newer version/i.test(po.reason || "") ? "clash" : "relay"));
+      return publish(feChurch({ kind: 30078, created_at: now(), tags: [["d", ROSTER_D + teamId], ["t", NET]], content }), po).then((ok) => ok ? { id: teamId, roles, people, pods, hidden } : _saveFailed(/newer version/i.test(po.reason || "") ? "clash" : "relay"));
     },
     // ---- REMOVING A TEAM (owner, 2026-10-12; reference/DOMAIN.md "DELETE A ROSTER / ROTA TEAM") ----
     // removeRoster is the tombstone only; removeTeam below is the whole operation and the only thing the screens call.
@@ -30345,7 +30346,7 @@ zoo`.split("\n");
     subscribeRosters(onRosters) {
       return this._subAddr(
         ROSTER_D,
-        (c, id) => ({ team: id, roles: c.roles || [], people: c.people || [], pods: c.pods || [] }),
+        (c, id) => ({ team: id, roles: c.roles || [], people: c.people || [], pods: c.pods || [], hidden: !!c.hidden }),
         onRosters,
         // a locked roster is still THIS team's roster: found by `team`, with empty lists so no screen trips over it — and
         // `_locked`, which every screen that edits it checks (DashRota, RosterModal, the care panel, Block)
@@ -30359,7 +30360,7 @@ zoo`.split("\n");
       if (!sk) return null;
       const id = svc.id || "svc" + Date.now().toString(36) + (++_svcSeq).toString(36) + Math.random().toString(36).slice(2, 7);
       if (_addrLocked(SERVICE_D + id)) return _saveFailed("locked");
-      const doc = { date: svc.date || "", time: svc.time || "10:30", name: svc.name || "Sunday Gathering" };
+      const doc = { date: svc.date || "", time: svc.time || "10:30", name: svc.name || "Sunday Gathering", ...svc.calendarHidden ? { calendarHidden: true } : {}, ...svc.eventId ? { eventId: svc.eventId } : {} };
       const content = await _sealChurchDocReady(doc);
       if (content == null) return _saveFailed("nokey");
       if (_addrLocked(SERVICE_D + id)) return _saveFailed("locked");
@@ -30371,7 +30372,7 @@ zoo`.split("\n");
       return publish(feChurch({ kind: 30078, created_at: now(), tags: [["d", SERVICE_D + id], ["t", NET], ["deleted", "1"]], content: "" }));
     },
     subscribeServices(onServices) {
-      return this._subAddr(SERVICE_D, (c) => ({ date: c.date, time: c.time, name: c.name }), onServices);
+      return this._subAddr(SERVICE_D, (c) => ({ date: c.date, time: c.time, name: c.name, calendarHidden: !!c.calendarHidden, eventId: c.eventId || "" }), onServices);
     },
     // ---- run sheets: a service's order-of-service + song setlist (d=runsheet:<serviceId>) ----
     async publishRunsheet(serviceId, items) {
@@ -31320,7 +31321,7 @@ zoo`.split("\n");
       if (!signer) return Promise.resolve(null);
       const id = ev.id || "evt" + Date.now().toString(36) + (++_evtSeq).toString(36) + Math.random().toString(36).slice(2, 7);
       const groupId = ev.groupId || "";
-      const doc = { date: ev.date || "", time: ev.time || "", title: ev.title || "Event", where: ev.where || "", blurb: ev.blurb || "", accent: ev.accent || "var(--clay)", image: ev.image || "", imgPub: String(ev.imgPub || ""), imgPos: _evImgPos(ev.imgPos), imgZoom: _evImgZoom(ev.imgZoom), groupId, recur: ev.recur || "", day: typeof ev.day === "number" ? ev.day : null, nth: typeof ev.nth === "number" && (ev.nth >= 1 && ev.nth <= 5 || ev.nth === -1) ? ev.nth : null, exceptions: _evExceptions(ev.exceptions), noRsvp: !!ev.noRsvp };
+      const doc = { date: ev.date || "", time: ev.time || "", title: ev.title || "Event", where: ev.where || "", blurb: ev.blurb || "", accent: ev.accent || "var(--clay)", image: ev.image || "", imgPub: String(ev.imgPub || ""), imgPos: _evImgPos(ev.imgPos), imgZoom: _evImgZoom(ev.imgZoom), groupId, recur: ev.recur || "", day: typeof ev.day === "number" ? ev.day : null, nth: typeof ev.nth === "number" && (ev.nth >= 1 && ev.nth <= 5 || ev.nth === -1) ? ev.nth : null, exceptions: _evExceptions(ev.exceptions), noRsvp: !!ev.noRsvp, ...ev.serviceId ? { serviceId: ev.serviceId } : {} };
       const content = await _sealChurchDocReady(doc);
       if (content == null) return null;
       const tags = [["d", EVENT_D + id], ["t", NET]];
@@ -31333,7 +31334,7 @@ zoo`.split("\n");
       return publish(feChurch({ kind: 30078, created_at: now(), tags: [["d", EVENT_D + id], ["t", NET], ["deleted", "1"]], content: "" }));
     },
     subscribeEvents(onEvents) {
-      return this._subAddr(EVENT_D, (c) => ({ date: c.date, time: c.time, title: c.title, where: c.where, blurb: c.blurb, accent: c.accent, recur: c.recur || "", day: c.day, nth: c.nth || null, groupId: c.groupId || "", image: c.image || "", imgPub: c.imgPub || "", imgPos: _evImgPos(c.imgPos), imgZoom: _evImgZoom(c.imgZoom), exceptions: _evExceptions(c.exceptions), noRsvp: !!c.noRsvp }), onEvents);
+      return this._subAddr(EVENT_D, (c) => ({ date: c.date, time: c.time, title: c.title, where: c.where, blurb: c.blurb, accent: c.accent, recur: c.recur || "", day: c.day, nth: c.nth || null, groupId: c.groupId || "", image: c.image || "", imgPub: c.imgPub || "", imgPos: _evImgPos(c.imgPos), imgZoom: _evImgZoom(c.imgZoom), exceptions: _evExceptions(c.exceptions), noRsvp: !!c.noRsvp, serviceId: c.serviceId || "" }), onEvents);
     },
     // ---- the church's website: the public calendar feed (see _webSync above the API object) ----
     // onShare({ calendar, sermons, plans, optOut, address, known }) — `known` is false until the relay has answered.
@@ -31694,7 +31695,7 @@ zoo`.split("\n");
           }
         };
         const ex = _exStewardSet();
-        const arr = [...byPub.values()].filter((m) => !reseatOld.has(m.pubkey)).filter((m) => !isGhost(m, ex)).map((m) => {
+        const arr = [...byPub.values()].filter((m) => !reseatOld.has(m.pubkey)).filter((m) => m.pubkey !== cp0).filter((m) => !isGhost(m, ex)).map((m) => {
           if (m.name) return m;
           const sn = sealedName(m.pubkey);
           return sn ? { ...m, name: sn, viaSealed: true } : m;
