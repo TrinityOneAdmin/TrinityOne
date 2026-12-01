@@ -1825,6 +1825,8 @@ function SchEventModal({ day, onClose }) {
       for (const r of out) { if (r && r.id) { let ok = false; try { ok = await window.Steward.setWebsiteShown(r.id, true); } catch (e) { ok = false; } if (!ok) missed++; } }
       if (missed) { try { window.dispatchEvent(new CustomEvent('steward-write-blocked', { detail: { what: 'website opt-in', message: SCH_SHOWN_MISSED } })); } catch (e) {} }
     }
+    // Bail early if the event publish failed — do NOT create orphan rota services.
+    if (out.some(r => r == null)) { setBusy(false); setErr(schNoKey()); return; }
     // ALSO ADD TO THE ROTA: for each saved event, create a matching rota service and link the two.
     // A recurring event is ONE document that the calendar expands; the rota has no recurrence, so we create
     // N individual dated services — one per planned occurrence — matching SchAddServiceModal's pattern.
@@ -1842,7 +1844,6 @@ function SchEventModal({ day, onClose }) {
       }
     }
     setBusy(false);
-    if (out.some(r => r == null)) { setErr(schNoKey()); return; }
     try { if (/^\d{2}:\d{2}$/.test(time || '')) localStorage.setItem(SCH_EVENT_TIME_KEY, time); } catch (e) {}
     onClose();
   };
@@ -2266,6 +2267,7 @@ function SchEventEdit({ event, onClose }) {
         // CARRY THE PER-OCCURRENCE EXCEPTIONS THROUGH (items 2+4): a plain edit must not wipe the weeks a steward
         // has moved or skipped. Only a series has them; a one-off never does. (CLAUDE.md rule 2 round-trip.)
         ...(series ? { recur, day, nth, exceptions: e.exceptions || {} } : {}),
+        ...(e.serviceId ? { serviceId: e.serviceId } : {}),
       }));
     } catch (x) { r = null; }
     // ONLY WRITE THE TICK WHEN THE STEWARD ACTUALLY TOUCHED IT IN THIS DIALOG (F1 above) — a Save where
