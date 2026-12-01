@@ -1,3 +1,7 @@
+// DESIGN PREVIEW ONLY — every number and version in this file is sample data (RLY below). It is NOT wired to a
+// live relay. The live relay list, with real version and update information, is DashRelaysCard in
+// app/stew-dashboard.jsx.
+//
 // stew-relay.jsx — TrinityOne Relay: a cross-platform desktop app (Mac/Win/Linux)
 // for setting up and running a church's own relay node.
 // Exports: RelayNodeApp (initial="setup" | "running")
@@ -6,7 +10,7 @@ const RLY = {
   address: 'relay.grace.org',
   managedAddress: 'grace.relay.trinityone.church',
   church: { name: 'Grace Chapel', initials: 'GC', accent: 'var(--clay)' },
-  version: 'v1.4.2',
+  version: '3f9a1c2',   // sample build hash, shaped like the real /status versionShort
   uptime: '14d 6h',
   stats: [
     { label: 'Events stored', value: '48,920', sub: 'since Apr 2', ic: 'database', tint: 'clay' },
@@ -141,7 +145,7 @@ function RelayDashboard({ os, setOs }) {
             <div style={{ fontSize: 11.5, color: 'var(--ink-2)', lineHeight: 1.45 }}>No keys here. Signing stays in <b style={{ color: 'var(--ink)' }}>Keykeeper</b> — this app only stores &amp; serves.</div>
           </div>
           <OSSwitch os={os} setOs={setOs} />
-          <div style={{ fontSize: 11, color: 'var(--ink-3)', marginTop: 10, padding: '0 4px' }}>TrinityOne Relay {RLY.version} · up to date</div>
+          <div style={{ fontSize: 11, color: 'var(--ink-3)', marginTop: 10, padding: '0 4px' }}>TrinityOne Relay <span style={{ fontFamily: 'var(--mono)' }}>{RLY.version}</span> · up to date</div>
         </div>
 
         {/* main */}

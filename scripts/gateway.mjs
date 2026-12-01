@@ -400,6 +400,51 @@ function releaseBundleBase(src) {
   if (/\/releases\/latest\/download$/.test(s) || /\/releases\/download\/.+$/.test(s)) return s;
   return s + '/relay-app';
 }
+// What is the NEWEST build at this box's code source? Shared by GET /update (token-gated) and the public GET
+// /status `update` block. /status is unauthenticated, so the answer is cached (10 min; 1 min after a failed
+// lookup) and concurrent callers share one in-flight fetch: a stranger hammering /status cannot make this box
+// fetch anything more than about once a minute. `fresh` (the operator's own /update) skips the cache but
+// refreshes it. Never rejects; resolves { version, versionShort, builtAt, tag? } or null.
+const LATEST_TTL_MS = 10 * 60 * 1000, LATEST_FAIL_TTL_MS = 60 * 1000;
+let _latestCache = null, _latestInflight = null;
+async function _lookupLatest() {
+  let latest = null;
+  // Ask the CODE SOURCE what is newest — the same address relay-update.sh will pull from, so "a new
+  // build is available" and "Update now" can never name two different things. A GitHub release
+  // answers with bundle.json (written by scripts/publish-relay-bundle.sh beside the bundle); a
+  // TrinityOne relay with /status. A box with no code-source file asks its origin, as it always did.
+  const codeSrc = codeSource() || ORIGIN;
+  const base = codeSrc ? releaseBundleBase(codeSrc) : '';
+  if (codeSrc && base !== codeSrc + '/relay-app') {
+    try {
+      const r = await fetch(base + '/bundle.json', { cache: 'no-store', signal: AbortSignal.timeout(6000) });
+      const j = await r.json();
+      // Typed field by field: bundle.json is an unsigned description from a source the operator chose, and
+      // the panel calls .slice on builtAt — a number there threw inside loadUpdate and left the card blank.
+      if (j && typeof j.sha === 'string' && /^[0-9a-f]{40}$/.test(j.sha)) latest = { version: j.sha, versionShort: j.sha.slice(0, 7), builtAt: typeof j.builtAt === 'string' ? j.builtAt.slice(0, 40) : '', tag: typeof j.tag === 'string' ? j.tag.slice(0, 60) : '' };
+    } catch {}
+  } else if (codeSrc) {
+    try {
+      const r = await fetch(codeSrc.replace(/\/+$/, '') + '/status', { cache: 'no-store', signal: AbortSignal.timeout(6000) });
+      const s = await r.json();
+      // Prefer what the origin would actually SERVE (its release ref) over the version of the
+      // process it happens to be running. Since the bundle is built from RELEASE_REF rather than
+      // the release host's checkout, those diverge — and comparing against the running process
+      // told relays a build was 'available' that was in fact OLDER than the one they had.
+      if (s && s.releases && s.releases.sha) latest = { version: s.releases.sha, versionShort: s.releases.short || s.releases.sha.slice(0, 7), builtAt: s.releases.builtAt || '' };
+      else if (s && s.version) latest = { version: s.version, versionShort: s.versionShort, builtAt: s.builtAt };
+    } catch {}
+  }
+  return latest;
+}
+function checkLatest(opts) {
+  const now = Date.now();
+  const fresh = !!(opts && opts.fresh);
+  if (!fresh && _latestCache && now - _latestCache.at < (_latestCache.v ? LATEST_TTL_MS : LATEST_FAIL_TTL_MS)) return Promise.resolve(_latestCache.v);
+  if (_latestInflight) return _latestInflight;
+  _latestInflight = _lookupLatest().catch(() => null).then((v) => { _latestCache = { at: Date.now(), v }; _latestInflight = null; return v; });
+  return _latestInflight;
+}
 // The operator's setter. Returns { ok, origin } or { error } with a sentence for the panel.
 function setOrigin(raw) {
   const v = cleanOrigin(raw);
@@ -8527,6 +8572,9 @@ function serveStatic(req, res) {
     return;
   }
   if (route === '/status') {
+    // A health probe must not wait on a slow release source: after 2s answer without it (the lookup carries on and
+    // lands in the cache for the next call).
+    Promise.race([checkLatest(), new Promise((r) => setTimeout(() => r(null), 2000).unref())]).then((_latest) => {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' });
     // OK MEANS "THIS RELAY IS DOING ITS JOB", not "the process is running". A relay that is up, listening and
     // refusing every write is the worst state to report as healthy: nothing is saved, the clients are told
@@ -8585,7 +8633,17 @@ function serveStatic(req, res) {
       ...(adminOK(req) && _peerRefused.size ? { syncRefusedBy: [..._peerRefused].map(([peer, v]) => ({ peer, at: v.at })) } : {}),   // WHICH peers: admin only — a church box's peers are seizure-sensitive
       ...(adminOK(req) ? { counts: { churches: CHURCH_PUBS.size, members: MEMBERS.size, broadcastGroups: BROADCAST.size, events: store.count(), connections: wss ? wss.clients.size : 0 } } : {}),
       serves: { app: SETTINGS.serveApp, modules: SETTINGS.serveModules, audio: SETTINGS.serveAudio },   // what this relay also hosts (toggleable in the control dashboard)
+      // UPDATE AVAILABILITY, public. Booleans and two build identifiers only — never `origin`, the code source,
+      // `last.reason` or a path (those stay behind the token on /update). `available` is null when this box
+      // cannot say: a packaged Suite relay (it updates with the Suite), no source configured, or a failed lookup.
+      update: (() => {
+        let pending = false, stalled = false;
+        try { const st = statSync(UPDATE_FLAG); pending = true; stalled = Date.now() - st.mtimeMs > 300 * 1000; } catch {}
+        const known = !PACKAGED && _latest && BUILD.sha;
+        return { available: known ? _latest.version !== BUILD.sha : null, latestShort: known ? String(_latest.versionShort || '').slice(0, 40) : null, latestBuiltAt: known && typeof _latest.builtAt === 'string' ? _latest.builtAt.slice(0, 40) : null, pending, stalled };
+      })(),
     }));
+    }).catch(() => { try { res.writeHead(500); res.end(); } catch {} });
     return;
   }
   // Local-only admin-token disclosure. A request that GENUINELY originates on this machine is already inside
@@ -9752,33 +9810,7 @@ function serveStatic(req, res) {
       // often can't reach the release host's ts.net funnel (Tailscale MagicDNS hijacks the name to a private
       // address, or the network blocks ts.net), even though this server can. Best-effort, short timeout.
       (async () => {
-        let latest = null;
-        // Ask the CODE SOURCE what is newest — the same address relay-update.sh will pull from, so "a new
-        // build is available" and "Update now" can never name two different things. A GitHub release
-        // answers with bundle.json (written by scripts/publish-relay-bundle.sh beside the bundle); a
-        // TrinityOne relay with /status. A box with no code-source file asks its origin, as it always did.
-        const codeSrc = codeSource() || ORIGIN;
-        const base = codeSrc ? releaseBundleBase(codeSrc) : '';
-        if (codeSrc && base !== codeSrc + '/relay-app') {
-          try {
-            const r = await fetch(base + '/bundle.json', { cache: 'no-store', signal: AbortSignal.timeout(6000) });
-            const j = await r.json();
-            // Typed field by field: bundle.json is an unsigned description from a source the operator chose, and
-            // the panel calls .slice on builtAt — a number there threw inside loadUpdate and left the card blank.
-            if (j && typeof j.sha === 'string' && /^[0-9a-f]{40}$/.test(j.sha)) latest = { version: j.sha, versionShort: j.sha.slice(0, 7), builtAt: typeof j.builtAt === 'string' ? j.builtAt.slice(0, 40) : '', tag: typeof j.tag === 'string' ? j.tag.slice(0, 60) : '' };
-          } catch {}
-        } else if (codeSrc) {
-          try {
-            const r = await fetch(codeSrc.replace(/\/+$/, '') + '/status', { cache: 'no-store', signal: AbortSignal.timeout(6000) });
-            const s = await r.json();
-            // Prefer what the origin would actually SERVE (its release ref) over the version of the
-            // process it happens to be running. Since the bundle is built from RELEASE_REF rather than
-            // the release host's checkout, those diverge — and comparing against the running process
-            // told relays a build was 'available' that was in fact OLDER than the one they had.
-            if (s && s.releases && s.releases.sha) latest = { version: s.releases.sha, versionShort: s.releases.short || s.releases.sha.slice(0, 7), builtAt: s.releases.builtAt || '' };
-            else if (s && s.version) latest = { version: s.version, versionShort: s.versionShort, builtAt: s.builtAt };
-          } catch {}
-        }
+        const latest = await checkLatest({ fresh: true });
         // `releaseHost` and `packaged` let the panel tell three no-button states apart that it used to
         // render as one false sentence ("This is the release source"): the release host itself, a Suite
         // payload (updates with the Suite), and a box that was simply never told where to get things from.
