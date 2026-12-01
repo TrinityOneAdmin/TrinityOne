@@ -1375,8 +1375,9 @@ function DashRota({ onNewTeam }) {
 
   return (
     <div style={{ position: 'relative', height: '100%', display: 'flex', flexDirection: 'column' }}>
-      {/* service strip */}
-      <div ref={stripRef} className="no-scrollbar" style={{ display: 'flex', gap: 9, overflowX: 'auto', paddingBottom: 14, flexShrink: 0 }}>
+      {/* service strip + fixed add-service button (outside the scroller so it stays reachable) */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 9, paddingBottom: 14, flexShrink: 0 }}>
+        <div ref={stripRef} className="no-scrollbar" style={{ flex: 1, minWidth: 0, display: 'flex', gap: 9, overflowX: 'auto' }}>
         {sortedSvcs.map(s => {
           const on = s.id === svcId; const p = schParts(s.date);
           // A PAST SERVICE STAYS WHERE IT IS, FADED, MARKED "Past", AND STILL SELECTABLE. Less faded while selected,
@@ -1395,6 +1396,7 @@ function DashRota({ onNewTeam }) {
             </button>
           );
         })}
+        </div>
         <button onClick={() => setAdding(true)} title="Add a service to put people on" style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 7, padding: '9px 14px', borderRadius: 14, cursor: 'pointer', border: '1px dashed var(--line)', background: 'transparent', color: 'var(--ink-2)', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 13 }}><Icon name="plus" size={15} color="currentColor" /> Service</button>
       </div>
 

@@ -1537,7 +1537,7 @@ function ServingScreen({ open, onClose, ctx, docked }) {
   // is empty unless the switch is on, the church joined, and the member is cleared as not a child (app/app.jsx netCleared); the switch is
   // checked here too so a stray ctx can never paint one. NOT gated on `calendar`: a church that hid its calendar still receives its network.
   const _netTabs = window.NETWORKS_ENABLED === true ? (ctx.netTabs || []) : [];
-  const _tabs = [...(rotaOn ? [['serving', 'Serving', 'hand']] : []), ...(rotaOn && canSeeRota ? [['rota', 'Rota', 'users']] : []), ...(kidsOn ? [['kids', 'Kids', 'child']] : []), ...(calOn ? [['events', 'Events', 'calendar']] : []), ...(calOn ? [['calendar', 'Calendar', 'calCheck']] : []), ...(careOn ? [['care', 'Care', 'heart']] : []), ..._netTabs.map(t => [t.key, t.title, 'globe'])];
+  const _tabs = [...(rotaOn ? [['serving', 'My Serving', 'hand']] : []), ...(rotaOn && canSeeRota ? [['rota', 'Rota', 'users']] : []), ...(kidsOn ? [['kids', 'Kids', 'child']] : []), ...(calOn ? [['events', 'Events', 'calendar']] : []), ...(calOn ? [['calendar', 'Calendar', 'calCheck']] : []), ...(careOn ? [['care', 'Care', 'heart']] : []), ..._netTabs.map(t => [t.key, t.title, 'globe'])];
   // Looking at a network's tab is what marks its updates read (the Today line and the dot go). New arrivals while it is open are marked too.
   const _netOn = _netTabs.find(t => t.key === tab) || null;
   const _netTop = _netOn ? (_netOn.announcements || []).reduce((m, a) => Math.max(m, a.ts || 0), 0) : 0;
