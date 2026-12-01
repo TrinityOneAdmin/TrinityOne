@@ -1343,6 +1343,54 @@ function DashRota({ onNewTeam }) {
   // "Publish mine anyway": the steward chose to replace theirs, so from here the draft is based on it.
   const publishMine = () => { keepMine(svcId); return publish(); };
 
+  // PUBLISH ALL UNPUBLISHED DRAFTS (pilot feedback item A). Iterates every upcoming service whose local
+  // draft differs from its persisted rota and publishes each. Stale services (another steward changed
+  // since this draft was built) are skipped, not silently overwritten — the same guard publish() keeps.
+  // Pattern: rotatePods (line ~1109) and autoFillAhead (line ~1270).
+  const publishAll = async () => {
+    const today = window.todayISO ? window.todayISO() : '';
+    const upcoming = sortedSvcs.filter(s => (s.date || '') >= today);
+    const dirty = upcoming.filter(s => {
+      const d = assignFor(s.id);
+      const p = persisted(s.id);
+      if (d == null) return false;                               // no draft: nothing to publish
+      if (p && p.published && sameAssign(d, p.assign)) return false;  // already published and unchanged
+      return true;
+    });
+    if (!dirty.length) { setFlash('Nothing to publish — every upcoming rota is already up to date'); setTimeout(() => setFlash(''), 2600); return; }
+    let published = 0, skipped = 0, lost = 0, unasked = 0, triedAsks = 0;
+    const heldAsks = new Set();
+    for (const s of dirty) {
+      if (rotaBehind(s.id)) { skipped++; continue; }
+      const a = assignFor(s.id);
+      const r = await window.Steward.publishRota({ service: s.id, published: true, assign: a });
+      if (r == null) { lost++; continue; }
+      setDraft(d => ({ ...d, [s.id]: a }));
+      const asked = await sendRequestsFor(s.id, s.date, s.time, s.name, a);
+      unasked += asked.failed; triedAsks += asked.tried; (asked.heldPubs || []).forEach(p => heldAsks.add(p));
+      published++;
+    }
+    if (lost) { setFlash(schNoKey()); setTimeout(() => setFlash(''), 4000); return; }
+    const lead = 'Published ' + published + ' service' + (published === 1 ? '' : 's') + skipNote(skipped);
+    if (unasked) { setFlash(unaskedFlash(lead, unasked, triedAsks, 'Open each service and press Publish')); setTimeout(() => setFlash(''), 6000); return; }
+    if (heldAsks.size) { setFlash(heldFlash(lead, heldAsks.size, 'Open each service and press Publish')); setTimeout(() => setFlash(''), 6000); return; }
+    setFlash(lead); setTimeout(() => setFlash(''), skipped ? 6000 : 2600);
+  };
+
+  // DELETE A SERVICE (pilot feedback item B). Tombstones the service doc and its rota doc via
+  // Steward.removeService + Steward.removeRota. A confirmation dialog (SkConfirm) is required.
+  const [confirmDeleteSvc, setConfirmDeleteSvc] = useSch(null);   // { id, name, date } | null
+  const deleteService = async (s) => {
+    if (!s || !window.Steward) return;
+    await Promise.resolve(window.Steward.removeRota(s.id)).catch(() => null);
+    await Promise.resolve(window.Steward.removeService(s.id)).catch(() => null);
+    // Clear the draft so the board does not hold a ghost entry.
+    setDraft(d => { const n = { ...d }; delete n[s.id]; return n; });
+    setConfirmDeleteSvc(null);
+    if (sel === s.id) setSel(null);   // fall back to the opening service
+    setFlash('Removed "' + (s.name || 'Service') + '"'); setTimeout(() => setFlash(''), 2400);
+  };
+
   // ONE TAP TO CONFIRM A SWAP (owner, 2026-10-02: "after the teammate says yes, the steward confirms the swap with
   // one tap"). Puts the teammate on the slot, publishes the rota, and asks them through the ordinary "Can you
   // serve?" request (alreadyAsked is per person, so they have none for this slot yet). It sends nothing if the rota
@@ -1508,6 +1556,8 @@ function DashRota({ onNewTeam }) {
             <button onClick={() => { pinSel(); setRunsheetOpen(true); }} title="Plan the order of service — items, who leads each, and songs" className="sk-btn sk-btn--ghost" style={{ padding: '9px 13px', fontSize: 13 }}><Icon name="note" size={15} color="currentColor" /> Run sheet</button>
             <button onClick={publish} className={isPublished ? 'sk-btn' : 'sk-btn sk-btn--clay'} style={{ padding: '9px 15px', fontSize: 13, background: isPublished ? 'var(--sage)' : undefined, color: 'var(--on-clay)' }}>
               <Icon name={isPublished ? 'check' : 'send'} size={15} color="#fff" /> {isPublished ? 'Published' : (pers && pers.published ? 'Publish changes' : 'Publish rota')}</button>
+            <button onClick={publishAll} title="Publish every upcoming service that has unpublished changes" className="sk-btn sk-btn--ghost" style={{ padding: '9px 13px', fontSize: 13 }}><Icon name="send" size={15} color="currentColor" /> Publish all</button>
+            <button onClick={() => { pinSel(); setConfirmDeleteSvc(svc); }} title="Remove this service and its rota" className="sk-btn sk-btn--ghost" style={{ padding: '9px 10px', fontSize: 13, color: 'var(--ink-3)' }}><Icon name="trash" size={15} color="currentColor" /></button>
             </div>
           </div>
           {rotaConflict(svcId) ? <div role="alert" style={{ fontSize: 13, color: 'var(--clay-ink)', fontWeight: 700, lineHeight: 1.5, margin: '0 0 10px', padding: '10px 12px', borderRadius: 12, background: 'color-mix(in oklab, var(--gold) 12%, var(--surface))', border: '1px solid color-mix(in oklab, var(--gold) 40%, transparent)' }}>
@@ -1624,6 +1674,7 @@ function DashRota({ onNewTeam }) {
 
       <TeamRemovalHost />
       {confirmFill ? <SkConfirm icon="refresh" title={confirmFill.title || 'Fill services?'} body={confirmFill.msg} confirmLabel={confirmFill.label || 'Fill'} onConfirm={() => { const a = confirmFill.action; setConfirmFill(null); a(); }} onCancel={() => setConfirmFill(null)} /> : null}
+      {confirmDeleteSvc ? <SkConfirm icon="trash" tint="var(--clay-ink)" title={'Remove "' + (confirmDeleteSvc.name || 'Service') + '"?'} body={'This removes the service on ' + (confirmDeleteSvc.date || 'this date') + ' and its rota for everyone. Anyone already asked to serve will not be told automatically.\n\nTHIS CANNOT BE UNDONE.'} confirmLabel="Remove service" onConfirm={() => deleteService(confirmDeleteSvc)} onCancel={() => setConfirmDeleteSvc(null)} /> : null}
       {flash ?<div style={{ position: 'absolute', bottom: 8, left: '50%', transform: 'translateX(-50%)', background: 'var(--ink)', color: 'var(--paper)', padding: '9px 16px', borderRadius: 999, fontSize: 13, fontWeight: 700, boxShadow: 'var(--shadow-lg)', zIndex: 80 }}>{flash}</div> : null}
       {assignSlot ? <AssignModal slot={assignSlot} roster={rosterFor(assignSlot.team.id)} assign={assignFor(slotSvcId(assignSlot)) || {}} unavail={unavail} onAssign={(p) => doAssign(assignSlot, p)} onClear={() => clearSlot(assignSlot)} onClose={() => setAssignSlot(null)} /> : null}
       {rosterTeam ? <RosterModal team={rosterTeam} roster={rosterFor(rosterTeam.id)} members={members} onClose={() => setRosterTeam(null)} /> : null}
