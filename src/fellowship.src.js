@@ -2055,7 +2055,7 @@ function _peerInChurch(cp, peer) {
   if (peer === cp) return true;
   try {
     const m = _memHub(cp).byPub.get(peer);
-    return !!(m && (m.joined || m.msgs > 0) && !_superseded(cp, peer));
+    return _isMember(m) && !_superseded(cp, peer);
   } catch (e) { return false; }
 }
 function dmSendRelays(peer) {
@@ -3797,13 +3797,24 @@ function _memHubSaveNow(hub) {
   hub.dirty = false;
   const key = MEMHUB_KEY + hub.cp;
   try {
-    const s = JSON.stringify({ v: 2, since: hub.since, fullAt: hub.fullAt, members: [...hub.byPub.values()].slice(0, 500) });
+    const s = JSON.stringify({ v: 3, since: hub.since, fullAt: hub.fullAt, members: [...hub.byPub.values()].slice(0, 500) });
     if (s.length > HUB_SAVE_CAP) { localStorage.removeItem(key); return; }
     _widgetSeen(hub.cp, hub.since);   // B6 clear-on-seen — BEFORE the write lands (see _widgetSeen); never on the cap path above
     localStorage.setItem(key, s);
   } catch { try { localStorage.removeItem(key); } catch {} }
 }
 function _memHubSaveSoon(hub) { if (!hub.saveT && hub.dirty) hub.saveT = setTimeout(() => { hub.saveT = null; _memHubSaveNow(hub); }, 800); }
+// A person is someone with a member doc (joined) or genuine kind-1 chat. lastTs is set ONLY by kind-1, so
+// `msgs > 0` alone is not proof: older builds counted every non-chat event (steward requests, finance docs)
+// into msgs, and those entries were persisted. Used by the roster, the count and _peerInChurch.
+function _isMember(m) { return !!(m && (m.joined || (m.msgs > 0 && m.lastTs > 0))); }
+// Cleans an entry restored from either on-device cache. `resetJoined` (memhub v<3, and the legacy cache which has
+// no version) zeroes `joined` so the forced full docs sync re-derives it from the real member docs / tombstones.
+function _memHubClean(m, resetJoined) {
+  if (m.msgs > 0 && !m.lastTs) m.msgs = 0;
+  if (resetJoined) m.joined = 0;
+  return m;
+}
 function _memHub(cp) {
   let hub = _memHubs.get(cp);
   if (hub) return hub;
@@ -3812,9 +3823,9 @@ function _memHub(cp) {
   let seeded = false;
   try {
     const raw = JSON.parse(localStorage.getItem(MEMHUB_KEY + cp) || 'null');
-    if (raw && Array.isArray(raw.members)) { hub.since = raw.since || 0; hub.fullAt = (raw.v || 0) >= 2 ? (raw.fullAt || 0) : 0; for (const m of raw.members) { if (m && m.pubkey) hub.byPub.set(m.pubkey, m); } seeded = true; }
+    if (raw && Array.isArray(raw.members)) { hub.since = raw.since || 0; const stale = (raw.v || 0) < 3; hub.fullAt = !stale && (raw.v || 0) >= 2 ? (raw.fullAt || 0) : 0; for (const m of raw.members) { if (m && m.pubkey) { _memHubClean(m, stale); if (_isMember(m)) hub.byPub.set(m.pubkey, m); } } seeded = true; }
   } catch {}
-  if (!seeded) { for (const m of loadMembersCache(cp)) { if (m && m.pubkey) hub.byPub.set(m.pubkey, m); } }   // legacy roster cache: instant paint, no cursor (first sync is full)
+  if (!seeded) { for (const m of loadMembersCache(cp)) { if (m && m.pubkey) hub.byPub.set(m.pubkey, _memHubClean(m, true)); } }   // legacy roster cache: instant paint, no cursor (first sync is full)
   return hub;
 }
 function _memHubOpen(hub) {
@@ -5814,7 +5825,7 @@ window.Fellowship = {
     if (cached != null) cb(cached);   // show the last-known count instantly on load
     const hub = _memHub(cp);   // shared with subscribeChurchMembers — the kind-1 corpus is fetched ONCE
     // _superseded: a member who lost their words and was re-seated onto a new key must count ONCE, not twice
-    const tally = () => { let n = 0; for (const v of hub.byPub.values()) if (v.pubkey !== cp && (v.msgs > 0 || v.joined) && !_superseded(cp, v.pubkey)) n++; saveCountCache(cp, n); cb(n); };
+    const tally = () => { let n = 0; for (const v of hub.byPub.values()) if (v.pubkey !== cp && _isMember(v) && !_superseded(cp, v.pubkey)) n++; saveCountCache(cp, n); cb(n); };
     const off = _onChurchMembers(cp, { onchange: tally, oneose: tally });
     if (hub.byPub.size) tally();   // derive instantly from the cached/buffered roster, refined live
     return off;
@@ -5834,7 +5845,7 @@ window.Fellowship = {
     const emit = (done) => {
       // _superseded drops the dead key of a member who was re-seated onto a new one, so the directory shows
       // the person once. Their new key is an ordinary member and appears on its own merits.
-      const visible = [...hub.byPub.values()].filter(m => m.pubkey !== cp && !m.hidden && (m.joined || m.msgs > 0) && !_superseded(cp, m.pubkey)).sort((a, b) => (b.lastTs || b.joined || 0) - (a.lastTs || a.joined || 0));
+      const visible = [...hub.byPub.values()].filter(m => m.pubkey !== cp && !m.hidden && _isMember(m) && !_superseded(cp, m.pubkey)).sort((a, b) => (b.lastTs || b.joined || 0) - (a.lastTs || a.joined || 0));
       if (!hub.eosed && !done && !visible.length) return;   // sticky: hold last-known until EOSE
       saveMembersCache(cp, [...hub.byPub.values()]);   // keep the legacy cache warm for next launch
       onMembers(visible, !!done);
