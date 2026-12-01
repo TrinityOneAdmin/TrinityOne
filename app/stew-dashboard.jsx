@@ -10196,8 +10196,10 @@ function DashMembers({ dmConvos: dmConvosProp }) {
   const INACTIVE_DAYS = 90;
   const cutoff = Math.floor(Date.now() / 1000) - INACTIVE_DAYS * 86400;
   const seen = (m) => Math.max(m.lastTs || 0, m.seen || 0, m.joined || 0);
-  const activeM = members.filter(m => seen(m) >= cutoff && !isBlocked(m.pubkey) && !pendingSet.has(m.pubkey) && matchQ(m));
-  const inactiveM = members.filter(m => seen(m) < cutoff && !isBlocked(m.pubkey) && !pendingSet.has(m.pubkey) && matchQ(m));
+  // The church's own pubkey is filtered at the data layer (emitNow) but also here as defense-in-depth.
+  const _cpSelf = (window.Steward && (window.Steward.actingChurch || window.Steward.churchPub)) || '';
+  const activeM = members.filter(m => m.pubkey !== _cpSelf && seen(m) >= cutoff && !isBlocked(m.pubkey) && !pendingSet.has(m.pubkey) && matchQ(m));
+  const inactiveM = members.filter(m => m.pubkey !== _cpSelf && seen(m) < cutoff && !isBlocked(m.pubkey) && !pendingSet.has(m.pubkey) && matchQ(m));
   const chatting = activeM.filter(m => m.count > 0).length;
   // WHAT THE PHONE'S ⋯ SHEET OFFERS FOR A MEMBER — the desktop card's controls, in its order, behind the
   // SAME gates: `!delegated` for the three that write minors:/approved:/guardians: (the relay reserves those

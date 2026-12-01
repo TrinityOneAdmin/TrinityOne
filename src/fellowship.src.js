@@ -5812,7 +5812,7 @@ window.Fellowship = {
     if (cached != null) cb(cached);   // show the last-known count instantly on load
     const hub = _memHub(cp);   // shared with subscribeChurchMembers — the kind-1 corpus is fetched ONCE
     // _superseded: a member who lost their words and was re-seated onto a new key must count ONCE, not twice
-    const tally = () => { let n = 0; for (const v of hub.byPub.values()) if ((v.msgs > 0 || v.joined) && !_superseded(cp, v.pubkey)) n++; saveCountCache(cp, n); cb(n); };
+    const tally = () => { let n = 0; for (const v of hub.byPub.values()) if (v.pubkey !== cp && (v.msgs > 0 || v.joined) && !_superseded(cp, v.pubkey)) n++; saveCountCache(cp, n); cb(n); };
     const off = _onChurchMembers(cp, { onchange: tally, oneose: tally });
     if (hub.byPub.size) tally();   // derive instantly from the cached/buffered roster, refined live
     return off;
@@ -5832,7 +5832,7 @@ window.Fellowship = {
     const emit = (done) => {
       // _superseded drops the dead key of a member who was re-seated onto a new one, so the directory shows
       // the person once. Their new key is an ordinary member and appears on its own merits.
-      const visible = [...hub.byPub.values()].filter(m => !m.hidden && (m.joined || m.msgs > 0) && !_superseded(cp, m.pubkey)).sort((a, b) => (b.lastTs || b.joined || 0) - (a.lastTs || a.joined || 0));
+      const visible = [...hub.byPub.values()].filter(m => m.pubkey !== cp && !m.hidden && (m.joined || m.msgs > 0) && !_superseded(cp, m.pubkey)).sort((a, b) => (b.lastTs || b.joined || 0) - (a.lastTs || a.joined || 0));
       if (!hub.eosed && !done && !visible.length) return;   // sticky: hold last-known until EOSE
       saveMembersCache(cp, [...hub.byPub.values()]);   // keep the legacy cache warm for next launch
       onMembers(visible, !!done);
