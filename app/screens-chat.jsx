@@ -460,8 +460,7 @@ function ChatScreen({ ctx }) {
       setActivity(prev => {
         if (prev[gid] && prev[gid].ts >= e.created_at) return prev;
         const k = (e.tags.find(t => t[0] === 'k') || [])[1];
-        const preview = k === 'verse' ? '📖 Shared a verse' : k === 'devotional' ? '🌅 Shared a devotional'
-          : k === 'note' ? '📝 Shared a note' : k === 'prayer' ? '🙏 ' + e.content : e.content;
+        const preview = chatActivityPreview(e);
         return { ...prev, [gid]: { text: preview, ts: e.created_at } };
       });
       if (e.created_at > (seen[gid] || 0) && e.pubkey !== window.Fellowship.myPubkey && !counted.has(e.id)) {
@@ -1049,6 +1048,89 @@ function FinanceCard({ card, church }) {
   );
 }
 
+// ── a PLANNING card: the church (a steward) shares a planning document into a group's chat (2026-11-30) ─────────────
+// The kind-1 carries ['card','1',{type:'planning', id, title, subtitle, text}]; the plain `title / subtitle / text` stays in the
+// body as the fallback every older build and the console show. Drawn ONLY for the church's own voice (CHAT_CARD_AUTHORS below).
+// The text is DATA: it is only ever placed in the tree as a React text node (never innerHTML), bidi / zero-width controls are
+// stripped so a card cannot reorder or hide what it shows, and every field is capped. The card body is clamped to a few lines;
+// "Read full document" opens the whole text in a sheet.
+const PLANNING_LIMITS = { title: 120, subtitle: 200, text: 12000 };
+function planningCardClean(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.type !== 'planning') return null;
+  const o = {};
+  for (const k of Object.keys(PLANNING_LIMITS)) {
+    const v = typeof raw[k] === 'string' ? raw[k].replace(/[​‪-‮⁠-⁤⁦-⁩﻿]/g, '') : '';
+    o[k] = v.slice(0, PLANNING_LIMITS[k]);
+  }
+  o.title = o.title.trim(); o.subtitle = o.subtitle.trim();
+  return (o.title || o.text.trim()) ? o : null;   // a card with nothing to show is no card: draw the plain body
+}
+// is the text long enough that eight lines will cut it off? (a heuristic: ~34 characters a line on a phone)
+function planningNeedsReader(text) {
+  const t = String(text || '');
+  return t.length > 200 || t.split('\n').length > 6;
+}
+// The one line a room shows under its name in the chat list. Pulled out of the subscription effect so it can be run on its own.
+// A planning card previews as its TITLE (its body is the whole document), and only when the author is the church.
+function chatActivityPreview(e) {
+  const k = (e.tags.find(t => t[0] === 'k') || [])[1];
+  const ct = e.tags.find(t => t[0] === 'card');
+  if (ct) {
+    try {
+      const cc = JSON.parse(ct[2]);
+      if (chatCardKind(cc, e.pubkey) === 'planning') { const pc = planningCardClean(cc); if (pc && pc.title) return 'Planning: ' + pc.title; }
+    } catch (x) {}
+  }
+  return k === 'verse' ? '📖 Shared a verse' : k === 'devotional' ? '🌅 Shared a devotional'
+    : k === 'note' ? '📝 Shared a note' : k === 'prayer' ? '🙏 ' + e.content : e.content;
+}
+function PlanningReader({ card, ink, onClose }) {
+  useCE(() => {
+    const k = (e) => { if (e && e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []);
+  return (
+    <div onClick={(e) => { if (e && e.stopPropagation) e.stopPropagation(); onClose(); }} style={{ position: 'fixed', inset: 0, zIndex: 80, background: 'rgba(34,28,22,.44)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+      <div onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={'Planning document: ' + (card.title || '')} style={{ width: '100%', maxWidth: 520, maxHeight: '88%', overflowY: 'auto', background: 'var(--surface)', borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: '18px 18px 26px', fontFamily: 'var(--font-ui)' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 10 }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.6px', color: ink, textTransform: 'uppercase' }}>Planning</div>
+            <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 20, lineHeight: 1.2, color: 'var(--ink)', marginTop: 3, overflowWrap: 'anywhere' }}>{card.title}</div>
+            {card.subtitle ? <div style={{ fontSize: 14, color: 'var(--ink-3)', marginTop: 3, overflowWrap: 'anywhere' }}>{card.subtitle}</div> : null}
+          </div>
+          <button aria-label="Close" onClick={onClose} style={{ border: 'none', background: 'var(--surface-2)', borderRadius: 999, width: 32, height: 32, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--ink-3)', flexShrink: 0 }}><Icon name="x" size={17} /></button>
+        </div>
+        <div style={{ fontFamily: 'var(--font-read)', fontSize: 15.5, lineHeight: 1.55, color: 'var(--ink)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{card.text}</div>
+      </div>
+    </div>
+  );
+}
+function PlanningCard({ card, church }) {
+  const ch = church || {};
+  const ink = cardInk(ch.accent);
+  const c = planningCardClean(card);
+  const [open, setOpen] = useC(false);
+  if (!c) return null;
+  const clampStyle = { fontSize: 13.5, lineHeight: 1.45, color: 'var(--ink-2)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', textWrap: 'pretty', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 8, overflow: 'hidden' };
+  return (
+    <div data-chat-card="planning" style={{ maxWidth: 300, borderRadius: 16, overflow: 'hidden', background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: 'var(--shadow)' }}>
+      <div style={{ padding: '10px 15px 9px', borderBottom: '2px solid ' + ink }}>
+        <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: '.6px', color: ink, textTransform: 'uppercase' }}>Planning</div>
+        {c.title ? <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 16, color: 'var(--ink)', lineHeight: 1.2, marginTop: 3, overflowWrap: 'anywhere' }}>{c.title}</div> : null}
+        {c.subtitle ? <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2, overflowWrap: 'anywhere' }}>{c.subtitle}</div> : null}
+      </div>
+      <div style={{ padding: '10px 15px 13px' }}>
+        {c.text ? <div style={clampStyle}>{c.text}</div> : null}
+        {planningNeedsReader(c.text)
+          ? <button onClick={(e) => { if (e && e.stopPropagation) e.stopPropagation(); setOpen(true); }} style={{ border: 'none', background: 'none', padding: '8px 0 0', cursor: 'pointer', fontSize: 13, fontWeight: 700, color: ink, fontFamily: 'var(--font-ui)' }}>Read full document</button>
+          : null}
+      </div>
+      {open ? <PlanningReader card={c} ink={ink} onClose={() => setOpen(false)} /> : null}
+    </div>
+  );
+}
+
 // ── a card a MEMBER shares into a chat: a verse, or a commentary entry (share-chat-cards, owner 2026-11-17) ──────
 // The SAME rich-message shape as the church's finance statement above: a kind-1 (or a DM envelope's `cd`) carrying
 // ['card','1',json], with the plain words in the body as the fallback every older build and the steward console
@@ -1057,7 +1139,7 @@ function FinanceCard({ card, church }) {
 // WHO MAY POST WHICH CARD TYPE — explicit, per author. Nothing on the relay restricts a ['card'] tag (the gateway
 // never reads it), so the screen must: a finance statement is the CHURCH speaking, and a member who hand-builds
 // one must not get it drawn as the church's letterhead. Anything not in this table is shown as its plain body.
-const CHAT_CARD_AUTHORS = { finance: 'church', verse: 'anyone', commentary: 'anyone' };
+const CHAT_CARD_AUTHORS = { finance: 'church', planning: 'church', verse: 'anyone', commentary: 'anyone' };
 // Field caps for a member card; kept in step with _chatCardClean / _dmWrap in src/fellowship.src.js. A field of
 // the wrong type or over its cap is dropped, and a card with no text is no card — never thrown on, never HTML.
 const CHAT_CARD_LIMITS = { ref: 120, text: 4000, version: 40, source: 120, credit: 1000 };
@@ -1338,6 +1420,15 @@ function ChatCardBubble({ m, ctx, me, mod, react, plain }) {
       </Row>
     );
   }
+  if (ck === 'planning') {
+    if (!planningCardClean(c)) return plain();   // nothing drawable in it: show the plain body, never an empty card
+    return (
+      <Row me={me} m={m} ctx={ctx} mod={mod}>
+        <PlanningCard card={c} church={ctx && ctx.church} />
+        {react}
+      </Row>
+    );
+  }
   return plain();
 }
 
@@ -1523,7 +1614,7 @@ function relTime(ts) {
 function searchableText(e) {
   // a resource card (PLAN-UX-E) → its title/period plus the plain-text body already in `content`
   const cardTag = e.tags.find(t => t[0] === 'card');
-  if (cardTag) { try { const c = JSON.parse(cardTag[2]); return [c && c.title, c && c.periodLabel, e.content].filter(Boolean).join(' '); } catch { return e.content; } }
+  if (cardTag) { try { const c = JSON.parse(cardTag[2]); return [c && c.title, c && c.subtitle, c && c.periodLabel, e.content].filter(Boolean).join(' '); } catch { return e.content; } }
   const k = (e.tags.find(t => t[0] === 'k') || [])[1];
   if (k === 'verse' || k === 'note' || k === 'devotional') {
     try { const c = JSON.parse(e.content); return [c.text, c.note, c.title, c.excerpt, c.ref].filter(Boolean).join(' '); } catch { return e.content; }

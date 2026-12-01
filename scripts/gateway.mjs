@@ -1608,7 +1608,7 @@ function ensureSignedBundle() {
 // enforces: only the church key defines groups/funds and posts to BROADCAST groups; only joined
 // members (or the church) may post messages / reactions / DMs / their own data. Unset = open (dev).
 const NET = 'trinityone';
-const GROUP_D = D.GROUP, FUND_D = D.FUND, MEMBER_D = D.MEMBER, PLAN_D = D.PLAN, DEVO_D = D.DEVO, ROTA_D = D.ROTA;
+const GROUP_D = D.GROUP, FUND_D = D.FUND, MEMBER_D = D.MEMBER, PLAN_D = D.PLAN, DEVO_D = D.DEVO, ROTA_D = D.ROTA, PLANNING_D = D.PLANNING;
 const CATEGORY_D = D.CATEGORY;   // steward-editable named container for groups (SECURITY-AUDIT-2026-06-24 M1)
 const ROSTER_D = D.ROSTER, SERVICE_D = D.SERVICE, EVENT_D = D.EVENT, REQUEST_D = D.REQUEST;
 // CAPABILITIES THIS RELAY ADVERTISES (additive; /status and NIP-11 `trinityone.capabilities`). A client that wants to put a church
@@ -5993,7 +5993,7 @@ function accept(e) {
     // narrower `leaderOf(ownCp())`-only branch. Proven end to end by
     // scripts/a-delegated-stewards-sermons-reach-a-member-phone.test.mjs.
     // church-authored CONTENT docs: a steward names the church via a ["church", <cp>] tag
-    if (d.startsWith(GROUP_D) || d.startsWith(PLAN_D) || d.startsWith(DEVO_D) || d.startsWith(ROTA_D)
+    if (d.startsWith(GROUP_D) || d.startsWith(PLAN_D) || d.startsWith(DEVO_D) || d.startsWith(ROTA_D) || d.startsWith(PLANNING_D)
       || d.startsWith(ROSTER_D) || d.startsWith(SERVICE_D) || d.startsWith(REQUEST_D)
       || d.startsWith(ROOM_D) || d.startsWith(BOOKING_D) || d.startsWith(RUNSHEET_D)
       || d.startsWith(CATEGORY_D) || d.startsWith(PINSERMON_D) || d.startsWith(SERMON_D)) {
@@ -6008,6 +6008,16 @@ function accept(e) {
       // the owner a LIVE VALID copy pinned (GROUP_OWNER_VALID); a claim made only by a tombstone or a void copy never blocks a valid writer (plan 0e rev 8, N7)
       if (d.startsWith(GROUP_D)) { const gid0 = d.slice(GROUP_D.length); if (!idOwnerOk(GROUP_OWNER_VALID.has(gid0) ? GROUP_CHURCH.get(gid0) : undefined, e, gid0)) return false; }
       if (d.startsWith(ROSTER_D)) { const src = ROSTER_BY.get(d.slice(ROSTER_D.length)); if (!idOwnerOk(src && src.cp, e, d.slice(ROSTER_D.length))) return false; }
+      // PLANNING DOCUMENT (2026-11-30). Church key or a 'content' steward of the NAMED church (the line below). It may be tagged
+      // to a group — then the group must BELONG to the church that is writing: GROUP_CHURCH is the group's true owner, so a steward of
+      // church A cannot park a doc in church B's group (and so pass B's group gate on read) by naming A. Mirrors the EVENT_D/PIN_D
+      // rule. An unknown group id is not refused (a wiped relay must still accept writes); an UNRESOLVABLE group is withheld on read
+      // by groupReadOk() fail-closed. A doc with NO group tag is a steward-only note, and is accepted.
+      if (d.startsWith(PLANNING_D)) {
+        const pg = eventGroup(e), powner = pg && GROUP_CHURCH.get(pg);
+        const wcp = namedChurch(e) || (CHURCH_PUBS.has(e.pubkey) ? e.pubkey : '');
+        if (powner && powner !== wcp) return false;
+      }
       return leaderOf(ownCp()) || stewardCan(e.pubkey, namedChurch(e), 'content');   // SECURITY-AUDIT-2026-06-24 M1: gate category writes
     }
     // THE VERSE PROMPT, FROM A HELPER (RETEST-vp-other-2026-11-18). A delegated console signs with the helper's
@@ -7122,6 +7132,20 @@ function canRead(e, authed) {
     // group, devotional, ... -- not just care. A joined network key has NO authority over a church's own content;
     // the network-safe kinds (announcements / events / feed) get their own gate later, never this one.
     // The church (authed === cp), its stewards and its care admins read through the clause below.
+    // PLANNING DOCUMENTS (2026-11-30). Placed BEFORE the 'any steward' grant below on purpose: a finance-only steward must not
+    // read a group's planning document, so this branch asks for 'content' itself. The church and a content steward read all.
+    // A TOMBSTONE (deleted tag / empty content) is served ungated — it says only 'the thing at this id is gone', and it carries no
+    // group tag, so it falls through to the ordinary member rule exactly as a cancelled event does.
+    // NO GROUP TAG = a steward-only note: nobody else. A group tag = that group's own read gate, groupReadOk(), the SAME function the
+    // kind-1 chat gate uses (so a planning doc is never more visible than the chat it was shared to).
+    if (d.startsWith(PLANNING_D)) {
+      if (authed === cp || stewardCan(authed, cp, 'content')) return true;
+      if (!((e.tags || []).some(t => t[0] === 'deleted') || !e.content)) {
+        const pgid = eventGroup(e);
+        if (!pgid) return false;
+        if (!groupReadOk(pgid, authed, '', e.pubkey)) return false;   // cpHint '' ON PURPOSE: an unresolvable group fails closed (owner decision), the church tag is not a clue here
+      }
+    }
     if (authed === cp || stewardCan(authed, cp, 'any') || careAdmin(authed, cp)) return true;   // N1: no networkOf
     // R-6: DRAFTS ARE NOT SERVED TO ORDINARY MEMBERS. A plan or devotional whose content says draft:true
     // is withheld from anyone who is not the church, its network, or a steward (all returned true above).
@@ -7394,38 +7418,6 @@ function canRead(e, authed) {
   // Now: a group's messages are served to that group's own church, its network, its stewards, or an EFFECTIVE
   // member of it (joined, not blocked, and admitted where the church gates joins) — the same rule the
   // kind-30078 branch above already applied.
-  if (g) {
-    if (!authed) return false;
-    // R-7: a deleted group's messages are served only to the church, its network, and stewards with content
-    // capability — not to ordinary members. The dialog says "won't be shown", and without this the relay
-    // keeps serving every message to any subscriber (the member hub's `#p` filter pulls them in).
-    if (GROUP_GONE.has(g)) {
-      const gcp = GROUP_CHURCH.get(g) || idNamesOwner(g);
-      return !!gcp && (authed === gcp || stewardCan(authed, gcp, 'content'));
-    }
-    // THE OWNING CHURCH, from three clues in order: the stored definition, the church the id names, and — new —
-    // the church THE MESSAGE ITSELF names. The member app p-tags every chat line with its church
-    // (src/fellowship.src.js, publishGroupMessage: `['p', cp]`; NOT a `church` tag, so namedChurch() is the wrong
-    // reader). The clue is the AUTHOR'S claim, so it is used only to NARROW who may read: it can route a line to
-    // the readers of the church it names (and apply THAT church's minors rule), never to everyone on the box.
-    // SIGNUP-SAFEGUARDING-GAPS gap 2.
-    const gcp = GROUP_CHURCH.get(g) || idNamesOwner(g) || messageNamedChurch(e);
-    if (gcp) {
-      if (!churchReader(authed, gcp)) return false;
-      // safeguarding, unchanged in intent: an adults-only group is withheld from a minor OF THAT CHURCH.
-      if (!GROUP_CHILDSAFE.has(g) && (MINORS_BY.get(gcp) || new Set()).has(authed)) return false;
-    } else {
-      // UNRESOLVED: a LEGACY id from before namespacing, or an id naming a church this box does not carry, and a
-      // line that names no church we carry either. This fell through to `GROUP_VIS.get(g) !== 'invite'` (true for
-      // a group with no entry) and was served to EVERY member of EVERY church on the box with the minors check
-      // skipped. FAIL CLOSED: the author keeps their own line (the same "your own events stay yours" exception the
-      // `!g` case below uses); nobody else is served until a definition (or a church clue) arrives. The WRITE side
-      // is deliberately unchanged — a wiped relay must still accept chat — and this accepts the availability cost
-      // that a no-clue line in an undefined group is invisible on THIS box until the definition reaches it
-      // (owner ruling D4, fail closed).
-      return authed === e.pubkey;
-    }
-  }
   // AUDIT-2026-07-30 S5: `!g` fell into this `return true` and was served to ANYONE, unauthenticated. A kind-1
   // with no group tag has no `g`, so the relay stored and served world-readable chat for any client that omitted
   // the tag. Found by accident when a load simulation of mine tagged groups wrongly, then probed deliberately.
@@ -7436,6 +7428,47 @@ function canRead(e, authed) {
   // docs (:1667), rather than refusing the write: reading is the disclosure, and a client that has some reason to
   // publish one keeps it.
   if (!g) return !!authed && authed === e.pubkey;
+  if (!g) return !!authed && authed === e.pubkey;
+  return groupReadOk(g, authed, messageNamedChurch(e), e.pubkey);
+}
+
+// THE GROUP READ GATE, shared by canRead's kind-1 path AND the planning document (kind 30078) path.
+// CALLERS (CLAUDE.md rule 2) — exactly two: canRead's kind-1 branch (cpHint = messageNamedChurch(e), selfPub = e.pubkey)
+// and canRead's PLANNING_D branch (cpHint = the doc's owning church, selfPub = e.pubkey). Extracted verbatim from the
+// kind-1 gate; the behaviour of kind-1 must not change. `cpHint` only ever NARROWS who may read; `selfPub` is the
+// 'your own events stay yours' exception for an unresolvable group (fail closed for everybody else).
+function groupReadOk(g, authed, cpHint, selfPub) {
+  if (!authed) return false;
+  // R-7: a deleted group's messages are served only to the church, its network, and stewards with content
+  // capability — not to ordinary members. The dialog says "won't be shown", and without this the relay
+  // keeps serving every message to any subscriber (the member hub's `#p` filter pulls them in).
+  if (GROUP_GONE.has(g)) {
+    const gcp = GROUP_CHURCH.get(g) || idNamesOwner(g);
+    return !!gcp && (authed === gcp || stewardCan(authed, gcp, 'content'));
+  }
+  // THE OWNING CHURCH, from three clues in order: the stored definition, the church the id names, and — new —
+  // the church THE MESSAGE ITSELF names. The member app p-tags every chat line with its church
+  // (src/fellowship.src.js, publishGroupMessage: `['p', cp]`; NOT a `church` tag, so namedChurch() is the wrong
+  // reader). The clue is the AUTHOR'S claim, so it is used only to NARROW who may read: it can route a line to
+  // the readers of the church it names (and apply THAT church's minors rule), never to everyone on the box.
+  // SIGNUP-SAFEGUARDING-GAPS gap 2.
+  const gcp = GROUP_CHURCH.get(g) || idNamesOwner(g) || cpHint;
+  if (gcp) {
+    if (!churchReader(authed, gcp)) return false;
+    // safeguarding, unchanged in intent: an adults-only group is withheld from a minor OF THAT CHURCH.
+    if (!GROUP_CHILDSAFE.has(g) && (MINORS_BY.get(gcp) || new Set()).has(authed)) return false;
+  } else {
+    // UNRESOLVED: a LEGACY id from before namespacing, or an id naming a church this box does not carry, and a
+    // line that names no church we carry either. This fell through to `GROUP_VIS.get(g) !== 'invite'` (true for
+    // a group with no entry) and was served to EVERY member of EVERY church on the box with the minors check
+    // skipped. FAIL CLOSED: the author keeps their own line (the same "your own events stay yours" exception the
+    // `!g` case below uses); nobody else is served until a definition (or a church clue) arrives. The WRITE side
+    // is deliberately unchanged — a wiped relay must still accept chat — and this accepts the availability cost
+    // that a no-clue line in an undefined group is invisible on THIS box until the definition reaches it
+    // (owner ruling D4, fail closed).
+    return authed === selfPub;
+  }
+
   // A team room is gated like an invite-only one, but its allowlist is the ROSTER. Readable by the people on
   // the team, the church, its network, and any steward who can EDIT groups (capability `content`, the
   // "Groups & rotas" tickbox) — the last so a steward can manage a team, and can still see one they created
@@ -7453,8 +7486,8 @@ function canRead(e, authed) {
   // behind here — so a key any church had ever declared a network still read every OTHER congregation's
   // invite-only group messages, which is the most sensitive content in the product. Scope both to the church
   // that actually owns this group (GROUP_CHURCH is set from the group def's ['church'] tag or its author).
-  const gcp = GROUP_CHURCH.get(g);
-  if (gcp && (authed === gcp || stewardCan(authed, gcp, 'content'))) return true;
+  const ocp = GROUP_CHURCH.get(g);   // (was `gcp`; renamed — the block above shared its scope before the extraction, it no longer does
+  if (ocp && (authed === ocp || stewardCan(authed, ocp, 'content'))) return true;
   const mem = GROUP_MEMBERS.get(g); return !!(mem && mem.has(authed));
 }
 
