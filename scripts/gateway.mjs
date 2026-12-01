@@ -7428,7 +7428,6 @@ function canRead(e, authed) {
   // docs (:1667), rather than refusing the write: reading is the disclosure, and a client that has some reason to
   // publish one keeps it.
   if (!g) return !!authed && authed === e.pubkey;
-  if (!g) return !!authed && authed === e.pubkey;
   return groupReadOk(g, authed, messageNamedChurch(e), e.pubkey);
 }
 
