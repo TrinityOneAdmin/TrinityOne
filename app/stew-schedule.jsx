@@ -1785,6 +1785,7 @@ function SchEventModal({ day, onClose }) {
   const [asPub, setAsPub] = useSch('');          // '' = the church; else an owned network's pub
   const asNetwork = !!asPub;
   const [noRsvp, setNoRsvp] = useSch(false);
+  const [alsoRota, setAlsoRota] = useSch(false);   // "Also add to the rota" — creates a matching service for each occurrence
   const [err, setErr] = useSch('');
   // Busy while it awaits a late church key — see SchAddServiceModal for the full note.
   const [busy, setBusy] = useSch(false);
@@ -1823,6 +1824,22 @@ function SchEventModal({ day, onClose }) {
       let missed = 0;
       for (const r of out) { if (r && r.id) { let ok = false; try { ok = await window.Steward.setWebsiteShown(r.id, true); } catch (e) { ok = false; } if (!ok) missed++; } }
       if (missed) { try { window.dispatchEvent(new CustomEvent('steward-write-blocked', { detail: { what: 'website opt-in', message: SCH_SHOWN_MISSED } })); } catch (e) {} }
+    }
+    // ALSO ADD TO THE ROTA: for each saved event, create a matching rota service and link the two.
+    // A recurring event is ONE document that the calendar expands; the rota has no recurrence, so we create
+    // N individual dated services — one per planned occurrence — matching SchAddServiceModal's pattern.
+    // Each service carries eventId → the event it was born from; each event is updated with serviceId → the
+    // first service created (for a one-off) or left unlinked (for a series, where many services share one event).
+    if (alsoRota && !asNetwork) {
+      const eventDates = isSeries ? planned : out.filter(r => r && r.id).map(r => r.date);
+      const eventId = (out[0] && out[0].id) || '';
+      for (const d of eventDates) {
+        const svc = await window.Steward.publishService({ name: title.trim(), date: d, time, eventId });
+        // For a one-off event, link back from the event to the service (bidirectional).
+        if (svc && svc.id && !isSeries && out[0] && out[0].id) {
+          await window.Steward.publishEvent({ ...out[0], serviceId: svc.id });
+        }
+      }
     }
     setBusy(false);
     if (out.some(r => r == null)) { setErr(schNoKey()); return; }
@@ -1899,6 +1916,13 @@ function SchEventModal({ day, onClose }) {
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 700, fontSize: 13.5 }}>No RSVP</div>
           <div style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.4 }}>Members see the event but can't respond.</div>
+        </div>
+      </label> : null}
+      {!asNetwork ? <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10, padding: '10px 12px', borderRadius: 11, border: '1px solid var(--line)', background: alsoRota ? 'color-mix(in oklab, var(--sage) 10%, var(--surface))' : 'var(--surface-2)', cursor: 'pointer' }}>
+        <input type="checkbox" aria-label="Also add to the rota" checked={!!alsoRota} onChange={ev => setAlsoRota(!!ev.target.checked)} style={{ width: 18, height: 18, margin: 0, cursor: 'pointer' }} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontWeight: 700, fontSize: 13.5 }}>Also add to the rota</div>
+          <div style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.4 }}>{isSeries ? 'Creates a rota service for each date, so you can assign teams.' : 'Creates a matching rota service, so you can assign teams.'}</div>
         </div>
       </label> : null}
       <SchCoverField value={{ image, imgPub, imgPos, imgZoom }} history={history.images} onChange={v => { setImage(v.image); setImgPub(v.imgPub); setImgPos(v.imgPos); setImgZoom(v.imgZoom); }} />
