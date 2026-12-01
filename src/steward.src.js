@@ -15575,7 +15575,7 @@ window.Steward = {
         people = r.people.map(x => isOld(x) ? { ...x, pub: newH } : x);
       }
       let saved = null;
-      try { saved = await w(() => window.Steward.publishRoster(r.team, { roles: r.roles || [], people, pods })); } catch (e) { saved = null; }
+      try { saved = await w(() => window.Steward.publishRoster(r.team, { roles: r.roles || [], people, pods, hidden: !!r.hidden })); } catch (e) { saved = null; }
       if (saved) { teamsMoved++; if (o.careTeamId && r.team === o.careTeamId) careTeamPeople = people; } else failed.push('team:' + r.team);
     }
     // The care team is TWO documents: the roster above (what the relay reads to grant care access) and

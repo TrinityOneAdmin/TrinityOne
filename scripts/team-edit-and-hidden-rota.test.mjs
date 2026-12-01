@@ -6,6 +6,8 @@
 //         team's members still see their personal "you're serving" card.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fnBody } from './test-slice.mjs';
 
 // ════ ITEM E: RosterModal team name editing ════
 // The RosterModal is part of the compiled stew-schedule.jsx. The rota-board-harness mounts DashRota
@@ -70,28 +72,30 @@ test('a hidden team shows "Hidden" label on the card', () => {
 });
 
 // ── MEMBER-SIDE FILTERING ──
-// svServiceRoster and svChurchRota are in screens-serving.jsx. We test the data path
-// directly: the same logic the function implements, verifying the hidden filter.
+// svServiceRoster and svChurchRota are in screens-serving.jsx. We LIFT the shipped functions
+// (the same way rota-view.test.mjs does) and test through them — a hand-written copy would
+// pass its own sabotage and never prove the real code filters hidden teams.
+const SRC = readFileSync(new URL('../app/screens-serving.jsx', import.meta.url), 'utf8');
+const LIFT_PARTS = ['svIsoLocal', 'svTodayIso', 'svServiceRoster', 'svChurchRota'];
+function liftServing(src = SRC) {
+  const body = LIFT_PARTS.map(n => fnBody(src, 'function ' + n, n)).join('\n');
+  return new Function(body + '\nreturn { svServiceRoster, svChurchRota };')();
+}
 
 test('a hidden team is excluded from the member church rota view (svChurchRota)', () => {
-  // svServiceRoster with skipHidden=true filters hidden teams from the church rota view.
-  // We replicate the exact logic from screens-serving.jsx svServiceRoster to verify the data path.
-  const rotas = [
-    { service: 'svc1', published: true, assign: { 't1::r1': { name: 'Ruth', pub: 'aaa' }, 't2::r1': { name: 'Sam', pub: 'bbb' } } },
-  ];
-  const rosters = [
-    { team: 't1', roles: [{ id: 'r1', name: 'Greeter' }], people: [{ id: 'p1', name: 'Ruth', pub: 'aaa' }], hidden: true },
-    { team: 't2', roles: [{ id: 'r1', name: 'Reader' }], people: [{ id: 'p2', name: 'Sam', pub: 'bbb' }], hidden: false },
-  ];
-  const rota0 = rotas[0];
-  // svServiceRoster with skipHidden=true should exclude t1 (hidden)
-  const people = Object.entries(rota0.assign).map(([key, who]) => {
-    if (!who || !who.name) return null;
-    const [teamId] = key.split('::');
-    const roster = rosters.find(r => r.team === teamId);
-    if (roster && roster.hidden) return null;   // THIS IS THE FILTER
-    return { name: who.name };
-  }).filter(Boolean);
+  // Drive the REAL svServiceRoster lifted from screens-serving.jsx with skipHidden=true.
+  const { svServiceRoster } = liftServing();
+  const ctx = {
+    myPubkey: 'me',
+    churchRotas: [
+      { service: 'svc1', published: true, assign: { 't1::r1': { name: 'Ruth', pub: 'aaa' }, 't2::r1': { name: 'Sam', pub: 'bbb' } } },
+    ],
+    churchRosters: [
+      { team: 't1', roles: [{ id: 'r1', name: 'Greeter' }], people: [{ id: 'p1', name: 'Ruth', pub: 'aaa' }], hidden: true },
+      { team: 't2', roles: [{ id: 'r1', name: 'Reader' }], people: [{ id: 'p2', name: 'Sam', pub: 'bbb' }], hidden: false },
+    ],
+  };
+  const people = svServiceRoster(ctx, 'svc1', true);
   assert.equal(people.length, 1, 'hidden team was not filtered: got ' + people.map(p => p.name).join(', '));
   assert.equal(people[0].name, 'Sam', 'the visible person should be Sam');
 });

@@ -37,7 +37,7 @@ const TAB = (over = {}) => ({ networkPub: NETHEX, npub: 'npub1net', key: KEY, ti
   events: [NET_EVENT], unread: [], ...over });
 
 // ─── the What's happening overlay ─────────────────────────────────────────────────────────────────────────────────────────────────────────
-const TAB_LABELS_BASE = ['Serving', 'Rota', 'Kids', 'Events', 'Calendar', 'Care'];
+const TAB_LABELS_BASE = ['My Serving', 'Rota', 'Kids', 'Events', 'Calendar', 'Care'];
 function serving({ flag = true, features = {}, extraCtx = {} } = {}) {
   const { React, draw } = miniReact();
   const win = {

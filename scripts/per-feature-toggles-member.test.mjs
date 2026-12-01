@@ -32,7 +32,7 @@ const Stub = (n) => { const f = function () { return null; }; Object.definePrope
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 // The tab strip buttons carry one of these exact labels; a body button ("Yes, I can serve", …) never does,
 // so matching the whole button text to this set reads the STRIP, not the content below it.
-const TAB_LABELS = ['Serving', 'Rota', 'Kids', 'Events', 'Calendar', 'Care'];
+const TAB_LABELS = ['My Serving', 'Rota', 'Kids', 'Events', 'Calendar', 'Care'];
 // VISIBLE text only — the string/number children, NOT the string PROPS that texts() also collects (an Icon's
 // `name="serving"`, a colour). A tab button's visible text is its label; a body link that happens to say
 // "Events" is not a <button>, so matching button labels reads the STRIP, not the content below it.
@@ -95,12 +95,12 @@ function serving(features = {}, extraCtx = {}) {
 
 test('rota ON by default: the Serving and Rota tabs are on the strip', () => {
   const tabs = servingTabs(serving({}).tree);
-  assert.ok(tabs.includes('Serving'), 're-anchor: the Serving tab is missing with no features set');
+  assert.ok(tabs.includes('My Serving'), 're-anchor: the My Serving tab is missing with no features set');
   assert.ok(tabs.includes('Rota'), 're-anchor: the Rota tab is missing with no features set');
 });
 test('rota OFF: both the Serving and Rota tabs vanish from the member app', () => {
   const tabs = servingTabs(serving({ rota: false }).tree);
-  assert.ok(!tabs.includes('Serving'), 'features.rota === false but the Serving tab is still on the strip — the gate was deleted');
+  assert.ok(!tabs.includes('My Serving'), 'features.rota === false but the My Serving tab is still on the strip — the gate was deleted');
   assert.ok(!tabs.includes('Rota'), 'features.rota === false but the Rota tab is still on the strip');
   assert.ok(tabs.includes('Events'), 're-anchor: calendar is still on, so Events must still show');
 });
@@ -112,7 +112,7 @@ test('calendar OFF: both the Events and Calendar tabs vanish', () => {
   const tabs = servingTabs(serving({ calendar: false }).tree);
   assert.ok(!tabs.includes('Events'), 'features.calendar === false but the Events tab is still on the strip');
   assert.ok(!tabs.includes('Calendar'), 'features.calendar === false but the Calendar tab is still on the strip');
-  assert.ok(tabs.includes('Serving'), 're-anchor: rota is still on, so Serving must still show');
+  assert.ok(tabs.includes('My Serving'), 're-anchor: rota is still on, so My Serving must still show');
 });
 test('#3 rota AND calendar OFF with no Kids/Care tab: a quiet empty state, NOT a crash on _tabs[0][0]', () => {
   let r;
