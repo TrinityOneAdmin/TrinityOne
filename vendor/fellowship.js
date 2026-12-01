@@ -11927,9 +11927,14 @@
         saveCountCache(cp, n);
         cb(n);
       };
+      const profTally = () => tally();
+      window.addEventListener("trinity-profiles", profTally);
       const off = _onChurchMembers(cp, { onchange: tally, oneose: tally });
       if (hub.byPub.size) tally();
-      return off;
+      return () => {
+        window.removeEventListener("trinity-profiles", profTally);
+        off();
+      };
     },
     // the church's people, for a member-facing directory: distinct folks (not the church) who joined
     // (member:<church>) or posted (kind-1 p-tagged), with their kind-0 profile resolved. Same rule the

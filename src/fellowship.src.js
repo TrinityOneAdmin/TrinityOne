@@ -5826,9 +5826,11 @@ window.Fellowship = {
     const hub = _memHub(cp);   // shared with subscribeChurchMembers — the kind-1 corpus is fetched ONCE
     // _superseded: a member who lost their words and was re-seated onto a new key must count ONCE, not twice
     const tally = () => { let n = 0; for (const v of hub.byPub.values()) if (v.pubkey !== cp && _isMember(v) && !_superseded(cp, v.pubkey) && (v.name || (profiles[v.pubkey] || {}).name || v.msgs > 0)) n++; saveCountCache(cp, n); cb(n); };
+    const profTally = () => tally();
+    window.addEventListener('trinity-profiles', profTally);
     const off = _onChurchMembers(cp, { onchange: tally, oneose: tally });
     if (hub.byPub.size) tally();   // derive instantly from the cached/buffered roster, refined live
-    return off;
+    return () => { window.removeEventListener('trinity-profiles', profTally); off(); };
   },
 
   // the church's people, for a member-facing directory: distinct folks (not the church) who joined
