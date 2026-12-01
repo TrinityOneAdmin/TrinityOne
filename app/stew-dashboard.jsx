@@ -4742,7 +4742,7 @@ function EditGroupMembersModal({ group, getCurrent, onClose, seed }) {
         const people = teamPeopleForAllowlist(r.people, added, removed, members);
         // Do not write the care team from a roster that did not save: publishCareTeamFor would then name a
         // team the relay has no roster for, and careAdmin() resolves through ROSTER_PEOPLE.
-        Promise.resolve(window.Steward.publishRoster(group.id, { roles: r.roles || [], people, pods: r.pods || [] }))
+        Promise.resolve(window.Steward.publishRoster(group.id, { roles: r.roles || [], people, pods: r.pods || [], hidden: !!r.hidden }))
           .then((ok) => { if (ok != null) return publishCareTeamFor(group.id, careTeamId, people); })
           .catch(() => {});
       } catch (e) {}
@@ -9257,7 +9257,7 @@ function takeOffEveryTeam({ pk, rosters, rotas, services, careTeamId }) {
     // a LOCKED roster (not readable on this console yet) is never published from — block() reports it instead
     if (!r || r._locked || !r.team || !(r.people || []).some(p => p && isHim(p.pub))) continue;
     const people = (r.people || []).filter(p => !(p && isHim(p.pub)));
-    jobs.push(Promise.resolve(S.publishRoster(r.team, { roles: r.roles || [], people, pods: r.pods || [] }))
+    jobs.push(Promise.resolve(S.publishRoster(r.team, { roles: r.roles || [], people, pods: r.pods || [], hidden: !!r.hidden }))
       .then((ok) => {
         // null: the church name key never arrived, so the roster was NOT saved (and the care list must not be written from it)
         if (ok == null || ok === false) { failed.push('a team\u2019s roster'); return null; }
@@ -10379,8 +10379,10 @@ function DashMembers({ dmConvos: dmConvosProp }) {
   const INACTIVE_DAYS = 90;
   const cutoff = Math.floor(Date.now() / 1000) - INACTIVE_DAYS * 86400;
   const seen = (m) => Math.max(m.lastTs || 0, m.seen || 0, m.joined || 0);
-  const activeM = members.filter(m => seen(m) >= cutoff && !isBlocked(m.pubkey) && !pendingSet.has(m.pubkey) && matchQ(m));
-  const inactiveM = members.filter(m => seen(m) < cutoff && !isBlocked(m.pubkey) && !pendingSet.has(m.pubkey) && matchQ(m));
+  // The church's own pubkey is filtered at the data layer (emitNow) but also here as defense-in-depth.
+  const _cpSelf = (window.Steward && (window.Steward.actingChurch || window.Steward.churchPub)) || '';
+  const activeM = members.filter(m => m.pubkey !== _cpSelf && seen(m) >= cutoff && !isBlocked(m.pubkey) && !pendingSet.has(m.pubkey) && matchQ(m));
+  const inactiveM = members.filter(m => m.pubkey !== _cpSelf && seen(m) < cutoff && !isBlocked(m.pubkey) && !pendingSet.has(m.pubkey) && matchQ(m));
   const chatting = activeM.filter(m => m.count > 0).length;
   // WHAT THE PHONE'S ⋯ SHEET OFFERS FOR A MEMBER — the desktop card's controls, in its order, behind the
   // SAME gates: `!delegated` for the three that write minors:/approved:/guardians: (the relay reserves those

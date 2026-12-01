@@ -90,18 +90,18 @@ test('the church name is gone from this page — it is on the screen the member 
     'phone. Rendered text was: ' + all.slice(0, 400));
 });
 
-test('"Serving" appears ONCE, as a tab — not as the name of a page that holds six of them', () => {
+test('"My Serving" appears ONCE, as a tab — not as the name of a page that holds six of them', () => {
   const { tree } = serving();
-  const exact = texts(tree).filter(t => String(t).trim() === 'Serving');
+  const exact = texts(tree).filter(t => String(t).trim() === 'My Serving');
   assert.equal(exact.length, 1,
-    'there are ' + exact.length + ' bare "Serving" labels on this page. One is the tab. A second is the ' +
+    'there are ' + exact.length + ' bare "My Serving" labels on this page. One is the tab. A second is the ' +
     'heading the owner asked to remove: it named one tab out of six and had been wrong since Kids shipped.');
 });
 
 test('…and the page still IS serving AND kids AND events — the re-anchor', () => {
   const { tree } = serving();
   const all = texts(tree).join(' ');
-  for (const tab of ['Serving', 'Kids', 'Events', 'Calendar']) {
+  for (const tab of ['My Serving', 'Kids', 'Events', 'Calendar']) {
     assert.ok(all.includes(tab),
       're-anchor: the "' + tab + '" tab is not on the rendered strip, so the assertions above are about a ' +
       'page that did not render rather than about a heading that was removed.');
@@ -117,8 +117,8 @@ test('THE ACCESSIBLE NAME IS SET EXPLICITLY, or a screen reader calls this page 
     'LINE OF TEXT — which, now the heading is gone, is the first tab. A screen-reader user would be told the ' +
     'page is called "Serving": the wrong name the owner asked to remove, restored invisibly, and only for the ' +
     'people least able to work around it.');
-  assert.notEqual(String(label).trim(), 'Serving',
-    'the dialog is named "Serving" again — the same wrong name, just moved somewhere sighted users cannot see it');
+  assert.notEqual(String(label).trim(), 'My Serving',
+    'the dialog is named "My Serving" — the tab name, not the page name, moved somewhere sighted users cannot see it');
 });
 
 test('a member who is not cleared sees no Kids tab, and the page is still not called Serving', () => {
