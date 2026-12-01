@@ -14714,7 +14714,7 @@ function WebAddressModal({ church, onClose }) {
 
 // Crop + placement for an uploaded image: drag to reposition, slider to zoom — saved at the target
 // size (banner 3:1, picture square). Replaces the silent centre-crop, so a steward controls the framing.
-function ImageCropModal({ file, outW, outH, round, radiusPct, title, onSave, onClose }) {
+function ImageCropModal({ file, src, outW, outH, round, radiusPct, title, onSave, onClose }) {
   const ref = React.useRef(null);
   const [img, setImg] = React.useState(null);
   const [zoom, setZoom] = React.useState(1);
@@ -14722,11 +14722,18 @@ function ImageCropModal({ file, outW, outH, round, radiusPct, title, onSave, onC
   const [busy, setBusy] = React.useState(false);
   const drag = React.useRef(null);
   const DW = 360, DH = Math.round(DW * outH / outW);
+  const [bad, setBad] = React.useState(false);
+  // `src` (a data: URI — same-origin, so the canvas is never tainted; do NOT set crossOrigin) re-opens an image
+  // that is already saved, e.g. the church banner. `file` is a fresh upload. Exactly one is passed.
   React.useEffect(() => {
+    let dead = false;
     const im = new Image();
-    im.onload = () => setImg(im);
-    const r = new FileReader(); r.onload = () => { im.src = r.result; }; r.readAsDataURL(file);
-  }, [file]);
+    im.onload = () => { if (!dead) setImg(im); };
+    im.onerror = () => { if (!dead) setBad(true); };
+    if (src) { im.src = src; }
+    else if (file) { const r = new FileReader(); r.onload = () => { im.src = r.result; }; r.readAsDataURL(file); }
+    return () => { dead = true; };
+  }, [file, src]);
   const paint = (canvas, cw, ch) => {
     const ctx = canvas.getContext('2d'); ctx.clearRect(0, 0, cw, ch);
     if (!img) return;
@@ -14746,7 +14753,10 @@ function ImageCropModal({ file, outW, outH, round, radiusPct, title, onSave, onC
   };
   const onUp = () => { drag.current = null; };
   const save = () => {
-    if (!img) return; setBusy(true);
+    if (!img) return;
+    // Re-opened saved image left exactly as it was: close without re-encoding (a re-encode only loses quality).
+    if (src && !file && zoom === 1 && pan.x === 0.5 && pan.y === 0.5) { onClose(); return; }
+    setBusy(true);
     const c = document.createElement('canvas'); c.width = outW; c.height = outH; paint(c, outW, outH);
     let uri = ''; try { uri = c.toDataURL('image/webp', 0.85); } catch (e) {}
     if (!uri || uri.length < 30) uri = c.toDataURL('image/jpeg', 0.85);
@@ -14755,6 +14765,8 @@ function ImageCropModal({ file, outW, outH, round, radiusPct, title, onSave, onC
   return (
     <CkModal title={title || 'Position image'} onClose={onClose}>
       <div className="set-note" style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 12 }}>Drag to reposition, slide to zoom. What’s inside the frame is exactly what members will see.</div>
+      {bad ? <div className="set-note" style={{ fontSize: 13, color: 'var(--ink-2)', marginBottom: 12 }}>This image could not be opened.</div> : null}
+      {src && !file ? <div className="set-note" style={{ fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.5, marginBottom: 12 }}>For best quality, Replace with the original image.</div> : null}
       <div style={{ display: 'flex', justifyContent: 'center' }}>
         <canvas ref={ref} width={DW} height={DH} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={onUp}
           style={{ width: DW, height: DH, maxWidth: '100%', borderRadius: round ? '50%' : (radiusPct != null ? Math.round(Math.min(DW, DH) * radiusPct) : 14), border: '1px solid var(--line)', cursor: 'grab', touchAction: 'none', background: 'var(--surface-2)' }} />
@@ -14786,6 +14798,7 @@ function DashBrandingPanel({ church }) {
   // the relay) visibly reverts to 16 after you set it. Clearing (accent → '') is a defined value, so it still syncs.
   React.useEffect(() => { if (church.accent !== undefined) setAccentState(church.accent || ''); }, [church.accent]);
   const [cropFile, setCropFile] = React.useState(null);
+  const [cropSrc, setCropSrc] = React.useState(null);   // Reposition: the saved banner re-opened in the crop modal
   const [titleCol, setTitleColState] = React.useState(church.titleColor || '');
   const titleColTimer = React.useRef(null);
   React.useEffect(() => { if (church.titleColor !== undefined) setTitleColState(church.titleColor || ''); }, [church.titleColor]);
@@ -14796,7 +14809,7 @@ function DashBrandingPanel({ church }) {
   React.useEffect(() => { if (typeof church.bannerFade === 'number') setFadeState(church.bannerFade); }, [church.bannerFade]);
   const onFade = (v) => { setFadeState(v); if (fadeTimer.current) clearTimeout(fadeTimer.current); fadeTimer.current = setTimeout(() => window.Steward.publishProfile({ bannerFade: v }), 400); };
   const onPickBanner = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) setCropFile(f); };
-  const saveBanner = async (uri) => { setCropFile(null); setBusy(true); try { await Promise.resolve(window.Steward.publishProfile({ banner: uri })); } catch (e) {} setBusy(false); };
+  const saveBanner = async (uri) => { setCropFile(null); setCropSrc(null); setBusy(true); try { await Promise.resolve(window.Steward.publishProfile({ banner: uri })); } catch (e) {} setBusy(false); };
   const removeBanner = () => Promise.resolve(window.Steward.publishProfile({ banner: '' }));
   const onAccent = (v) => {
     setAccentState(v);
@@ -14910,7 +14923,7 @@ function DashBrandingPanel({ church }) {
   const hideName = !!feats.hideChurchName;
   return (
     <Panel title={stewNetView(church) ? 'Network branding' : 'Church branding'}>
-      {cropFile ? <ImageCropModal file={cropFile} outW={768} outH={256} title="Position your banner" onSave={saveBanner} onClose={() => setCropFile(null)} /> : null}
+      {(cropFile || cropSrc) ? <ImageCropModal file={cropFile || undefined} src={cropFile ? undefined : cropSrc} outW={768} outH={256} title={cropSrc && !cropFile ? 'Reposition your banner' : 'Position your banner'} onSave={saveBanner} onClose={() => { setCropFile(null); setCropSrc(null); }} /> : null}
       <div style={lbl}>Banner</div>
       <div className="set-note" style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 10 }}>A wide image at the top of your church in members’ apps. Landscape works best (about 3:1) — it’s centre-cropped to fit.</div>
       {/* live preview — the church header the way members' phones draw it (see the note above badgeCol) */}
@@ -14936,6 +14949,7 @@ function DashBrandingPanel({ church }) {
           <Icon name={busy ? 'refresh' : (church.banner ? 'pen' : 'plus')} size={15} color="#fff" /> {busy ? 'Uploading…' : (church.banner ? 'Replace banner' : 'Upload banner')}
           <input type="file" accept="image/*" disabled={busy} onChange={onPickBanner} style={{ display: 'none' }} />
         </label>
+        {church.banner ? <button onClick={() => setCropSrc(church.banner)} disabled={busy} className="sk-btn sk-btn--ghost" style={{ padding: '9px 14px', fontSize: 13 }}>Reposition</button> : null}
         {church.banner ? <button onClick={removeBanner} className="sk-btn sk-btn--ghost" style={{ padding: '9px 14px', fontSize: 13 }}>Remove</button> : null}
       </div>
 
