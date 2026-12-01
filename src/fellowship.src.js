@@ -5825,7 +5825,7 @@ window.Fellowship = {
     if (cached != null) cb(cached);   // show the last-known count instantly on load
     const hub = _memHub(cp);   // shared with subscribeChurchMembers — the kind-1 corpus is fetched ONCE
     // _superseded: a member who lost their words and was re-seated onto a new key must count ONCE, not twice
-    const tally = () => { let n = 0; for (const v of hub.byPub.values()) if (v.pubkey !== cp && _isMember(v) && !_superseded(cp, v.pubkey)) n++; saveCountCache(cp, n); cb(n); };
+    const tally = () => { let n = 0; for (const v of hub.byPub.values()) if (v.pubkey !== cp && _isMember(v) && !_superseded(cp, v.pubkey) && (v.name || (profiles[v.pubkey] || {}).name || v.msgs > 0)) n++; saveCountCache(cp, n); cb(n); };
     const off = _onChurchMembers(cp, { onchange: tally, oneose: tally });
     if (hub.byPub.size) tally();   // derive instantly from the cached/buffered roster, refined live
     return off;
@@ -5845,13 +5845,15 @@ window.Fellowship = {
     const emit = (done) => {
       // _superseded drops the dead key of a member who was re-seated onto a new one, so the directory shows
       // the person once. Their new key is an ordinary member and appears on its own merits.
-      const visible = [...hub.byPub.values()].filter(m => m.pubkey !== cp && !m.hidden && _isMember(m) && !_superseded(cp, m.pubkey)).sort((a, b) => (b.lastTs || b.joined || 0) - (a.lastTs || a.joined || 0));
+      const visible = [...hub.byPub.values()].filter(m => m.pubkey !== cp && !m.hidden && _isMember(m) && !_superseded(cp, m.pubkey) && (m.name || (profiles[m.pubkey] || {}).name || m.msgs > 0)).sort((a, b) => (b.lastTs || b.joined || 0) - (a.lastTs || a.joined || 0));
       if (!hub.eosed && !done && !visible.length) return;   // sticky: hold last-known until EOSE
       saveMembersCache(cp, [...hub.byPub.values()]);   // keep the legacy cache warm for next launch
       onMembers(visible, !!done);
     };
     // Per-event arrivals coalesce; see the onchange/oneose handlers below for why EOSE does not.
     const emitSoon = _coalesce(() => emit(false));
+    const profChanged = () => emitSoon();
+    window.addEventListener('trinity-profiles', profChanged);
     // (re)open the single profile sub for every still-unnamed member. churchRelays() — NOT
     // window.Fellowship.relays, which is empty on a native install. Kept open so a slow relay isn't cut off.
     const refreshProfiles = () => {
@@ -5916,7 +5918,7 @@ window.Fellowship = {
     // cached/buffered roster too, not just live arrivals
     for (const pk of hub.byPub.keys()) ensureProfile(pk);
     if (hub.byPub.size) emit(false);   // paint the cached roster immediately, before the relay answers
-    return () => { emitSoon.cancel(); off(); if (profTimer) clearTimeout(profTimer); try { profSub && profSub.close(); } catch {} };
+    return () => { emitSoon.cancel(); window.removeEventListener('trinity-profiles', profChanged); off(); if (profTimer) clearTimeout(profTimer); try { profSub && profSub.close(); } catch {} };
   },
 
   // relay configuration (persisted) — accepts ws:// or wss:// URLs

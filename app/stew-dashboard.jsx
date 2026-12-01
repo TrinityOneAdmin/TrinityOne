@@ -2544,6 +2544,7 @@ function StewDashboard({ initial = 'overview' }) {
   // as opposed to arrived at from another section (which must not move the console). Owner, 2026-11-16.
   const [settingsRepick, setSettingsRepick] = React.useState(false);
   const pickTab = (k) => { if (k === 'settings' && tab === 'settings') { setSettingsEpoch(n => n + 1); setSettingsRepick(true); } setTab(k); };
+  React.useEffect(() => { const h = (ev) => { if (ev.detail && ev.detail.serviceId) window._gotoRotaService = ev.detail.serviceId; setTab('rota'); }; window.addEventListener('steward-goto-rota', h); return () => window.removeEventListener('steward-goto-rota', h); }, []);
   React.useEffect(() => { if (tab !== 'settings' && settingsRepick) setSettingsRepick(false); }, [tab]);
   const [invite, setInvite] = React.useState(new URLSearchParams(location.search).get('invite') === '1');
   const [posting, setPosting] = React.useState(new URLSearchParams(location.search).get('newpost') === '1');

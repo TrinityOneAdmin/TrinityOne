@@ -17967,7 +17967,7 @@ window.Steward = {
     // resolving with a fabricated success object. Every caller that "awaited the ACK" was awaiting nothing.
     // Resolve null when no relay accepted, so a caller can tell (existing callers ignore the value entirely).
     return publish(feChurch({ kind: 30078, created_at: now(), tags, content }, signer))   // feChurch stamps ['church',cp] in delegated mode so the relay accepts it
-      .then((ok) => (ok ? { id, ...JSON.parse(content) } : null));
+      .then((ok) => (ok ? { id, ...doc } : null));
   },
   removeEvent(id) {
     if (!sk) return Promise.resolve(null);

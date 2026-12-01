@@ -8441,7 +8441,7 @@
     if (peer === cp) return true;
     try {
       const m = _memHub(cp).byPub.get(peer);
-      return !!(m && (m.joined || m.msgs > 0) && !_superseded(cp, peer));
+      return _isMember(m) && !_superseded(cp, peer);
     } catch (e) {
       return false;
     }
@@ -9893,7 +9893,7 @@
     hub.dirty = false;
     const key = MEMHUB_KEY + hub.cp;
     try {
-      const s = JSON.stringify({ v: 2, since: hub.since, fullAt: hub.fullAt, members: [...hub.byPub.values()].slice(0, 500) });
+      const s = JSON.stringify({ v: 3, since: hub.since, fullAt: hub.fullAt, members: [...hub.byPub.values()].slice(0, 500) });
       if (s.length > HUB_SAVE_CAP) {
         localStorage.removeItem(key);
         return;
@@ -9913,6 +9913,14 @@
       _memHubSaveNow(hub);
     }, 800);
   }
+  function _isMember(m) {
+    return !!(m && (m.joined || m.msgs > 0 && m.lastTs > 0));
+  }
+  function _memHubClean(m, resetJoined) {
+    if (m.msgs > 0 && !m.lastTs) m.msgs = 0;
+    if (resetJoined) m.joined = 0;
+    return m;
+  }
   function _memHub(cp) {
     let hub = _memHubs.get(cp);
     if (hub) return hub;
@@ -9923,9 +9931,13 @@
       const raw = JSON.parse(localStorage.getItem(MEMHUB_KEY + cp) || "null");
       if (raw && Array.isArray(raw.members)) {
         hub.since = raw.since || 0;
-        hub.fullAt = (raw.v || 0) >= 2 ? raw.fullAt || 0 : 0;
+        const stale = (raw.v || 0) < 3;
+        hub.fullAt = !stale && (raw.v || 0) >= 2 ? raw.fullAt || 0 : 0;
         for (const m of raw.members) {
-          if (m && m.pubkey) hub.byPub.set(m.pubkey, m);
+          if (m && m.pubkey) {
+            _memHubClean(m, stale);
+            if (_isMember(m)) hub.byPub.set(m.pubkey, m);
+          }
         }
         seeded = true;
       }
@@ -9933,7 +9945,7 @@
     }
     if (!seeded) {
       for (const m of loadMembersCache(cp)) {
-        if (m && m.pubkey) hub.byPub.set(m.pubkey, m);
+        if (m && m.pubkey) hub.byPub.set(m.pubkey, _memHubClean(m, true));
       }
     }
     return hub;
@@ -11911,7 +11923,7 @@
       const hub = _memHub(cp);
       const tally = () => {
         let n = 0;
-        for (const v of hub.byPub.values()) if (v.pubkey !== cp && (v.msgs > 0 || v.joined) && !_superseded(cp, v.pubkey)) n++;
+        for (const v of hub.byPub.values()) if (v.pubkey !== cp && _isMember(v) && !_superseded(cp, v.pubkey) && (v.name || (profiles[v.pubkey] || {}).name || v.msgs > 0)) n++;
         saveCountCache(cp, n);
         cb(n);
       };
@@ -11935,12 +11947,14 @@
       let profTimer = null;
       let lastProfCount = 0;
       const emit = (done) => {
-        const visible = [...hub.byPub.values()].filter((m) => m.pubkey !== cp && !m.hidden && (m.joined || m.msgs > 0) && !_superseded(cp, m.pubkey)).sort((a, b) => (b.lastTs || b.joined || 0) - (a.lastTs || a.joined || 0));
+        const visible = [...hub.byPub.values()].filter((m) => m.pubkey !== cp && !m.hidden && _isMember(m) && !_superseded(cp, m.pubkey) && (m.name || (profiles[m.pubkey] || {}).name || m.msgs > 0)).sort((a, b) => (b.lastTs || b.joined || 0) - (a.lastTs || a.joined || 0));
         if (!hub.eosed && !done && !visible.length) return;
         saveMembersCache(cp, [...hub.byPub.values()]);
         onMembers(visible, !!done);
       };
       const emitSoon = _coalesce(() => emit(false));
+      const profChanged = () => emitSoon();
+      window.addEventListener("trinity-profiles", profChanged);
       const refreshProfiles = () => {
         profTimer = null;
         const authors = [...profAuthors];
@@ -12009,6 +12023,7 @@
       if (hub.byPub.size) emit(false);
       return () => {
         emitSoon.cancel();
+        window.removeEventListener("trinity-profiles", profChanged);
         off();
         if (profTimer) clearTimeout(profTimer);
         try {
