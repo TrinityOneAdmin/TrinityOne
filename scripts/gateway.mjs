@@ -6633,7 +6633,15 @@ function canRead(e, authed) {
     // because a child's own app needs it to know who they may safely message, and it names leaders, not children.
     // Each member instead receives `clearance:<their pubkey>`, sealed to them, telling them only about THEMSELVES.
     {
-      const cpS = d.startsWith(MINORS_D) ? d.slice(MINORS_D.length) : d.startsWith(GUARDIANS_D) ? d.slice(GUARDIANS_D.length) : '';
+      // MINORS: served to the church, its safeguarding stewards, care admins, AND cleared adults
+      // (pilot 2026-12-01: a cleared youth worker needs to see which members are children in the
+      // member app's directory). approvedIn() already excludes a minor from reading it. GUARDIANS
+      // stays at the stricter gate — parent-child links are not needed for the directory labels.
+      if (d.startsWith(MINORS_D)) {
+        const cpM = d.slice(MINORS_D.length);
+        if (cpM) return !!authed && (authed === cpM || stewardCan(authed, cpM, 'safeguarding') || careAdmin(authed, cpM) || approvedIn(authed, cpM));
+      }
+      const cpS = d.startsWith(GUARDIANS_D) ? d.slice(GUARDIANS_D.length) : '';
       if (cpS) return !!authed && (authed === cpS || stewardCan(authed, cpS, 'safeguarding') || careAdmin(authed, cpS));
       if (d.startsWith(CLEARANCE_D)) {
         const subj = d.slice(CLEARANCE_D.length);

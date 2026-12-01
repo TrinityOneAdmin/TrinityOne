@@ -18158,6 +18158,7 @@ window.Steward = {
       const sealedName = (pk) => { const c = sealedRaw.get(pk); if (!c) return ''; try { return window.Steward.openMemberName(c, pk) || ''; } catch (x) { return ''; } };
       const ex = _exStewardSet();
       const arr = [...byPub.values()].filter(m => !reseatOld.has(m.pubkey))
+        .filter(m => m.pubkey !== cp0)   // the church's own key is not a member (pilot 2026-12-01)
         .filter(m => !isGhost(m, ex))   // a steward who only posts is not a member
         .map(m => { if (m.name) return m; const sn = sealedName(m.pubkey); return sn ? { ...m, name: sn, viaSealed: true } : m; })
         .map(m => (m.name || !reseatName.get(m.pubkey)) ? m : { ...m, name: reseatName.get(m.pubkey), viaReseat: true })

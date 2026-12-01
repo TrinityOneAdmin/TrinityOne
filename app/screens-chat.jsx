@@ -3350,6 +3350,13 @@ function PeopleScreen({ open, onClose, ctx, docked }) {
   // screen you were removed from. Grace, round 9: "The People list never shows me in it either way, so I can't
   // see what anyone else sees about me. A privacy control I can't verify isn't really a control."
   const people = members;
+  // CHILD LABELS FOR CLEARED ADULTS (pilot 2026-12-01). A cleared youth worker sees "Child" next to
+  // each minor so they know who the young people are. The relay now serves `minors:` to cleared adults
+  // (gateway.mjs canRead), and subscribeChurchSafeguard delivers it in ctx.safeguard.minors.
+  // Hidden entirely from uncleared adults and from children — a safeguarding label must not become
+  // a way for someone who is NOT cleared to enumerate the children in a congregation.
+  const _sgMinors = (ctx.safeguard && ctx.safeguard.cleared && !ctx.safeguard.isMinor && Array.isArray(ctx.safeguard.minors))
+    ? new Set(ctx.safeguard.minors) : null;
   // name-clash count: a name shared by 2+ people needs a discriminator so they're tellable apart
   const nameCounts = {}; people.forEach(m => { const n = nameOf(m).trim().toLowerCase(); if (n) nameCounts[n] = (nameCounts[n] || 0) + 1; });
   const list = people.filter(m => !ql || nameOf(m).toLowerCase().includes(ql) || (m.nip05 || '').toLowerCase().includes(ql));
@@ -3451,6 +3458,7 @@ function PeopleScreen({ open, onClose, ctx, docked }) {
                   {/* Your own row, so the directory can be used to CHECK yourself: this is the entry the rest of
                       the church sees, and the only honest answer to "what does my privacy switch actually do". */}
                   {isMe ? <span style={{ marginLeft: 7, fontSize: 11, fontWeight: 800, letterSpacing: '.4px', textTransform: 'uppercase', color: 'var(--clay-ink)', background: 'var(--clay-wash, var(--surface-2))', border: '1px solid var(--line)', borderRadius: 999, padding: '2px 7px', verticalAlign: 'middle' }}>You</span> : null}
+                  {_sgMinors && _sgMinors.has(m.pubkey) ? <span data-child-label="1" style={{ marginLeft: 7, fontSize: 11, fontWeight: 800, letterSpacing: '.4px', textTransform: 'uppercase', color: 'var(--clay-ink)', background: 'color-mix(in oklab, var(--clay) 12%, var(--surface))', border: '1px solid color-mix(in oklab, var(--clay) 30%, var(--line))', borderRadius: 999, padding: '2px 7px', verticalAlign: 'middle' }}>Child</span> : null}
                 </div>
                 {local && !dup ? <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--ink-3)' }}>@{local}<Icon name="check" size={11} stroke={3} color="var(--sage)" /></div>
                   : clashNoHandle && keyTag ? <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontFamily: 'var(--mono, monospace)', color: 'var(--ink-3)' }} title="Shares a name with someone else — this is their unique key">· {keyTag}</div> : null}
