@@ -80,7 +80,11 @@ async function svAddToCalendar(ctx, it) {
 }
 
 // ── who else is on a service (from the church's published rota + rosters); marks "me" ──
-function svServiceRoster(ctx, serviceId) {
+// `skipHidden`: when true, assignments from teams whose roster has `hidden: true` are excluded.
+// Used by svChurchRota (the member-facing church-wide rota view) so a steward can hide a team
+// (e.g. preaching) from the congregation. NOT used by the personal "you're serving" card path
+// (myRotaSlots in app.jsx), so a hidden team's members still see their own serving cards.
+function svServiceRoster(ctx, serviceId, skipHidden) {
   const rota = (ctx.churchRotas || []).find(r => r.service === serviceId);
   if (!rota || !rota.assign) return [];
   const rosters = ctx.churchRosters || []; const me = ctx.myPubkey;
@@ -88,6 +92,7 @@ function svServiceRoster(ctx, serviceId) {
     if (!who || !who.name) return null;
     const [teamId, roleId] = key.split('::');
     const roster = rosters.find(r => r.team === teamId);
+    if (skipHidden && roster && roster.hidden) return null;
     const role = roster && (roster.roles || []).find(ro => ro.id === roleId);
     return { name: who.name, pub: who.pub, role: role ? role.name : '', me: !!(me && who.pub === me) };
   }).filter(Boolean);
@@ -166,7 +171,7 @@ function svChurchRota(ctx) {
     .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.time || '').localeCompare(b.time || ''))
     .map(s => {
       const rota = rotas.find(r => r.service === s.id);
-      return { ...s, people: (rota && rota.published) ? svServiceRoster(ctx, s.id) : [] };
+      return { ...s, people: (rota && rota.published) ? svServiceRoster(ctx, s.id, true) : [] };
     })
     .filter(s => s.people.length);
 }
