@@ -634,7 +634,7 @@ function MyMonth({ ctx, onManage, onRunsheet }) {
   const [sel, setSel] = useSv(todayIso);
   const serving = ctx.servConfirmed || [];
   const events = (ctx.churchEvents || []);
-  const churchServices = (ctx.churchServices || []);   // the church's gatherings (everyone)
+  const churchServices = (ctx.churchServices || []).filter(s => !s.calendarHidden);   // hide services the steward marked calendar-hidden
   const rsvps = ctx.myRsvps || {};
 
   // index by iso date
@@ -1442,7 +1442,6 @@ function ServingScreen({ open, onClose, ctx, docked }) {
   const [sheet, setSheet] = useSv(null);   // { kind, item }
   const [swapHidden, setSwapHidden] = useSv({});
   const [rosterOpen, setRosterOpen] = useSv(false);
-  const [svcExpanded, setSvcExpanded] = useSv(false);   // show all upcoming services vs the first 3
   const tabEls = React.useRef({});
   useSvE(() => { if (open) { setTab(ctx.servingTab || 'serving'); setSheet(null); setRosterOpen(false); } }, [open]);
   // ONE place decides where the strip is scrolled: whenever the selected tab changes, for any reason.
@@ -1918,35 +1917,6 @@ function ServingScreen({ open, onClose, ctx, docked }) {
           </React.Fragment>
         ) : tab === 'events' ? (
           <React.Fragment>
-            {/* regular gatherings (services) the church scheduled */}
-            {(() => {
-              const todayIso = svTodayIso();
-              const upSvc = (ctx.churchServices || []).filter(s => (s.date || '') >= todayIso).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-              if (!upSvc.length) return null;
-              const shownSvc = svcExpanded ? upSvc : upSvc.slice(0, 3);
-              return (
-                <React.Fragment>
-                  <SectionLabel>Services</SectionLabel>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: upSvc.length > 3 ? 12 : 22 }}>
-                    {shownSvc.map((s, i) => (
-                      <div key={'svc' + i} style={{ display: 'flex', alignItems: 'center', gap: 13, padding: 14, borderRadius: 18, background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: 'var(--shadow)' }}>
-                        <ServDateBlock iso={s.date} accent="var(--clay)" />
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 16 }}>{s.name || 'Sunday Gathering'}</div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12.5, color: 'var(--ink-3)', fontWeight: 600, marginTop: 2 }}><Icon name="clock" size={13} color="var(--ink-3)" /> {s.time || ''}</div>
-                        </div>
-                        <button onClick={() => svAddToCalendar(ctx, { date: s.date, time: s.time, teamName: s.name || 'Gathering', role: '', service: s.name || '' })} title="Add to calendar" style={{ flexShrink: 0, width: 40, height: 40, borderRadius: 12, border: '1px solid var(--line)', background: 'var(--surface-2)', cursor: 'pointer', color: 'var(--clay)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="calPlus" size={18} /></button>
-                      </div>
-                    ))}
-                  </div>
-                  {upSvc.length > 3 ? (
-                    <button onClick={() => setSvcExpanded(v => !v)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, width: '100%', padding: '10px', marginBottom: 22, borderRadius: 12, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--clay-ink)', fontWeight: 700, fontSize: 13.5, cursor: 'pointer', fontFamily: 'var(--font-ui)' }}>
-                      {svcExpanded ? 'Show less' : `Show ${upSvc.length - 3} more`} <Icon name={svcExpanded ? 'chevU' : 'chevD'} size={16} color="var(--clay)" />
-                    </button>
-                  ) : null}
-                </React.Fragment>
-              );
-            })()}
             <SectionLabel>What’s on</SectionLabel>
             {/* AN EMPTY SCREEN MUST NOT BE STATED AS A FACT ABOUT THE CHURCH. Until a member is admitted the
                 relay serves them none of the church's corpus, so this read "No socials or events yet — your
