@@ -331,6 +331,12 @@ function publishCareTeamFor(teamId, careTeamId, people) {
 // ── manage a team's roster: the roles it needs + the people who can serve ──
 function RosterModal({ team, roster, members: allMembers, onClose, onCreate }) {
   const members = window.useStewardPickableMembers ? window.useStewardPickableMembers(allMembers) : allMembers;
+  // TEAM NAME + ICON EDITING (pilot feedback item E). The team's display name and icon are properties
+  // of the GROUP doc (publishGroup), not the roster. Editing them here, alongside the roster, keeps the
+  // steward in one place. publishGroup is called in save() only when the name or icon changed.
+  const [teamName, setTeamName] = useSch(() => team.name || '');
+  const [teamIcon, setTeamIcon] = useSch(() => team.icon || 'hand');
+  const teamNameChanged = teamName.trim() !== (team.name || '').trim() || teamIcon !== (team.icon || 'hand');
   const [roles, setRoles] = useSch(() => (roster && roster.roles ? roster.roles.map(r => ({ ...r })) : []));
   const [people, setPeople] = useSch(() => (roster && roster.people ? roster.people.map(p => ({ ...p })) : []));
   const [pods, setPods] = useSch(() => (roster && roster.pods ? roster.pods.map(p => ({ ...p, fills: { ...(p.fills || {}) } })) : []));
@@ -399,10 +405,16 @@ function RosterModal({ team, roster, members: allMembers, onClose, onCreate }) {
     let t = team;
     try {
       if (!t.id && onCreate) { t = await onCreate(); if (!t || !t.id) { setSaving(false); onClose(); return; } }   // new team: create it only now, on Save
+      // TEAM NAME/ICON CHANGE (pilot feedback item E): publish the group doc with the new name/icon.
+      if (teamNameChanged && t.id) {
+        const gSaved = await Promise.resolve(window.Steward.publishGroup({ ...t, name: teamName.trim() || t.name, icon: teamIcon }));
+        if (!gSaved || !gSaved.id) { setSaving(false); setSaveErr('Could not save the team name. Check your connection and try again.'); return; }
+        t = gSaved;   // the returned object has the updated fields for the allowlist logic below
+      }
       // publishRoster returns null when the church name key never arrived: the roster is NOT saved, and
       // deliberately not written with everyone's name in the clear. Losing this silently would be worse than
       // the leak — the whole team, its roles and its pods are typed into this modal.
-      const rosterSaved = await Promise.resolve(window.Steward.publishRoster(t.id, { roles, people, pods }));
+      const rosterSaved = await Promise.resolve(window.Steward.publishRoster(t.id, { roles, people, pods, hidden: !!(roster && roster.hidden) }));
       if (rosterSaved == null) { setSaving(false); setSaveErr(schNoKey()); return; }
       // …and keep the OTHER list in step, so the team the steward just built is also the team that can read
       // its own room. Only invite-only teams have an allowlist, and only the DELTA is applied — see the note
@@ -454,8 +466,10 @@ function RosterModal({ team, roster, members: allMembers, onClose, onCreate }) {
   };
   const m = teamMeta(team);
   return (
-    <SchModal title={`${team.name} · roster`} onClose={onClose} width={520}>
+    <SchModal title={`${teamName || team.name} · roster`} onClose={onClose} width={520}>
       <p style={{ fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.5, margin: '6px 0 2px' }}>The roles this team fills each service, and the people who can be put on. Linking a person to a member lets them get reminders and accept on their phone.</p>
+      <div style={schLbl}>Team name</div>
+      <input value={teamName} onChange={e => setTeamName(e.target.value)} aria-label="Team name" placeholder="e.g. Welcome, Worship, Kids" style={schFld} />
       <div style={schLbl}>Roles</div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, marginBottom: 9 }}>
         {roles.map(r => (
@@ -912,6 +926,13 @@ function DashRota({ onNewTeam }) {
   // A LOCKED roster (sealed under a name key this console does not hold yet) arrives with empty lists and `_locked`:
   // the team card says "Can't read this team yet" and offers no Roster button, pods or slots to fill from it.
   const rosterFor = (id) => rosters.find(r => r.team === id) || { roles: [], people: [] };
+  // TOGGLE A TEAM'S VISIBILITY TO MEMBERS (pilot feedback item F). Flips roster.hidden and republishes.
+  // The member-side church rota view filters hidden teams out; personal "you're serving" cards still appear.
+  const toggleTeamHidden = (teamId, roster) => {
+    if (!teamId || !window.Steward || !window.Steward.publishRoster) return;
+    const nextHidden = !roster.hidden;
+    window.Steward.publishRoster(teamId, { roles: roster.roles || [], people: roster.people || [], pods: roster.pods || [], hidden: nextHidden });
+  };
   // WHO A SWAP ASK NAMED, AND WHAT THEY SAID. The member's 'swap' reply has always carried `swapTo`, and this
   // board has never read it — it only ever showed "Wants swap" (sim 2026-10-02, item 25). Now the member's app
   // also asks that teammate directly, and the teammate's yes arrives as its own reply (`swapans~<requestId>`).
@@ -1343,6 +1364,54 @@ function DashRota({ onNewTeam }) {
   // "Publish mine anyway": the steward chose to replace theirs, so from here the draft is based on it.
   const publishMine = () => { keepMine(svcId); return publish(); };
 
+  // PUBLISH ALL UNPUBLISHED DRAFTS (pilot feedback item A). Iterates every upcoming service whose local
+  // draft differs from its persisted rota and publishes each. Stale services (another steward changed
+  // since this draft was built) are skipped, not silently overwritten — the same guard publish() keeps.
+  // Pattern: rotatePods (line ~1109) and autoFillAhead (line ~1270).
+  const publishAll = async () => {
+    const today = window.todayISO ? window.todayISO() : '';
+    const upcoming = sortedSvcs.filter(s => (s.date || '') >= today);
+    const dirty = upcoming.filter(s => {
+      const d = assignFor(s.id);
+      const p = persisted(s.id);
+      if (d == null) return false;                               // no draft: nothing to publish
+      if (p && p.published && sameAssign(d, p.assign)) return false;  // already published and unchanged
+      return true;
+    });
+    if (!dirty.length) { setFlash('Nothing to publish — every upcoming rota is already up to date'); setTimeout(() => setFlash(''), 2600); return; }
+    let published = 0, skipped = 0, lost = 0, unasked = 0, triedAsks = 0;
+    const heldAsks = new Set();
+    for (const s of dirty) {
+      if (rotaBehind(s.id)) { skipped++; continue; }
+      const a = assignFor(s.id);
+      const r = await window.Steward.publishRota({ service: s.id, published: true, assign: a });
+      if (r == null) { lost++; continue; }
+      setDraft(d => ({ ...d, [s.id]: a }));
+      const asked = await sendRequestsFor(s.id, s.date, s.time, s.name, a);
+      unasked += asked.failed; triedAsks += asked.tried; (asked.heldPubs || []).forEach(p => heldAsks.add(p));
+      published++;
+    }
+    if (lost) { setFlash(schNoKey()); setTimeout(() => setFlash(''), 4000); return; }
+    const lead = 'Published ' + published + ' service' + (published === 1 ? '' : 's') + skipNote(skipped);
+    if (unasked) { setFlash(unaskedFlash(lead, unasked, triedAsks, 'Open each service and press Publish')); setTimeout(() => setFlash(''), 6000); return; }
+    if (heldAsks.size) { setFlash(heldFlash(lead, heldAsks.size, 'Open each service and press Publish')); setTimeout(() => setFlash(''), 6000); return; }
+    setFlash(lead); setTimeout(() => setFlash(''), skipped ? 6000 : 2600);
+  };
+
+  // DELETE A SERVICE (pilot feedback item B). Tombstones the service doc and its rota doc via
+  // Steward.removeService + Steward.removeRota. A confirmation dialog (SkConfirm) is required.
+  const [confirmDeleteSvc, setConfirmDeleteSvc] = useSch(null);   // { id, name, date } | null
+  const deleteService = async (s) => {
+    if (!s || !window.Steward) return;
+    await Promise.resolve(window.Steward.removeRota(s.id)).catch(() => null);
+    await Promise.resolve(window.Steward.removeService(s.id)).catch(() => null);
+    // Clear the draft so the board does not hold a ghost entry.
+    setDraft(d => { const n = { ...d }; delete n[s.id]; return n; });
+    setConfirmDeleteSvc(null);
+    if (sel === s.id) setSel(null);   // fall back to the opening service
+    setFlash('Removed "' + (s.name || 'Service') + '"'); setTimeout(() => setFlash(''), 2400);
+  };
+
   // ONE TAP TO CONFIRM A SWAP (owner, 2026-10-02: "after the teammate says yes, the steward confirms the swap with
   // one tap"). Puts the teammate on the slot, publishes the rota, and asks them through the ordinary "Can you
   // serve?" request (alreadyAsked is per person, so they have none for this slot yet). It sends nothing if the rota
@@ -1375,8 +1444,9 @@ function DashRota({ onNewTeam }) {
 
   return (
     <div style={{ position: 'relative', height: '100%', display: 'flex', flexDirection: 'column' }}>
-      {/* service strip */}
-      <div ref={stripRef} className="no-scrollbar" style={{ display: 'flex', gap: 9, overflowX: 'auto', paddingBottom: 14, flexShrink: 0 }}>
+      {/* service strip + fixed add-service button (outside the scroller so it stays reachable) */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 9, paddingBottom: 14, flexShrink: 0 }}>
+        <div ref={stripRef} className="no-scrollbar" style={{ flex: 1, minWidth: 0, display: 'flex', gap: 9, overflowX: 'auto' }}>
         {sortedSvcs.map(s => {
           const on = s.id === svcId; const p = schParts(s.date);
           // A PAST SERVICE STAYS WHERE IT IS, FADED, MARKED "Past", AND STILL SELECTABLE. Less faded while selected,
@@ -1395,6 +1465,7 @@ function DashRota({ onNewTeam }) {
             </button>
           );
         })}
+        </div>
         <button onClick={() => setAdding(true)} title="Add a service to put people on" style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 7, padding: '9px 14px', borderRadius: 14, cursor: 'pointer', border: '1px dashed var(--line)', background: 'transparent', color: 'var(--ink-2)', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 13 }}><Icon name="plus" size={15} color="currentColor" /> Service</button>
       </div>
 
@@ -1506,6 +1577,8 @@ function DashRota({ onNewTeam }) {
             <button onClick={() => { pinSel(); setRunsheetOpen(true); }} title="Plan the order of service — items, who leads each, and songs" className="sk-btn sk-btn--ghost" style={{ padding: '9px 13px', fontSize: 13 }}><Icon name="note" size={15} color="currentColor" /> Run sheet</button>
             <button onClick={publish} className={isPublished ? 'sk-btn' : 'sk-btn sk-btn--clay'} style={{ padding: '9px 15px', fontSize: 13, background: isPublished ? 'var(--sage)' : undefined, color: 'var(--on-clay)' }}>
               <Icon name={isPublished ? 'check' : 'send'} size={15} color="#fff" /> {isPublished ? 'Published' : (pers && pers.published ? 'Publish changes' : 'Publish rota')}</button>
+            <button onClick={publishAll} title="Publish every upcoming service that has unpublished changes" className="sk-btn sk-btn--ghost" style={{ padding: '9px 13px', fontSize: 13 }}><Icon name="send" size={15} color="currentColor" /> Publish all</button>
+            <button onClick={() => { pinSel(); setConfirmDeleteSvc(svc); }} title="Remove this service and its rota" className="sk-btn sk-btn--ghost" style={{ padding: '9px 10px', fontSize: 13, color: 'var(--ink-3)' }}><Icon name="trash" size={15} color="currentColor" /></button>
             </div>
           </div>
           {rotaConflict(svcId) ? <div role="alert" style={{ fontSize: 13, color: 'var(--clay-ink)', fontWeight: 700, lineHeight: 1.5, margin: '0 0 10px', padding: '10px 12px', borderRadius: 12, background: 'color-mix(in oklab, var(--gold) 12%, var(--surface))', border: '1px solid color-mix(in oklab, var(--gold) 40%, transparent)' }}>
@@ -1546,7 +1619,8 @@ function DashRota({ onNewTeam }) {
                   <div style={{ padding: '13px 15px', borderBottom: '1px solid var(--line)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <div style={{ width: 34, height: 34, borderRadius: 11, background: `color-mix(in oklab, ${m.accent} 16%, var(--surface))`, color: m.accent, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Icon name={m.icon} size={19} /></div>
-                      <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</div><div style={{ fontSize: 11.5, color: r.roles.length && tFilled === r.roles.length ? 'var(--sage-ink)' : 'var(--ink-3)', fontWeight: 600 }}>{tFilled}/{r.roles.length} filled</div></div>
+                      <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}{r.hidden ? <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--ink-3)', marginLeft: 6, textTransform: 'uppercase', letterSpacing: 0.3 }}>Hidden</span> : null}</div><div style={{ fontSize: 11.5, color: r.roles.length && tFilled === r.roles.length ? 'var(--sage-ink)' : 'var(--ink-3)', fontWeight: 600 }}>{tFilled}/{r.roles.length} filled</div></div>
+                      <button onClick={() => toggleTeamHidden(t.id, r)} title={r.hidden ? 'Show this team in the member app' : 'Hide this team from the member app'} aria-label={r.hidden ? 'Show ' + m.name + ' in the member app' : 'Hide ' + m.name + ' from the member app'} style={{ border: '1px solid var(--line)', background: r.hidden ? 'color-mix(in oklab, var(--gold) 12%, var(--surface))' : 'var(--surface)', borderRadius: 9, padding: '5px 8px', cursor: 'pointer', color: r.hidden ? '#8a6717' : 'var(--ink-3)', display: 'flex', alignItems: 'center', flexShrink: 0 }}><Icon name={r.hidden ? 'eyeOff' : 'eye'} size={14} color="currentColor" /></button>
                       <button onClick={() => { if (!r._locked) setRosterTeam(t); }} disabled={!!r._locked} title={r._locked ? 'Can’t read this team yet' : 'Manage roster'} style={{ border: '1px solid var(--line)', background: 'var(--surface)', borderRadius: 9, padding: '5px 10px', cursor: r._locked ? 'default' : 'pointer', opacity: r._locked ? 0.5 : 1, color: 'var(--ink-2)', display: 'flex', alignItems: 'center', gap: 5, fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12, flexShrink: 0 }}><Icon name="users" size={14} /> Roster</button>
                       {/* THE CARE TEAM IS NOT OFFERED FOR DELETION (owner, 2026-10-13), rather than led into a
                           confirm dialog that cannot complete: disabled, with the reason in the tooltip and in the
@@ -1622,6 +1696,7 @@ function DashRota({ onNewTeam }) {
 
       <TeamRemovalHost />
       {confirmFill ? <SkConfirm icon="refresh" title={confirmFill.title || 'Fill services?'} body={confirmFill.msg} confirmLabel={confirmFill.label || 'Fill'} onConfirm={() => { const a = confirmFill.action; setConfirmFill(null); a(); }} onCancel={() => setConfirmFill(null)} /> : null}
+      {confirmDeleteSvc ? <SkConfirm icon="trash" tint="var(--clay-ink)" title={'Remove "' + (confirmDeleteSvc.name || 'Service') + '"?'} body={'This removes the service on ' + (confirmDeleteSvc.date || 'this date') + ' and its rota for everyone. Anyone already asked to serve will not be told automatically.\n\nTHIS CANNOT BE UNDONE.'} confirmLabel="Remove service" onConfirm={() => deleteService(confirmDeleteSvc)} onCancel={() => setConfirmDeleteSvc(null)} /> : null}
       {flash ?<div style={{ position: 'absolute', bottom: 8, left: '50%', transform: 'translateX(-50%)', background: 'var(--ink)', color: 'var(--paper)', padding: '9px 16px', borderRadius: 999, fontSize: 13, fontWeight: 700, boxShadow: 'var(--shadow-lg)', zIndex: 80 }}>{flash}</div> : null}
       {assignSlot ? <AssignModal slot={assignSlot} roster={rosterFor(assignSlot.team.id)} assign={assignFor(slotSvcId(assignSlot)) || {}} unavail={unavail} onAssign={(p) => doAssign(assignSlot, p)} onClear={() => clearSlot(assignSlot)} onClose={() => setAssignSlot(null)} /> : null}
       {rosterTeam ? <RosterModal team={rosterTeam} roster={rosterFor(rosterTeam.id)} members={members} onClose={() => setRosterTeam(null)} /> : null}

@@ -15575,7 +15575,7 @@ window.Steward = {
         people = r.people.map(x => isOld(x) ? { ...x, pub: newH } : x);
       }
       let saved = null;
-      try { saved = await w(() => window.Steward.publishRoster(r.team, { roles: r.roles || [], people, pods })); } catch (e) { saved = null; }
+      try { saved = await w(() => window.Steward.publishRoster(r.team, { roles: r.roles || [], people, pods, hidden: !!r.hidden })); } catch (e) { saved = null; }
       if (saved) { teamsMoved++; if (o.careTeamId && r.team === o.careTeamId) careTeamPeople = people; } else failed.push('team:' + r.team);
     }
     // The care team is TWO documents: the roster above (what the relay reads to grant care access) and
@@ -16664,7 +16664,8 @@ window.Steward = {
     //
     // ROLLOUT ORDER IS NOT OPTIONAL: relays before consoles. A new-shape roster on an OLD relay has no
     // `people` to parse, so its ROSTER_PEOPLE set is empty and those six grants fail closed.
-    const sealed = await _sealChurchDocReady({ roles, people, pods });
+    const hidden = !!roster.hidden;   // pilot feedback item F: hide this team from member-app church rota view
+    const sealed = await _sealChurchDocReady({ roles, people, pods, hidden });
     if (sealed == null) return _saveFailed('nokey');   // no church key: NOT saved, and never with names in the clear
     if (_addrLocked(ROSTER_D + teamId)) return _saveFailed('locked');   // it went locked while we waited for the key
     // podPubs: cleartext map of pod-id → pubkeys for the relay's ROSTER_PODS (push scoping).
@@ -16689,7 +16690,7 @@ window.Steward = {
       // no-church-key case: with the relay simply unreachable — the ordinary failure on a thin pipe — the
       // modal still closed and the rota still DM'd everyone assigned. Every caller already treats null as
       // "not saved", so surfacing it here closes the common case with the guards that already exist.
-      .then((ok) => (ok ? { id: teamId, roles, people, pods } : _saveFailed(/newer version/i.test(po.reason || '') ? 'clash' : 'relay')));
+      .then((ok) => (ok ? { id: teamId, roles, people, pods, hidden } : _saveFailed(/newer version/i.test(po.reason || '') ? 'clash' : 'relay')));
   },
   // ---- REMOVING A TEAM (owner, 2026-10-12; reference/DOMAIN.md "DELETE A ROSTER / ROTA TEAM") ----
   // removeRoster is the tombstone only; removeTeam below is the whole operation and the only thing the screens call.
@@ -16800,7 +16801,7 @@ window.Steward = {
     return publish(feChurch({ kind: 30078, created_at: now(), tags: [['d', REQUEST_D + id], ['t', NET], ['p', req.memberPub]], content }, sk))
       .then((ok) => (ok ? { id, ...doc, memberPub: req.memberPub } : null));
   },
-  subscribeRosters(onRosters) { return this._subAddr(ROSTER_D, (c, id) => ({ team: id, roles: c.roles || [], people: c.people || [], pods: c.pods || [] }), onRosters,
+  subscribeRosters(onRosters) { return this._subAddr(ROSTER_D, (c, id) => ({ team: id, roles: c.roles || [], people: c.people || [], pods: c.pods || [], hidden: !!c.hidden }), onRosters,
     // a locked roster is still THIS team's roster: found by `team`, with empty lists so no screen trips over it — and
     // `_locked`, which every screen that edits it checks (DashRota, RosterModal, the care panel, Block)
     (id) => ({ team: id, roles: [], people: [], pods: [] })); },

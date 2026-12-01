@@ -46,9 +46,9 @@ test('an ask addressed to me shows who asked, what for, and a yes and a no', () 
   assert.ok(press(tree, 'Not this time'), 'no way to say no');
 });
 
-test('the ask is counted on the Serving tab, so the member is led to it', () => {
-  const tabs = nodes(screen(mine())).filter(n => n.type === 'button' && nodeText(n).trim().startsWith('Serving'));
-  assert.ok(tabs.some(t => /Serving\s*1$/.test(nodeText(t).trim())), 'the Serving tab carries no count for a waiting swap ask: ' + tabs.map(nodeText).join(' | '));
+test('the ask is counted on the My Serving tab, so the member is led to it', () => {
+  const tabs = nodes(screen(mine())).filter(n => n.type === 'button' && nodeText(n).trim().startsWith('My Serving'));
+  assert.ok(tabs.some(t => /My Serving\s*1$/.test(nodeText(t).trim())), 'the My Serving tab carries no count for a waiting swap ask: ' + tabs.map(nodeText).join(' | '));
 });
 
 test('"Yes, I\'ll cover" and "Not this time" each send ONE answer for THIS ask', async () => {

@@ -423,7 +423,7 @@ test('NEGATIVE: somebody the church has not cleared has no Kids tab and no regis
   // so this is testing the gate rather than an incidental error that would blank the screen anyway.
   const s = serving({ ...NONE });
   const tabs = tabLabels(s.tree());
-  assert.ok(tabs.includes('Serving'), 're-anchor: this screen renders no tabs at all, so the absence below is not about clearance');
+  assert.ok(tabs.includes('My Serving'), 're-anchor: this screen renders no tabs at all, so the absence below is not about clearance');
   assert.equal(tabs.includes('Kids'), false,
     'THE KIDS TAB IS OFFERED TO THE WHOLE CONGREGATION. Tabs rendered: ' + JSON.stringify(tabs));
   assert.equal(s.pane().length, 0, 'the register mounted for somebody with no clearance');
