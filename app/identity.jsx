@@ -836,20 +836,20 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, initialRestore, su
           <button onClick={() => { try { if (navigator.clipboard) navigator.clipboard.writeText('trinityone-reseat:' + myNpub); } catch (e) {} setRBusy('Copied — send it to your steward'); setTimeout(() => setRBusy(''), 2500); }}
             style={{ width: '100%', padding: 11, borderRadius: 13, border: '1px solid var(--line)', background: 'var(--surface)', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontSize: 14, fontWeight: 700, color: 'var(--ink)', marginBottom: 6 }}>Copy it instead</button>
           <button onClick={async () => { const reseatCode = 'trinityone-reseat:' + myNpub; const who = name ? name.trim() : ''; const where = cname ? cname.trim() : ''; const label = (who || where) ? (who || 'A member') + (where ? ' from ' + where : '') : ''; const shareTitle = label ? 'Reconnect ' + who + ' — TrinityOne' : 'TrinityOne reconnect code'; const shareText = (label ? label + ' needs to reconnect to TrinityOne.\n\n' : '') + 'Reseat code:\n' + reseatCode; const Cap = window.Capacitor, P = Cap && Cap.Plugins; try { if (P && P.Share && Cap.isNativePlatform && Cap.isNativePlatform()) { await P.Share.share({ title: shareTitle, text: shareText }); return; } if (navigator.share) { await navigator.share({ title: shareTitle, text: shareText }); return; } } catch (e) { if (e && e.name === 'AbortError') return; } try { if (navigator.clipboard) await navigator.clipboard.writeText(shareText); } catch (e) {} setRBusy('Copied — send it to your steward'); setTimeout(() => setRBusy(''), 2500); }}
-            style={{ width: '100%', padding: 11, borderRadius: 13, border: 'none', background: 'var(--clay)', color: 'var(--on-clay)', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontSize: 14, fontWeight: 700, marginBottom: 14 }}>Send to a steward</button>
-          <div style={{ fontSize: 13, lineHeight: 1.55, color: 'var(--ink-3)', border: '1px solid var(--line)', borderRadius: 14, padding: '12px 14px', background: 'var(--surface)' }}>
+            style={{ width: ‘100%’, padding: 11, borderRadius: 13, border: ‘none’, background: ‘var(--clay)’, color: ‘var(--on-clay)’, cursor: ‘pointer’, fontFamily: ‘var(--font-ui)’, fontSize: 14, fontWeight: 700, marginBottom: 6 }}>Send to a steward</button>
+          {rBusy ? <div style={{ fontSize: 13, color: ‘var(--ink-2)’, fontWeight: 600, marginTop: 4, marginBottom: 8, textAlign: ‘center’ }}>{rBusy}</div> : null}
+          <div style={{ fontSize: 13, lineHeight: 1.55, color: ‘var(--ink-3)’, border: ‘1px solid var(--line)’, borderRadius: 14, padding: ‘12px 14px’, background: ‘var(--surface)’, marginTop: 8 }}>
             {/* Say exactly what comes back and no more. "your groups" used to be printed flat, and it was not
                 true of invite-only groups: those carry a list of keys on the group itself, and a re-seat does
                 not rewrite it — so a member was promised their small group and arrived without it, finding out
                 days later. The steward is told the same thing at the same moment, on their side of this.
                 AUDIT-2026-07-26 CRITICAL 3. */}
-            <b style={{ color: 'var(--ink-2)' }}>What comes back:</b> your name, your church, and your church’s
+            <b style={{ color: ‘var(--ink-2)’ }}>What comes back:</b> your name, your church, and your church’s
             usual groups.<br />
-            <b style={{ color: 'var(--ink-2)' }}>What needs a hand:</b> any invite-only group — ask your steward
+            <b style={{ color: ‘var(--ink-2)’ }}>What needs a hand:</b> any invite-only group — ask your steward
             to add you back to those.<br />
-            <b style={{ color: 'var(--ink-2)' }}>What doesn’t:</b> your old private messages and anything sealed to you. Those were locked with the key you lost, and nobody — not your church, not us — can open them. That is why they were private.
+            <b style={{ color: ‘var(--ink-2)’ }}>What doesn’t:</b> your old private messages and anything sealed to you. Those were locked with the key you lost, and nobody — not your church, not us — can open them. That is why they were private.
           </div>
-          {rBusy ? <div style={{ fontSize: 13, color: 'var(--ink-2)', fontWeight: 600, marginTop: 10, textAlign: 'center' }}>{rBusy}</div> : null}
         </div>
       </div>
       <div style={{ flexShrink: 0, padding: '10px 22px 26px', borderTop: '1px solid var(--line)', background: 'var(--paper)' }}>

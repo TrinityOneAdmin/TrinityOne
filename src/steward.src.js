@@ -18303,7 +18303,7 @@ window.Steward = {
       profTimer = null;
       if (!profWanted.size) return;
       const next = pool.subscribeMany(relays(), [{ kinds: [0], authors: [...profWanted] }], {
-        onevent(e) { try { const meta = JSON.parse(e.content); const m = byPub.get(e.pubkey); if (m) { m.name = meta.name || meta.display_name || ''; m.picture = meta.picture || ''; m.nip05 = meta.nip05 || ''; m.av = meta.av || undefined; m.hasPhoto = !!(meta.av && meta.av.kind === 'photo' && meta.av.photo); emit(); } } catch {} },
+        onevent(e) { try { const meta = JSON.parse(e.content); const m = byPub.get(e.pubkey); if (m) { m.name = meta.name || meta.display_name || ''; m.picture = meta.picture || ''; m.nip05 = meta.nip05 || ''; m.av = meta.av || undefined; m.hasPhoto = !!(meta.av && meta.av.kind === 'photo' && meta.av.photo); m.about = (typeof meta.about === 'string' ? meta.about : '').replace(/\s+/g, ' ').trim().slice(0, 160); m.pinnedVerse = (meta.pinnedVerse && typeof meta.pinnedVerse === 'object' && !Array.isArray(meta.pinnedVerse) && typeof meta.pinnedVerse.ref === 'string' && typeof meta.pinnedVerse.text === 'string' && typeof meta.pinnedVerse.version === 'string' && meta.pinnedVerse.ref && meta.pinnedVerse.text && meta.pinnedVerse.version.length <= 40) ? { ref: meta.pinnedVerse.ref, text: meta.pinnedVerse.text.slice(0, 500), version: meta.pinnedVerse.version } : null; emit(); } } catch {} },
         oneose() {},
       });
       if (profSub) { try { profSub.close(); } catch {} }   // open the widened sub, THEN close the old one (no gap)

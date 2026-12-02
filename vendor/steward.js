@@ -31865,6 +31865,8 @@ zoo`.split("\n");
                 m.nip05 = meta.nip05 || "";
                 m.av = meta.av || void 0;
                 m.hasPhoto = !!(meta.av && meta.av.kind === "photo" && meta.av.photo);
+                m.about = (typeof meta.about === "string" ? meta.about : "").replace(/\s+/g, " ").trim().slice(0, 160);
+                m.pinnedVerse = meta.pinnedVerse && typeof meta.pinnedVerse === "object" && !Array.isArray(meta.pinnedVerse) && typeof meta.pinnedVerse.ref === "string" && typeof meta.pinnedVerse.text === "string" && typeof meta.pinnedVerse.version === "string" && meta.pinnedVerse.ref && meta.pinnedVerse.text && meta.pinnedVerse.version.length <= 40 ? { ref: meta.pinnedVerse.ref, text: meta.pinnedVerse.text.slice(0, 500), version: meta.pinnedVerse.version } : null;
                 emit();
               }
             } catch {
