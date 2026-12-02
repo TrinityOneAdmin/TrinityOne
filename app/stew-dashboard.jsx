@@ -8492,7 +8492,7 @@ function ReseatModal({ member, memberName: memberNameNow, realName: realNameNow,
       // about all of them — including the stolen-phone block, which it never mentioned at all.
       const _oldM = _allMembers.find(m => m.pubkey === member) || {};
       const r = await window.Steward.reseatMember(member, newPub, {
-        name: realName || '', picture: _oldM.picture || '', about: _oldM.about || '', pinnedVerse: _oldM.pinnedVerse || null, av: (_oldM.av && _oldM.av.kind) ? _oldM.av : null,
+        name: _oldM.name || realName || '', picture: _oldM.picture || '', about: _oldM.about || '', pinnedVerse: _oldM.pinnedVerse || null, av: (_oldM.av && _oldM.av.kind) ? _oldM.av : null,
         reseats, admitted: admittedList,
         minors: sgNow.minors, approved: sgNow.approved, expiry: sgNow.expiry, guardians: guardiansNow, guardiansClosed: guardiansClosedNow,
         blocked: blockedNow, blockOld: taken,
