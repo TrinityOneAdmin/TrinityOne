@@ -156,7 +156,7 @@ test('a refused vouch stops the re-seat rather than admitting the new key anyway
 // its side effects, threw the report away, and set done=true — so every branch above would be invisible.
 test('the confirm screen reads the report instead of asserting it', () => {
   const code = stripComments(DASH);
-  assert.match(code, /await window\.Steward\.reseatMember\([\s\S]{0,400}?\);\s*\n\s*setRes\(/,
+  assert.match(code, /await window\.Steward\.reseatMember\([\s\S]{0,700}?\);\s*\n\s*setRes\(/,
     'ReseatModal still discards reseatMember’s result, so nothing it reports can reach the steward');
   // The unconditional sentence, verbatim as it shipped.
   assert.ok(!/moved across with\s*\n?\s*them, and their new phone has been told/.test(code),

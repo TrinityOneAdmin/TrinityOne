@@ -8423,7 +8423,6 @@ function ReseatModal({ member, memberName: memberNameNow, realName: realNameNow,
   // A re-seat is a SEAT MOVING, and everything attached to the seat has to move with it — the child marking,
   // the youth clearance, the parent link, and the record the member's own phone reads. Those lists live in
   // the console's subscriptions, so they are read here and handed to the engine, which owns the ordering.
-  const _allMembers = window.useStewardMembers ? window.useStewardMembers() : [];
   const sgNow = window.useStewardSafeguard ? window.useStewardSafeguard() : { minors: [], approved: [], expiry: {} };
   const _gdCheckin = window.useStewardGuardians ? window.useStewardGuardians() : { links: {}, closed: {} };
   const guardiansNow = _gdCheckin.links || {};
@@ -8490,7 +8489,7 @@ function ReseatModal({ member, memberName: memberNameNow, realName: realNameNow,
       // while the church still showed two of them; this order fails the safer way round.
       // KEEP THE RESULT. Every write in there can be refused without throwing, and this screen makes claims
       // about all of them — including the stolen-phone block, which it never mentioned at all.
-      const _oldM = _allMembers.find(m => m.pubkey === member) || {};
+      const _oldM = (window.useStewardMembers ? window.useStewardMembers() : []).find(m => m.pubkey === member) || {};
       const r = await window.Steward.reseatMember(member, newPub, {
         name: _oldM.name || realName || '', picture: _oldM.picture || '', about: _oldM.about || '', pinnedVerse: _oldM.pinnedVerse || null, av: (_oldM.av && _oldM.av.kind) ? _oldM.av : null,
         reseats, admitted: admittedList,
@@ -13397,7 +13396,7 @@ function DashBecomeStewardPanel() {
             <button onClick={() => { setNameFor(''); setReqMsg(''); }} className="sk-btn sk-btn--ghost" style={{ padding: '7px 12px', fontSize: 12.5, marginTop: 8 }}>Back</button>
           </div>
         : <div>
-            {(stewOnPhoneApp() || (navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) ? <button onClick={() => { setReqMsg(''); setScanInvite(true); }} className="sk-btn sk-btn--clay" style={{ padding: '10px 14px', fontSize: 13.5 }}><Icon name="qr" size={15} color="var(--on-clay)" /> Scan a church's invite</button> : null}
+            {(stewOnPhoneApp() || (navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) ? <button onClick={() => { setReqMsg(''); setScanInvite(true); }} className="sk-btn sk-btn--clay" style={{ padding: '10px 14px', fontSize: 13.5 }}><Icon name="qr" size={15} color="var(--on-clay)" /> Scan a church’s invite</button> : null}
             <div style={{ fontSize: 12, color: 'var(--ink-3)', margin: '9px 0 6px' }}>No camera? Paste the invite the owner sent you:</div>
             <div style={{ display: 'flex', gap: 8 }}>
               <input value={inviteText} onChange={e => { setInviteText(e.target.value); setReqMsg(''); }} aria-label="Church invite code" placeholder="Paste the church invite…" style={{ flex: 1, minWidth: 0, boxSizing: 'border-box', border: '1px solid var(--line)', borderRadius: 11, background: 'var(--surface-2)', padding: '10px 12px', fontSize: 13.5, fontFamily: 'var(--mono)', color: 'var(--ink)', outline: 'none' }} />

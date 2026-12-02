@@ -2750,9 +2750,9 @@ function _ensureCrossChurchNames(pubkeys) {
     if (cp === active || _nameHubOpened.has(cp)) continue;
     _nameHubOpened.add(cp);
     const stop = _onChurchDocs(cp, {
-      want: [NAME_D + cp],
+      want: [NAME_D],
       onevent(e, d) {
-        if (d === NAME_D + cp) { _recoverOwnName(cp, e); _openSealedName(cp, e.pubkey, e.content); }
+        if (d !== NAME_D + cp) return; _recoverOwnName(cp, e); _openSealedName(cp, e.pubkey, e.content);
       },
       oneose() {
         try { window.dispatchEvent(new CustomEvent('trinity-profiles', { detail: { pubkey: null } })); } catch (x) {}
