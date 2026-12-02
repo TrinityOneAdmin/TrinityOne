@@ -156,6 +156,57 @@ function consolePlanningClean(raw) {
   o.title = o.title.trim(); o.subtitle = o.subtitle.trim();
   return (o.title || o.text.trim()) ? o : null;
 }
+function ConsolePlanningReader({ card, ink, church, onClose }) {
+  React.useEffect(function () {
+    var k = function (e) { if (e && e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', k);
+    return function () { window.removeEventListener('keydown', k); };
+  }, []);
+  var ch = church || {};
+  var initials = (ch.name ? ch.name.split(/\s+/).map(function (w) { return w[0] || ''; }).join('').slice(0, 2).toUpperCase() : '');
+  var banner = cardImgUrl(ch.banner);
+  var picture = cardImgUrl(ch.picture);
+  return ReactDOM.createPortal(
+    <div onClick={function (e) { if (e && e.stopPropagation) e.stopPropagation(); onClose(); }}
+      style={{ position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(34,28,22,.44)',
+        backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'safe center',
+        justifyContent: 'center', padding: 16 }}>
+      <div onClick={function (e) { e.stopPropagation(); }} role="dialog" aria-modal="true"
+        aria-label={'Planning document: ' + (card.title || '')}
+        style={{ width: '100%', maxWidth: 'min(1120px, 80vw)', maxHeight: '100%', display: 'flex',
+          flexDirection: 'column', background: 'var(--surface)', borderRadius: 20,
+          border: '1px solid var(--line)', boxShadow: '0 24px 70px rgba(0,0,0,.28)',
+          overflow: 'hidden', fontFamily: 'var(--font-ui)' }}>
+        {banner ? <img src={banner} alt="" style={{ display: 'block', width: '100%', height: 100, objectFit: 'cover', flexShrink: 0 }} /> : null}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12,
+          padding: '13px 16px 11px', borderBottom: '2px solid ' + ink, flexShrink: 0 }}>
+          <button aria-label="Back" onClick={onClose}
+            style={{ border: '1px solid var(--line)', background: 'var(--surface)',
+              borderRadius: 10, minWidth: 36, minHeight: 36, display: 'flex',
+              alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
+              flexShrink: 0 }}>
+            <Icon name="chevL" size={16} />
+          </button>
+          {picture
+            ? <img src={picture} alt="" style={{ width: 38, height: 38, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }} />
+            : initials ? <div style={{ width: 38, height: 38, borderRadius: 10, flexShrink: 0, background: ink, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 14 }}>{initials}</div> : null}
+          <div style={{ minWidth: 0, flex: 1 }}>
+            {ch.name ? <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 16, color: ink, lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis' }}>{ch.name}</div> : null}
+            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.4px', color: 'var(--ink-3)', textTransform: 'uppercase', marginTop: 2 }}>Planning</div>
+          </div>
+        </div>
+        <div style={{ padding: '10px 18px 6px', flexShrink: 0 }}>
+          {card.title ? <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 20, lineHeight: 1.2, color: 'var(--ink)', overflowWrap: 'anywhere' }}>{card.title}</div> : null}
+          {card.subtitle ? <div style={{ fontSize: 14, color: 'var(--ink-3)', marginTop: 3, overflowWrap: 'anywhere' }}>{card.subtitle}</div> : null}
+        </div>
+        <div className="no-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '14px 18px 26px' }}>
+          <div style={{ fontFamily: 'var(--font-read, var(--font-ui))', fontSize: 15.5, lineHeight: 1.55, color: 'var(--ink)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{card.text}</div>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
 function ConsolePlanningCard({ card, church }) {
   const ch = church || {};
   const ink = cardInk(ch.accent);
@@ -163,7 +214,7 @@ function ConsolePlanningCard({ card, church }) {
   const [open, setOpen] = React.useState(false);
   if (!c) return null;
   const long = c.text.length > 200 || c.text.split('\n').length > 6;
-  const clamp = open ? {} : { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 8, overflow: 'hidden' };
+  const clampStyle = { fontSize: 13.5, lineHeight: 1.45, color: 'var(--ink-2)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 8, overflow: 'hidden' };
   return (
     <div data-console-card="planning" style={{ maxWidth: 300, borderRadius: 16, overflow: 'hidden', background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: 'var(--shadow)', textAlign: 'left' }}>
       <div style={{ padding: '10px 15px 9px', borderBottom: '2px solid ' + ink }}>
@@ -172,9 +223,10 @@ function ConsolePlanningCard({ card, church }) {
         {c.subtitle ? <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2, overflowWrap: 'anywhere' }}>{c.subtitle}</div> : null}
       </div>
       <div style={{ padding: '10px 15px 13px' }}>
-        {c.text ? <div style={{ fontSize: 13.5, lineHeight: 1.45, color: 'var(--ink-2)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', ...clamp }}>{c.text}</div> : null}
-        {long ? <button onClick={(e) => { if (e && e.stopPropagation) e.stopPropagation(); setOpen(v => !v); }} style={{ border: 'none', background: 'none', padding: '8px 0 0', cursor: 'pointer', fontSize: 13, fontWeight: 700, color: ink, fontFamily: 'var(--font-ui)' }}>{open ? 'Show less' : 'Read full document'}</button> : null}
+        {c.text ? <div style={clampStyle}>{c.text}</div> : null}
+        {long ? <button onClick={(e) => { if (e && e.stopPropagation) e.stopPropagation(); setOpen(true); }} style={{ border: 'none', background: 'none', padding: '8px 0 0', cursor: 'pointer', fontSize: 13, fontWeight: 700, color: ink, fontFamily: 'var(--font-ui)' }}>Read full document</button> : null}
       </div>
+      {open ? <ConsolePlanningReader card={c} ink={ink} church={ch} onClose={() => setOpen(false)} /> : null}
     </div>
   );
 }
