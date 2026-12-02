@@ -331,6 +331,12 @@ function publishCareTeamFor(teamId, careTeamId, people) {
 // ── manage a team's roster: the roles it needs + the people who can serve ──
 function RosterModal({ team, roster, members: allMembers, onClose, onCreate }) {
   const members = window.useStewardPickableMembers ? window.useStewardPickableMembers(allMembers) : allMembers;
+  // TEAM NAME + ICON EDITING (pilot feedback item E). The team's display name and icon are properties
+  // of the GROUP doc (publishGroup), not the roster. Editing them here, alongside the roster, keeps the
+  // steward in one place. publishGroup is called in save() only when the name or icon changed.
+  const [teamName, setTeamName] = useSch(() => team.name || '');
+  const [teamIcon, setTeamIcon] = useSch(() => team.icon || 'hand');
+  const teamNameChanged = teamName.trim() !== (team.name || '').trim() || teamIcon !== (team.icon || 'hand');
   const [roles, setRoles] = useSch(() => (roster && roster.roles ? roster.roles.map(r => ({ ...r })) : []));
   const [people, setPeople] = useSch(() => (roster && roster.people ? roster.people.map(p => ({ ...p })) : []));
   const [pods, setPods] = useSch(() => (roster && roster.pods ? roster.pods.map(p => ({ ...p, fills: { ...(p.fills || {}) } })) : []));
@@ -399,10 +405,16 @@ function RosterModal({ team, roster, members: allMembers, onClose, onCreate }) {
     let t = team;
     try {
       if (!t.id && onCreate) { t = await onCreate(); if (!t || !t.id) { setSaving(false); onClose(); return; } }   // new team: create it only now, on Save
+      // TEAM NAME/ICON CHANGE (pilot feedback item E): publish the group doc with the new name/icon.
+      if (teamNameChanged && t.id) {
+        const gSaved = await Promise.resolve(window.Steward.publishGroup({ ...t, name: teamName.trim() || t.name, icon: teamIcon }));
+        if (!gSaved || !gSaved.id) { setSaving(false); setSaveErr('Could not save the team name. Check your connection and try again.'); return; }
+        t = gSaved;   // the returned object has the updated fields for the allowlist logic below
+      }
       // publishRoster returns null when the church name key never arrived: the roster is NOT saved, and
       // deliberately not written with everyone's name in the clear. Losing this silently would be worse than
       // the leak — the whole team, its roles and its pods are typed into this modal.
-      const rosterSaved = await Promise.resolve(window.Steward.publishRoster(t.id, { roles, people, pods }));
+      const rosterSaved = await Promise.resolve(window.Steward.publishRoster(t.id, { roles, people, pods, hidden: !!(roster && roster.hidden) }));
       if (rosterSaved == null) { setSaving(false); setSaveErr(schNoKey()); return; }
       // …and keep the OTHER list in step, so the team the steward just built is also the team that can read
       // its own room. Only invite-only teams have an allowlist, and only the DELTA is applied — see the note
@@ -454,8 +466,10 @@ function RosterModal({ team, roster, members: allMembers, onClose, onCreate }) {
   };
   const m = teamMeta(team);
   return (
-    <SchModal title={`${team.name} · roster`} onClose={onClose} width={520}>
+    <SchModal title={`${teamName || team.name} · roster`} onClose={onClose} width={520}>
       <p style={{ fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.5, margin: '6px 0 2px' }}>The roles this team fills each service, and the people who can be put on. Linking a person to a member lets them get reminders and accept on their phone.</p>
+      <div style={schLbl}>Team name</div>
+      <input value={teamName} onChange={e => setTeamName(e.target.value)} aria-label="Team name" placeholder="e.g. Welcome, Worship, Kids" style={schFld} />
       <div style={schLbl}>Roles</div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, marginBottom: 9 }}>
         {roles.map(r => (
@@ -602,10 +616,14 @@ function SchRepeatRow({ repeat, setRepeat, until, setUntil, nth, setNth, date, p
   );
 }
 
-function SchAddServiceModal({ onClose }) {
-  const [name, setName] = useSch('Sunday Gathering');
-  const [date, setDate] = useSch('');
-  const [time, setTime] = useSch(schLastEventTime);
+// `edit` = an existing service ({ id, name, date, time, calendarHidden, eventId }): the same form, pre-filled, saving
+// ONE publishService with that id (replaces the same document, so the rota, run sheet and requests stay attached).
+// A service born from a calendar event keeps its date locked here: the event owns the date, and one event can sit
+// behind many services (a series), so a date change belongs on the event.
+function SchAddServiceModal({ onClose, edit }) {
+  const [name, setName] = useSch(edit ? (edit.name || '') : 'Sunday Gathering');
+  const [date, setDate] = useSch(edit ? (edit.date || '') : '');
+  const [time, setTime] = useSch(edit ? (edit.time || '10:30') : schLastEventTime);
   const [repeat, setRepeat] = useSch('none');
   const [until, setUntil] = useSch('');
   const [err, setErr] = useSch('');
@@ -619,6 +637,15 @@ function SchAddServiceModal({ onClose }) {
   const nth = nthPick == null ? (date ? schNthOf(date) : 1) : nthPick;
   const planned = schPlanned(date, repeat, until, nth);
   const save = async () => {
+    if (edit) {
+      if (!date || busy) return;
+      setBusy(true); setErr('');
+      const r = await window.Steward.publishService({ id: edit.id, name: name.trim() || 'Service', date, time, calendarHidden: edit.calendarHidden, eventId: edit.eventId });
+      setBusy(false);
+      if (r == null) { setErr(schNoKey()); return; }
+      onClose(r);
+      return;
+    }
     if (!date || busy || !planned.length) return;   // no date to add: SchRepeatRow already says so, and Save is disabled
     setBusy(true); setErr('');
     const dates = planned;
@@ -628,18 +655,19 @@ function SchAddServiceModal({ onClose }) {
     onClose();
   };
   return (
-    <SchModal title="Add a service" onClose={onClose} width={420}>
+    <SchModal title={edit ? 'Edit service' : 'Add a service'} onClose={() => onClose()} width={420}>
       <div style={schLbl}>Name</div>
       <input aria-label="Name" value={name} onChange={e => setName(e.target.value)} style={schFld} />
       <div style={{ display: 'flex', gap: 10 }}>
-        <div style={{ flex: 1 }}><div style={schLbl}>Date</div><input aria-label="Date" type="date" value={date} onChange={e => setDate(e.target.value)} style={schFld} /></div>
+        <div style={{ flex: 1 }}><div style={schLbl}>Date</div><input aria-label="Date" type="date" value={date} disabled={!!(edit && edit.eventId)} title={edit && edit.eventId ? 'This service comes from a calendar event — change the date on the event' : undefined} onChange={e => setDate(e.target.value)} style={schFld} /></div>
         <div style={{ width: 130 }}><div style={schLbl}>Time</div><input aria-label="Time" type="time" value={time} onChange={e => setTime(e.target.value)} style={schFld} /></div>
       </div>
-      <SchRepeatRow repeat={repeat} setRepeat={setRepeat} until={until} setUntil={setUntil} nth={nth} setNth={setNthPick} date={date} planned={planned} />
-      {repeat !== 'none' && until && until <= date && planned.length === 1 ? <div style={{ fontSize: 12.5, color: 'var(--clay-ink)', marginTop: 8, lineHeight: 1.4 }}>The “until” date is on or before the start, so only the first service will be added — pick a later date to repeat.</div> : null}
+      {edit && edit.eventId ? <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 8, lineHeight: 1.4 }}>This service comes from a calendar event, so its date is changed on the event.</div> : null}
+      {edit ? null : <SchRepeatRow repeat={repeat} setRepeat={setRepeat} until={until} setUntil={setUntil} nth={nth} setNth={setNthPick} date={date} planned={planned} />}
+      {!edit && repeat !== 'none' && until && until <= date && planned.length === 1 ? <div style={{ fontSize: 12.5, color: 'var(--clay-ink)', marginTop: 8, lineHeight: 1.4 }}>The “until” date is on or before the start, so only the first service will be added — pick a later date to repeat.</div> : null}
       <div style={{ display: 'flex', gap: 10, marginTop: 22 }}>
-        <button onClick={onClose} className="sk-btn sk-btn--ghost" style={{ flex: 1, padding: 12, fontSize: 14 }}>Cancel</button>
-        <button onClick={save} disabled={!date || busy || !planned.length} className="sk-btn sk-btn--clay" style={{ flex: 1, padding: 12, fontSize: 14, opacity: (date && !busy && planned.length) ? 1 : 0.55 }}><Icon name="plus" size={16} color="var(--on-clay)" /> {repeat === 'none' ? 'Add service' : 'Add services'}</button>
+        <button onClick={() => onClose()} className="sk-btn sk-btn--ghost" style={{ flex: 1, padding: 12, fontSize: 14 }}>Cancel</button>
+        <button onClick={save} disabled={!date || busy || (!edit && !planned.length)} className="sk-btn sk-btn--clay" style={{ flex: 1, padding: 12, fontSize: 14, opacity: (date && !busy && (edit || planned.length)) ? 1 : 0.55 }}><Icon name={edit ? 'check' : 'plus'} size={16} color="var(--on-clay)" /> {edit ? 'Save changes' : repeat === 'none' ? 'Add service' : 'Add services'}</button>
       </div>
       <SchNotSaved msg={err} />
     </SchModal>
@@ -912,6 +940,13 @@ function DashRota({ onNewTeam }) {
   // A LOCKED roster (sealed under a name key this console does not hold yet) arrives with empty lists and `_locked`:
   // the team card says "Can't read this team yet" and offers no Roster button, pods or slots to fill from it.
   const rosterFor = (id) => rosters.find(r => r.team === id) || { roles: [], people: [] };
+  // TOGGLE A TEAM'S VISIBILITY TO MEMBERS (pilot feedback item F). Flips roster.hidden and republishes.
+  // The member-side church rota view filters hidden teams out; personal "you're serving" cards still appear.
+  const toggleTeamHidden = (teamId, roster) => {
+    if (!teamId || !window.Steward || !window.Steward.publishRoster) return;
+    const nextHidden = !roster.hidden;
+    window.Steward.publishRoster(teamId, { roles: roster.roles || [], people: roster.people || [], pods: roster.pods || [], hidden: nextHidden });
+  };
   // WHO A SWAP ASK NAMED, AND WHAT THEY SAID. The member's 'swap' reply has always carried `swapTo`, and this
   // board has never read it — it only ever showed "Wants swap" (sim 2026-10-02, item 25). Now the member's app
   // also asks that teammate directly, and the teammate's yes arrives as its own reply (`swapans~<requestId>`).
@@ -981,12 +1016,18 @@ function DashRota({ onNewTeam }) {
   // every ancestor.
   const stripRef = useSchR(null);
   const stripScrolled = useSchR(false);
+  useSchE(() => {
+    const id = window._gotoRotaService;
+    if (id) { delete window._gotoRotaService; setSel(id); stripScrolled.current = false; }
+  });
   if (churchChanged) { stripScrolled.current = false; if (sel) setSel(null); }
   useSchE(() => {
-    if (stripScrolled.current || sel || !defaultSvc) return;
+    if (stripScrolled.current) return;
+    const target = sel || defaultSvc;
+    if (!target) return;
     const strip = stripRef.current;
     if (!strip || !strip.children || typeof strip.getBoundingClientRect !== 'function') return;
-    const chip = Array.prototype.find.call(strip.children, c => c.getAttribute && c.getAttribute('data-svc-id') === String(defaultSvc));
+    const chip = Array.prototype.find.call(strip.children, c => c.getAttribute && c.getAttribute('data-svc-id') === String(target));
     if (!chip) return;
     stripScrolled.current = true;
     strip.scrollLeft = Math.max(0, strip.scrollLeft + chip.getBoundingClientRect().left - strip.getBoundingClientRect().left);
@@ -997,6 +1038,7 @@ function DashRota({ onNewTeam }) {
   const [assignSlot, setAssignSlot] = useSch(null);
   const [rosterTeam, setRosterTeam] = useSch(null);
   const [adding, setAdding] = useSch(false);
+  const [editingSvc, setEditingSvc] = useSch(null);   // the service being edited (SchAddServiceModal in edit mode) | null
   const [fillMenu, setFillMenu] = useSch(false);
   const [confirmFill, setConfirmFill] = useSch(null);   // { title, label, msg, action } for the fill / copy / rotate confirm
   const [flash, setFlash] = useSch('');
@@ -1291,14 +1333,14 @@ function DashRota({ onNewTeam }) {
     // the service twice. Passing svc.id makes this a replaceable rewrite of the same document: it costs one
     // publish, tells us whether the key is there, and changes nothing.
     if (window.Steward.nameKeyReady && !window.Steward.nameKeyReady()) {
-      const probe = await window.Steward.publishService({ id: svc.id, name: svc.name, date: svc.date, time: svc.time });
+      const probe = await window.Steward.publishService({ id: svc.id, name: svc.name, date: svc.date, time: svc.time, calendarHidden: svc.calendarHidden, eventId: svc.eventId });
       if (probe == null) { setFlash(schNoKey()); setTimeout(() => setFlash(''), 4000); return; }
     }
     let lost = 0, unasked = 0, triedAsks = 0, skipped = 0; const heldAsks = new Set();
     const load = { counts: null };   // shared across every service below, so the fill ROTATES — see fillAssign
     for (const dt of dates) {
       if (byDate[dt]) { ensured.push(byDate[dt]); continue; }
-      const ns = await window.Steward.publishService({ name: svc.name, date: dt, time: svc.time });
+      const ns = await window.Steward.publishService({ name: svc.name, date: dt, time: svc.time, calendarHidden: svc.calendarHidden, eventId: svc.eventId });
       if (ns) ensured.push(ns); else lost++;
     }
     for (const s of ensured) {
@@ -1343,6 +1385,56 @@ function DashRota({ onNewTeam }) {
   // "Publish mine anyway": the steward chose to replace theirs, so from here the draft is based on it.
   const publishMine = () => { keepMine(svcId); return publish(); };
 
+  // PUBLISH ALL UNPUBLISHED DRAFTS (pilot feedback item A). Iterates every upcoming service whose local
+  // draft differs from its persisted rota and publishes each. Stale services (another steward changed
+  // since this draft was built) are skipped, not silently overwritten — the same guard publish() keeps.
+  // Pattern: rotatePods (line ~1109) and autoFillAhead (line ~1270).
+  const publishAll = async () => {
+    const today = window.todayISO ? window.todayISO() : '';
+    const upcoming = sortedSvcs.filter(s => (s.date || '') >= today);
+    const dirty = upcoming.filter(s => {
+      const d = assignFor(s.id);
+      const p = persisted(s.id);
+      if (d == null) return false;                               // no draft: nothing to publish
+      if (p && p.published && sameAssign(d, p.assign)) return false;  // already published and unchanged
+      return true;
+    });
+    if (!dirty.length) { setFlash('Nothing to publish — every upcoming rota is already up to date'); setTimeout(() => setFlash(''), 2600); return; }
+    let published = 0, skipped = 0, lost = 0, unasked = 0, triedAsks = 0;
+    const heldAsks = new Set();
+    for (const s of dirty) {
+      if (rotaBehind(s.id)) { skipped++; continue; }
+      const a = assignFor(s.id);
+      const r = await window.Steward.publishRota({ service: s.id, published: true, assign: a });
+      if (r == null) { lost++; continue; }
+      setDraft(d => ({ ...d, [s.id]: a }));
+      const asked = await sendRequestsFor(s.id, s.date, s.time, s.name, a);
+      unasked += asked.failed; triedAsks += asked.tried; (asked.heldPubs || []).forEach(p => heldAsks.add(p));
+      published++;
+    }
+    if (lost) { setFlash(schNoKey()); setTimeout(() => setFlash(''), 4000); return; }
+    const lead = 'Published ' + published + ' service' + (published === 1 ? '' : 's') + skipNote(skipped);
+    if (unasked) { setFlash(unaskedFlash(lead, unasked, triedAsks, 'Open each service and press Publish')); setTimeout(() => setFlash(''), 6000); return; }
+    if (heldAsks.size) { setFlash(heldFlash(lead, heldAsks.size, 'Open each service and press Publish')); setTimeout(() => setFlash(''), 6000); return; }
+    setFlash(lead); setTimeout(() => setFlash(''), skipped ? 6000 : 2600);
+  };
+
+  // DELETE A SERVICE (pilot feedback item B). Tombstones the service doc and its rota doc via
+  // Steward.removeService + Steward.removeRota. A confirmation dialog (SkConfirm) is required.
+  const [confirmDeleteSvc, setConfirmDeleteSvc] = useSch(null);   // { id, name, date } | null
+  const [deleteBusy, setDeleteBusy] = useSch(false);
+  const deleteService = async (s) => {
+    if (!s || !window.Steward) return;
+    setDeleteBusy(true);
+    await Promise.resolve(window.Steward.removeRota(s.id)).catch(() => null);
+    await Promise.resolve(window.Steward.removeService(s.id)).catch(() => null);
+    setDeleteBusy(false);
+    setDraft(d => { const n = { ...d }; delete n[s.id]; return n; });
+    setConfirmDeleteSvc(null);
+    if (sel === s.id) setSel(null);   // fall back to the opening service
+    setFlash('Removed "' + (s.name || 'Service') + '"'); setTimeout(() => setFlash(''), 2400);
+  };
+
   // ONE TAP TO CONFIRM A SWAP (owner, 2026-10-02: "after the teammate says yes, the steward confirms the swap with
   // one tap"). Puts the teammate on the slot, publishes the rota, and asks them through the ordinary "Can you
   // serve?" request (alreadyAsked is per person, so they have none for this slot yet). It sends nothing if the rota
@@ -1375,8 +1467,9 @@ function DashRota({ onNewTeam }) {
 
   return (
     <div style={{ position: 'relative', height: '100%', display: 'flex', flexDirection: 'column' }}>
-      {/* service strip */}
-      <div ref={stripRef} className="no-scrollbar" style={{ display: 'flex', gap: 9, overflowX: 'auto', paddingBottom: 14, flexShrink: 0 }}>
+      {/* service strip + fixed add-service button (outside the scroller so it stays reachable) */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 9, paddingBottom: 14, flexShrink: 0 }}>
+        <div ref={stripRef} className="no-scrollbar" onWheel={e => { if (stripRef.current && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); stripRef.current.scrollLeft += e.deltaY; } }} style={{ flex: 1, minWidth: 0, display: 'flex', gap: 9, overflowX: 'auto' }}>
         {sortedSvcs.map(s => {
           const on = s.id === svcId; const p = schParts(s.date);
           // A PAST SERVICE STAYS WHERE IT IS, FADED, MARKED "Past", AND STILL SELECTABLE. Less faded while selected,
@@ -1395,6 +1488,7 @@ function DashRota({ onNewTeam }) {
             </button>
           );
         })}
+        </div>
         <button onClick={() => setAdding(true)} title="Add a service to put people on" style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 7, padding: '9px 14px', borderRadius: 14, cursor: 'pointer', border: '1px dashed var(--line)', background: 'transparent', color: 'var(--ink-2)', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 13 }}><Icon name="plus" size={15} color="currentColor" /> Service</button>
       </div>
 
@@ -1506,6 +1600,9 @@ function DashRota({ onNewTeam }) {
             <button onClick={() => { pinSel(); setRunsheetOpen(true); }} title="Plan the order of service — items, who leads each, and songs" className="sk-btn sk-btn--ghost" style={{ padding: '9px 13px', fontSize: 13 }}><Icon name="note" size={15} color="currentColor" /> Run sheet</button>
             <button onClick={publish} className={isPublished ? 'sk-btn' : 'sk-btn sk-btn--clay'} style={{ padding: '9px 15px', fontSize: 13, background: isPublished ? 'var(--sage)' : undefined, color: 'var(--on-clay)' }}>
               <Icon name={isPublished ? 'check' : 'send'} size={15} color="#fff" /> {isPublished ? 'Published' : (pers && pers.published ? 'Publish changes' : 'Publish rota')}</button>
+            <button onClick={publishAll} title="Publish every upcoming service that has unpublished changes" className="sk-btn sk-btn--ghost" style={{ padding: '9px 13px', fontSize: 13 }}><Icon name="send" size={15} color="currentColor" /> Publish all</button>
+            <button onClick={() => { pinSel(); setEditingSvc(svc); }} title="Edit this service's name, date or time" className="sk-btn sk-btn--ghost" style={{ padding: '9px 13px', fontSize: 13 }}><Icon name="pen" size={15} color="currentColor" /> Edit</button>
+            <button onClick={() => { pinSel(); setConfirmDeleteSvc(svc); }} title="Remove this service and its rota" className="sk-btn sk-btn--ghost" style={{ padding: '9px 13px', fontSize: 13 }}><Icon name="trash" size={15} color="currentColor" /> Remove</button>
             </div>
           </div>
           {rotaConflict(svcId) ? <div role="alert" style={{ fontSize: 13, color: 'var(--clay-ink)', fontWeight: 700, lineHeight: 1.5, margin: '0 0 10px', padding: '10px 12px', borderRadius: 12, background: 'color-mix(in oklab, var(--gold) 12%, var(--surface))', border: '1px solid color-mix(in oklab, var(--gold) 40%, transparent)' }}>
@@ -1546,7 +1643,8 @@ function DashRota({ onNewTeam }) {
                   <div style={{ padding: '13px 15px', borderBottom: '1px solid var(--line)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                       <div style={{ width: 34, height: 34, borderRadius: 11, background: `color-mix(in oklab, ${m.accent} 16%, var(--surface))`, color: m.accent, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Icon name={m.icon} size={19} /></div>
-                      <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</div><div style={{ fontSize: 11.5, color: r.roles.length && tFilled === r.roles.length ? 'var(--sage-ink)' : 'var(--ink-3)', fontWeight: 600 }}>{tFilled}/{r.roles.length} filled</div></div>
+                      <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}{r.hidden ? <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--ink-3)', marginLeft: 6, textTransform: 'uppercase', letterSpacing: 0.3 }}>Hidden</span> : null}</div><div style={{ fontSize: 11.5, color: r.roles.length && tFilled === r.roles.length ? 'var(--sage-ink)' : 'var(--ink-3)', fontWeight: 600 }}>{tFilled}/{r.roles.length} filled</div></div>
+                      <button onClick={() => toggleTeamHidden(t.id, r)} title={r.hidden ? 'Show this team in the member app' : 'Hide this team from the member app'} aria-label={r.hidden ? 'Show ' + m.name + ' in the member app' : 'Hide ' + m.name + ' from the member app'} style={{ border: '1px solid var(--line)', background: r.hidden ? 'color-mix(in oklab, var(--gold) 12%, var(--surface))' : 'var(--surface)', borderRadius: 9, padding: '5px 8px', cursor: 'pointer', color: r.hidden ? '#8a6717' : 'var(--ink-3)', display: 'flex', alignItems: 'center', flexShrink: 0 }}><Icon name={r.hidden ? 'eyeOff' : 'eye'} size={14} color="currentColor" /></button>
                       <button onClick={() => { if (!r._locked) setRosterTeam(t); }} disabled={!!r._locked} title={r._locked ? 'Can’t read this team yet' : 'Manage roster'} style={{ border: '1px solid var(--line)', background: 'var(--surface)', borderRadius: 9, padding: '5px 10px', cursor: r._locked ? 'default' : 'pointer', opacity: r._locked ? 0.5 : 1, color: 'var(--ink-2)', display: 'flex', alignItems: 'center', gap: 5, fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12, flexShrink: 0 }}><Icon name="users" size={14} /> Roster</button>
                       {/* THE CARE TEAM IS NOT OFFERED FOR DELETION (owner, 2026-10-13), rather than led into a
                           confirm dialog that cannot complete: disabled, with the reason in the tooltip and in the
@@ -1622,10 +1720,12 @@ function DashRota({ onNewTeam }) {
 
       <TeamRemovalHost />
       {confirmFill ? <SkConfirm icon="refresh" title={confirmFill.title || 'Fill services?'} body={confirmFill.msg} confirmLabel={confirmFill.label || 'Fill'} onConfirm={() => { const a = confirmFill.action; setConfirmFill(null); a(); }} onCancel={() => setConfirmFill(null)} /> : null}
+      {confirmDeleteSvc ? <SkConfirm icon="trash" tint="var(--clay-ink)" title={'Remove "' + (confirmDeleteSvc.name || 'Service') + '"?'} body={'This removes the service on ' + (confirmDeleteSvc.date || 'this date') + ' and its rota for everyone. Anyone already asked to serve will not be told automatically.\n\nTHIS CANNOT BE UNDONE.'} confirmLabel={deleteBusy ? 'Removing…' : 'Remove service'} busy={deleteBusy} onConfirm={() => deleteService(confirmDeleteSvc)} onCancel={() => { if (!deleteBusy) setConfirmDeleteSvc(null); }} /> : null}
       {flash ?<div style={{ position: 'absolute', bottom: 8, left: '50%', transform: 'translateX(-50%)', background: 'var(--ink)', color: 'var(--paper)', padding: '9px 16px', borderRadius: 999, fontSize: 13, fontWeight: 700, boxShadow: 'var(--shadow-lg)', zIndex: 80 }}>{flash}</div> : null}
       {assignSlot ? <AssignModal slot={assignSlot} roster={rosterFor(assignSlot.team.id)} assign={assignFor(slotSvcId(assignSlot)) || {}} unavail={unavail} onAssign={(p) => doAssign(assignSlot, p)} onClear={() => clearSlot(assignSlot)} onClose={() => setAssignSlot(null)} /> : null}
       {rosterTeam ? <RosterModal team={rosterTeam} roster={rosterFor(rosterTeam.id)} members={members} onClose={() => setRosterTeam(null)} /> : null}
       {adding ? <SchAddServiceModal onClose={() => setAdding(false)} /> : null}
+      {editingSvc ? <SchAddServiceModal edit={editingSvc} onClose={() => setEditingSvc(null)} /> : null}
     </div>
   );
 }
@@ -1785,6 +1885,7 @@ function SchEventModal({ day, onClose }) {
   const [asPub, setAsPub] = useSch('');          // '' = the church; else an owned network's pub
   const asNetwork = !!asPub;
   const [noRsvp, setNoRsvp] = useSch(false);
+  const [alsoRota, setAlsoRota] = useSch(false);   // "Also add to the rota" — creates a matching service for each occurrence
   const [err, setErr] = useSch('');
   // Busy while it awaits a late church key — see SchAddServiceModal for the full note.
   const [busy, setBusy] = useSch(false);
@@ -1824,8 +1925,25 @@ function SchEventModal({ day, onClose }) {
       for (const r of out) { if (r && r.id) { let ok = false; try { ok = await window.Steward.setWebsiteShown(r.id, true); } catch (e) { ok = false; } if (!ok) missed++; } }
       if (missed) { try { window.dispatchEvent(new CustomEvent('steward-write-blocked', { detail: { what: 'website opt-in', message: SCH_SHOWN_MISSED } })); } catch (e) {} }
     }
+    // Bail early if the event publish failed — do NOT create orphan rota services.
+    if (out.some(r => r == null)) { setBusy(false); setErr(schNoKey()); return; }
+    // ALSO ADD TO THE ROTA: for each saved event, create a matching rota service and link the two.
+    // A recurring event is ONE document that the calendar expands; the rota has no recurrence, so we create
+    // N individual dated services — one per planned occurrence — matching SchAddServiceModal's pattern.
+    // Each service carries eventId → the event it was born from; each event is updated with serviceId → the
+    // first service created (for a one-off) or left unlinked (for a series, where many services share one event).
+    if (alsoRota && !asNetwork) {
+      const eventDates = isSeries ? planned : out.filter(r => r && r.id).map(r => r.date);
+      const eventId = (out[0] && out[0].id) || '';
+      for (const d of eventDates) {
+        const svc = await window.Steward.publishService({ name: title.trim(), date: d, time, eventId });
+        // For a one-off event, link back from the event to the service (bidirectional).
+        if (svc && svc.id && !isSeries && out[0] && out[0].id) {
+          await window.Steward.publishEvent({ ...out[0], serviceId: svc.id });
+        }
+      }
+    }
     setBusy(false);
-    if (out.some(r => r == null)) { setErr(schNoKey()); return; }
     try { if (/^\d{2}:\d{2}$/.test(time || '')) localStorage.setItem(SCH_EVENT_TIME_KEY, time); } catch (e) {}
     onClose();
   };
@@ -1899,6 +2017,13 @@ function SchEventModal({ day, onClose }) {
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 700, fontSize: 13.5 }}>No RSVP</div>
           <div style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.4 }}>Members see the event but can't respond.</div>
+        </div>
+      </label> : null}
+      {!asNetwork ? <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10, padding: '10px 12px', borderRadius: 11, border: '1px solid var(--line)', background: alsoRota ? 'color-mix(in oklab, var(--sage) 10%, var(--surface))' : 'var(--surface-2)', cursor: 'pointer' }}>
+        <input type="checkbox" aria-label="Also add to the rota" checked={!!alsoRota} onChange={ev => setAlsoRota(!!ev.target.checked)} style={{ width: 18, height: 18, margin: 0, cursor: 'pointer' }} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontWeight: 700, fontSize: 13.5 }}>Also add to the rota</div>
+          <div style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.4 }}>{isSeries ? 'Creates a rota service for each date, so you can assign teams.' : 'Creates a matching rota service, so you can assign teams.'}</div>
         </div>
       </label> : null}
       <SchCoverField value={{ image, imgPub, imgPos, imgZoom }} history={history.images} onChange={v => { setImage(v.image); setImgPub(v.imgPub); setImgPos(v.imgPos); setImgZoom(v.imgZoom); }} />
@@ -1992,7 +2117,7 @@ function DashCalendar() {
     return { total, filled, published: rota && rota.published };
   };
   const dayItems = (key) => ({
-    services: svcView.filter(s => s.date === key),
+    services: svcView.filter(s => s.date === key && !s.eventId),
     events: events.filter(e => e.date === key),
     bookings: showBookings ? bookings.filter(b => b.date === key).sort((a, b) => (a.start || '').localeCompare(b.start || '')) : [],
   });
@@ -2016,7 +2141,7 @@ function DashCalendar() {
       // (runsheet:<id>), serving requests/replies, check-in sessions — stays attached; only `date` changes.
       const svc = services.find(x => x.id === d.id); if (!svc) return;
       setMoves(ms => [...ms.filter(m => !(m.kind === 'service' && m.id === d.id)), { kind: 'service', id: d.id, from: d.from, to: newDate }]);
-      Promise.resolve(window.Steward.publishService({ id: svc.id, name: svc.name, date: newDate, time: svc.time }))
+      Promise.resolve(window.Steward.publishService({ id: svc.id, name: svc.name, date: newDate, time: svc.time, calendarHidden: svc.calendarHidden, eventId: svc.eventId }))
         // null = NOT saved (no church key / locked / no relay): drop the overlay so the chip does not pretend.
         .then(r => { if (r == null) setMoves(ms => ms.filter(m => !(m.kind === 'service' && m.id === d.id))); });
       return;
@@ -2062,8 +2187,8 @@ function DashCalendar() {
                 {it.services.map(s => { const c = coverageFor(s.id); return <div key={s.id} draggable
                   onDragStart={ev => { ev.stopPropagation(); dragRef.current = { kind: 'service', id: s.id, from: s.date, shown: s.date }; try { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', String(s.id)); } catch (err) {} }}
                   onDragEnd={() => { dragRef.current = null; setDragOverKey(null); }}
-                  title="Drag to move this service to another day — its rota moves with it"
-                  style={{ fontSize: 10, fontWeight: 700, padding: '2px 5px', borderRadius: 6, background: 'color-mix(in oklab, var(--clay) 13%, var(--surface))', color: 'var(--clay-ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'flex', alignItems: 'center', gap: 4, cursor: 'grab' }}><span style={{ width: 5, height: 5, borderRadius: 999, background: c.total && c.filled === c.total ? 'var(--sage)' : 'var(--gold)' }} />{s.name}</div>; })}
+                  title={s.calendarHidden ? 'Hidden from member calendar — drag to move' : 'Drag to move this service to another day — its rota moves with it'}
+                  style={{ fontSize: 10, fontWeight: 700, padding: '2px 5px', borderRadius: 6, background: 'color-mix(in oklab, var(--clay) 13%, var(--surface))', color: 'var(--clay-ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'flex', alignItems: 'center', gap: 4, cursor: 'grab', opacity: s.calendarHidden ? 0.5 : 1 }}><span style={{ width: 5, height: 5, borderRadius: 999, background: c.total && c.filled === c.total ? 'var(--sage)' : 'var(--gold)' }} />{s.calendarHidden ? <Icon name="eyeOff" size={9} color="var(--ink-3)" /> : null}{s.name}</div>; })}
                 {it.events.map(e => <div key={e.id} draggable
                   onDragStart={ev => { ev.stopPropagation(); dragRef.current = { id: e.id, from: e.occDate || e.date, shown: e.date, recurring: !!e.recur }; try { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', String(e.id)); } catch (err) {} }}
                   onDragEnd={() => { dragRef.current = null; setDragOverKey(null); }}
@@ -2092,7 +2217,7 @@ function DashCalendar() {
                   onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setSvcDetail(s); } }}
                   title="Open this service — the order of service and who's on"
                   style={{ padding: 12, borderRadius: 13, background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: 'var(--shadow)', marginBottom: 9, cursor: 'pointer', textAlign: 'left' }}>
-                  <div style={{ fontWeight: 700, fontSize: 14 }}>{s.name}</div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}><div style={{ fontWeight: 700, fontSize: 14 }}>{s.name}</div>{s.calendarHidden ? <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--ink-3)', border: '1px solid var(--line)', borderRadius: 6, padding: '1px 5px', display: 'inline-flex', alignItems: 'center', gap: 3 }}><Icon name="eyeOff" size={10} color="var(--ink-3)" />HIDDEN</span> : null}</div>
                   <div style={{ fontSize: 12, color: 'var(--ink-3)', marginBottom: 7 }}>{s.time} · {c.filled}/{c.total} filled {c.published ? '· published' : ''}</div>
                   <div style={{ height: 6, borderRadius: 999, background: 'var(--surface-2)', overflow: 'hidden' }}><div style={{ width: `${c.total ? (c.filled / c.total) * 100 : 0}%`, height: '100%', background: c.total && c.filled === c.total ? 'var(--sage)' : 'var(--gold)' }} /></div>
                 </div>
@@ -2156,13 +2281,25 @@ function DashCalendar() {
       {svcDetail ? (() => {
         const c = coverageFor(svcDetail.id);
         const sheet = (calRunsheets.find(r => r.id === svcDetail.id) || {}).items || [];
+        const toggleCalHidden = async () => {
+          const next = !svcDetail.calendarHidden;
+          const r = await window.Steward.publishService({ id: svcDetail.id, name: svcDetail.name, date: svcDetail.date, time: svcDetail.time, calendarHidden: next, eventId: svcDetail.eventId || '' });
+          if (r) setSvcDetail({ ...svcDetail, calendarHidden: next });
+        };
         return (
           <SchModal title={svcDetail.name || 'Service'} onClose={() => setSvcDetail(null)} width={480}>
             <div style={{ fontSize: 13, color: 'var(--ink-2)', marginBottom: 14 }}>{svcDetail.time}{svcDetail.date ? ' · ' + svcDetail.date : ''} · {c.filled}/{c.total} on the rota{c.published ? ' · published' : ''}</div>
             <button onClick={() => { setCalRunsheet(svcDetail); setSvcDetail(null); }} className="sk-btn sk-btn--clay" style={{ width: '100%', padding: 13, fontSize: 14 }}>
               <Icon name="plans" size={15} color="var(--on-clay)" /> {sheet.length ? 'Order of service · ' + sheet.length + (sheet.length === 1 ? ' item' : ' items') : 'Write the order of service'}
             </button>
-            <p style={{ fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.5, margin: '12px 0 0' }}>Items, who's leading each, and songs. <b>The people serving on this service</b> see it in What’s happening.</p>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 14, padding: '10px 12px', borderRadius: 11, border: '1px solid var(--line)', background: svcDetail.calendarHidden ? 'color-mix(in oklab, var(--gold) 10%, var(--surface))' : 'var(--surface-2)', cursor: 'pointer' }}>
+              <input type="checkbox" aria-label="Hide from member calendar" checked={!!svcDetail.calendarHidden} onChange={toggleCalHidden} style={{ width: 18, height: 18, margin: 0, cursor: 'pointer' }} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: 13.5 }}>Hide from member calendar</div>
+                <div style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.4 }}>Members won't see this service on their Calendar tab. It stays on the rota.</div>
+              </div>
+            </label>
+            <p style={{ fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.5, margin: '12px 0 0' }}>Items, who's leading each, and songs. <b>The people serving on this service</b> see it in What's happening.</p>
           </SchModal>
         );
       })() : null}
@@ -2230,6 +2367,7 @@ function SchEventEdit({ event, onClose }) {
         // CARRY THE PER-OCCURRENCE EXCEPTIONS THROUGH (items 2+4): a plain edit must not wipe the weeks a steward
         // has moved or skipped. Only a series has them; a one-off never does. (CLAUDE.md rule 2 round-trip.)
         ...(series ? { recur, day, nth, exceptions: e.exceptions || {} } : {}),
+        ...(e.serviceId ? { serviceId: e.serviceId } : {}),
       }));
     } catch (x) { r = null; }
     // ONLY WRITE THE TICK WHEN THE STEWARD ACTUALLY TOUCHED IT IN THIS DIALOG (F1 above) — a Save where
@@ -2580,6 +2718,9 @@ function SchEventDetail({ event, onClose }) {
         {/* ONE-WEEK BREAK, for a repeating meeting only: skips THIS occurrence (item 4), not the series. */}
         {e.recur ? <div style={{ padding: '12px 22px 0', display: 'flex' }}>
           <button onClick={skipWeek} className="sk-btn sk-btn--ghost" style={{ flex: 1, padding: 10, fontSize: 12.5 }}><Icon name="x" size={14} color="currentColor" /> Skip just this week ({e.date})</button>
+        </div> : null}
+        {e.serviceId ? <div style={{ padding: '8px 22px 0' }}>
+          <button onClick={() => { onClose(); window.dispatchEvent(new CustomEvent('steward-goto-rota', { detail: { serviceId: e.serviceId } })); }} className="sk-btn sk-btn--ghost" style={{ width: '100%', padding: 10, fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, color: 'var(--clay-ink)' }}><Icon name="users" size={15} color="currentColor" /> View on rota</button>
         </div> : null}
         <div style={{ padding: '12px 22px 18px', borderTop: '1px solid var(--line)', display: 'flex', gap: 10 }}>
           <button onClick={() => setEditing(true)} className="sk-btn sk-btn--clay" style={{ flex: 1, padding: 11, fontSize: 13.5 }}><Icon name="pen" size={15} color="var(--on-clay)" /> Edit</button>

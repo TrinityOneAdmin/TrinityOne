@@ -460,8 +460,7 @@ function ChatScreen({ ctx }) {
       setActivity(prev => {
         if (prev[gid] && prev[gid].ts >= e.created_at) return prev;
         const k = (e.tags.find(t => t[0] === 'k') || [])[1];
-        const preview = k === 'verse' ? '📖 Shared a verse' : k === 'devotional' ? '🌅 Shared a devotional'
-          : k === 'note' ? '📝 Shared a note' : k === 'prayer' ? '🙏 ' + e.content : e.content;
+        const preview = chatActivityPreview(e);
         return { ...prev, [gid]: { text: preview, ts: e.created_at } };
       });
       if (e.created_at > (seen[gid] || 0) && e.pubkey !== window.Fellowship.myPubkey && !counted.has(e.id)) {
@@ -1049,6 +1048,123 @@ function FinanceCard({ card, church }) {
   );
 }
 
+// ── a PLANNING card: the church (a steward) shares a planning document into a group's chat (2026-11-30) ─────────────
+// The kind-1 carries ['card','1',{type:'planning', id, title, subtitle, text}]; the plain `title / subtitle / text` stays in the
+// body as the fallback every older build and the console show. Drawn ONLY for the church's own voice (CHAT_CARD_AUTHORS below).
+// The text is DATA: it is only ever placed in the tree as a React text node (never innerHTML), bidi / zero-width controls are
+// stripped so a card cannot reorder or hide what it shows, and every field is capped. The card body is clamped to a few lines;
+// "Read full document" opens the whole text in a sheet.
+const PLANNING_LIMITS = { title: 120, subtitle: 200, text: 12000 };
+function planningCardClean(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.type !== 'planning') return null;
+  const o = {};
+  for (const k of Object.keys(PLANNING_LIMITS)) {
+    const v = typeof raw[k] === 'string' ? raw[k].replace(/[​‪-‮⁠-⁤⁦-⁩﻿]/g, '') : '';
+    o[k] = v.slice(0, PLANNING_LIMITS[k]);
+  }
+  o.title = o.title.trim(); o.subtitle = o.subtitle.trim();
+  o.branded = raw.branded !== false;
+  return (o.title || o.text.trim()) ? o : null;   // a card with nothing to show is no card: draw the plain body
+}
+// is the text long enough that eight lines will cut it off? (a heuristic: ~34 characters a line on a phone)
+function planningNeedsReader(text) {
+  const t = String(text || '');
+  return t.length > 200 || t.split('\n').length > 6;
+}
+// The one line a room shows under its name in the chat list. Pulled out of the subscription effect so it can be run on its own.
+// A planning card previews as its TITLE (its body is the whole document), and only when the author is the church.
+function chatActivityPreview(e) {
+  const k = (e.tags.find(t => t[0] === 'k') || [])[1];
+  const ct = e.tags.find(t => t[0] === 'card');
+  if (ct) {
+    try {
+      const cc = JSON.parse(ct[2]);
+      if (chatCardKind(cc, e.pubkey) === 'planning') { const pc = planningCardClean(cc); if (pc && pc.title) return 'Planning: ' + pc.title; }
+    } catch (x) {}
+  }
+  return k === 'verse' ? '📖 Shared a verse' : k === 'devotional' ? '🌅 Shared a devotional'
+    : k === 'note' ? '📝 Shared a note' : k === 'prayer' ? '🙏 ' + e.content : e.content;
+}
+function PlanningReader({ card, ink, church, onClose }) {
+  useCE(() => {
+    const k = (e) => { if (e && e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []);
+  var root = document.querySelector('.trinity');
+  var cls = root ? root.className : 'trinity';
+  return ReactDOM.createPortal(
+    <div className={cls} onClick={(e) => { if (e && e.stopPropagation) e.stopPropagation(); onClose(); }}
+      style={{ position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(34,28,22,.44)',
+        backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'safe center',
+        justifyContent: 'center', padding: 16 }}>
+      <div onClick={e => e.stopPropagation()} role="dialog" aria-modal="true"
+        aria-label={'Planning document: ' + (card.title || '')}
+        style={{ width: '100%', maxWidth: (typeof Capacitor !== 'undefined' && Capacitor.isNativePlatform && Capacitor.isNativePlatform()) ? 560 : 'min(1120px, 80vw)', maxHeight: '100%', display: 'flex',
+          flexDirection: 'column', background: 'var(--surface)', borderRadius: 20,
+          border: '1px solid var(--line)', boxShadow: '0 24px 70px rgba(0,0,0,.28)',
+          overflow: 'hidden', fontFamily: 'var(--font-ui)' }}>
+        {card.branded && church.banner ? <img src={church.banner} alt="" style={{ display: 'block', width: '100%', height: 100, objectFit: 'cover', flexShrink: 0 }} /> : null}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12,
+          padding: '13px 16px 11px', borderBottom: '2px solid ' + ink, flexShrink: 0 }}>
+          <button aria-label="Back" onClick={onClose}
+            style={{ border: '1px solid var(--line)', background: 'var(--surface)',
+              borderRadius: 10, minWidth: 36, minHeight: 36, display: 'flex',
+              alignItems: 'center', justifyContent: 'center', cursor: 'pointer',
+              flexShrink: 0 }}>
+            <Icon name="chevL" size={16} />
+          </button>
+          {card.branded ? (church.picture
+            ? <img src={church.picture} alt="" style={{ width: 38, height: 38, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }} />
+            : <div style={{ width: 38, height: 38, borderRadius: 10, flexShrink: 0, background: ink, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 14 }}>{(String(church.name || '').trim().split(/\s+/).map(function(w){return w[0]||'';}).join('').slice(0,2).toUpperCase()) || ''}</div>) : null}
+          <div style={{ minWidth: 0, flex: 1 }}>
+            {card.branded ? <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 16, color: ink, lineHeight: 1.15, overflow: 'hidden', textOverflow: 'ellipsis' }}>{church.name || ''}</div> : null}
+            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.4px', color: 'var(--ink-3)', textTransform: 'uppercase', marginTop: 2 }}>Planning</div>
+          </div>
+        </div>
+        <div style={{ padding: '10px 18px 6px', flexShrink: 0 }}>
+          {card.title ? <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 20,
+            lineHeight: 1.2, color: 'var(--ink)',
+            overflowWrap: 'anywhere' }}>{card.title}</div> : null}
+          {card.subtitle ? <div style={{ fontSize: 14, color: 'var(--ink-3)', marginTop: 3,
+            overflowWrap: 'anywhere' }}>{card.subtitle}</div> : null}
+        </div>
+        <div className="no-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: 'auto',
+          padding: '14px 18px 26px' }}>
+          <div style={{ fontFamily: 'var(--font-read)', fontSize: 15.5, lineHeight: 1.55,
+            color: 'var(--ink)', whiteSpace: 'pre-wrap',
+            overflowWrap: 'anywhere' }}>{card.text}</div>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+function PlanningCard({ card, church }) {
+  const ch = church || {};
+  const ink = cardInk(ch.accent);
+  const c = planningCardClean(card);
+  const [open, setOpen] = useC(false);
+  if (!c) return null;
+  const clampStyle = { fontSize: 13.5, lineHeight: 1.45, color: 'var(--ink-2)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', textWrap: 'pretty', display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 8, overflow: 'hidden' };
+  return (
+    <div data-chat-card="planning" style={{ maxWidth: 300, borderRadius: 16, overflow: 'hidden', background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: 'var(--shadow)' }}>
+      <div style={{ padding: '10px 15px 9px', borderBottom: '2px solid ' + ink }}>
+        <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: '.6px', color: ink, textTransform: 'uppercase' }}>Planning</div>
+        {c.title ? <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 16, color: 'var(--ink)', lineHeight: 1.2, marginTop: 3, overflowWrap: 'anywhere' }}>{c.title}</div> : null}
+        {c.subtitle ? <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2, overflowWrap: 'anywhere' }}>{c.subtitle}</div> : null}
+      </div>
+      <div style={{ padding: '10px 15px 13px' }}>
+        {c.text ? <div style={clampStyle}>{c.text}</div> : null}
+        {planningNeedsReader(c.text)
+          ? <button onClick={(e) => { if (e && e.stopPropagation) e.stopPropagation(); setOpen(true); }} style={{ border: 'none', background: 'none', padding: '8px 0 0', cursor: 'pointer', fontSize: 13, fontWeight: 700, color: ink, fontFamily: 'var(--font-ui)' }}>Read full document</button>
+          : null}
+      </div>
+      {open ? <PlanningReader card={c} ink={ink} church={ch} onClose={() => setOpen(false)} /> : null}
+    </div>
+  );
+}
+
 // ── a card a MEMBER shares into a chat: a verse, or a commentary entry (share-chat-cards, owner 2026-11-17) ──────
 // The SAME rich-message shape as the church's finance statement above: a kind-1 (or a DM envelope's `cd`) carrying
 // ['card','1',json], with the plain words in the body as the fallback every older build and the steward console
@@ -1057,7 +1173,7 @@ function FinanceCard({ card, church }) {
 // WHO MAY POST WHICH CARD TYPE — explicit, per author. Nothing on the relay restricts a ['card'] tag (the gateway
 // never reads it), so the screen must: a finance statement is the CHURCH speaking, and a member who hand-builds
 // one must not get it drawn as the church's letterhead. Anything not in this table is shown as its plain body.
-const CHAT_CARD_AUTHORS = { finance: 'church', verse: 'anyone', commentary: 'anyone' };
+const CHAT_CARD_AUTHORS = { finance: 'church', planning: 'church', verse: 'anyone', commentary: 'anyone' };
 // Field caps for a member card; kept in step with _chatCardClean / _dmWrap in src/fellowship.src.js. A field of
 // the wrong type or over its cap is dropped, and a card with no text is no card — never thrown on, never HTML.
 const CHAT_CARD_LIMITS = { ref: 120, text: 4000, version: 40, source: 120, credit: 1000 };
@@ -1159,7 +1275,7 @@ function ChatCardThoughts({ text, me }) {
   return (
     <div data-card-thoughts="1" style={{ maxWidth: 270, marginTop: 6, borderRadius: 18, padding: '10px 14px', background: me ? 'var(--clay)' : 'var(--surface)', color: me ? '#fff' : 'var(--ink)',
       border: me ? 'none' : '1px solid var(--line)', boxShadow: 'var(--shadow)', borderBottomRightRadius: me ? 5 : 18, borderBottomLeftRadius: me ? 18 : 5 }}>
-      <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, textWrap: 'pretty', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{text}</p>
+      <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, textWrap: 'pretty', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{TrinityLinkify.render(text)}</p>
     </div>
   );
 }
@@ -1185,7 +1301,7 @@ function Bubble({ m, ctx, summary, onReact, pickerOpen, onOpenPicker, live, canM
               <Icon name="sparkle" size={13} stroke={2} color="#fff" /> SHARED A VERSE</div>
             <p style={{ fontFamily: 'var(--font-read)', fontSize: 17, lineHeight: 1.42, margin: '0 0 9px', fontWeight: 500, textWrap: 'pretty' }}>“{m.verse.text}”</p>
             <div style={{ fontWeight: 700, fontSize: 12.5 }}>{m.verse.ref} · {m.verse.version}</div>
-            {m.verse.comment ? <div style={{ fontSize: 13.5, lineHeight: 1.4, marginTop: 10, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,.22)', textWrap: 'pretty' }}>{m.verse.comment}</div> : null}
+            {m.verse.comment ? <div style={{ fontSize: 13.5, lineHeight: 1.4, marginTop: 10, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,.22)', textWrap: 'pretty' }}>{TrinityLinkify.render(m.verse.comment)}</div> : null}
           </div>
         </div>
         {react}
@@ -1209,7 +1325,7 @@ function Bubble({ m, ctx, summary, onReact, pickerOpen, onOpenPicker, live, canM
                   order of service and nowhere to put it, so she pasted it into a notice and the congregation
                   received hymn numbers, readings and prayers welded into one paragraph. `pretty` still handles
                   the wrapping within each line. */}
-              <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, textWrap: 'pretty', whiteSpace: 'pre-wrap' }}>{m.text}</p>
+              <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, textWrap: 'pretty', whiteSpace: 'pre-wrap' }}>{TrinityLinkify.render(m.text)}</p>
             </div>
           </div>
           {react}
@@ -1246,7 +1362,7 @@ function Bubble({ m, ctx, summary, onReact, pickerOpen, onOpenPicker, live, canM
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, fontWeight: 800, letterSpacing: '.5px', color: 'var(--clay)', marginBottom: 6 }}>
             <Icon name="pen" size={13} color="var(--clay)" /> NOTE · {c.ref}</div>
           {c.text ? <p style={{ fontFamily: 'var(--font-read)', fontSize: 14, lineHeight: 1.4, margin: '0 0 8px', color: 'var(--ink-2)', fontStyle: 'italic', textWrap: 'pretty' }}>“{c.text}”</p> : null}
-          <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, color: 'var(--ink)', textWrap: 'pretty', whiteSpace: 'pre-wrap' }}>{c.note}</p>
+          <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, color: 'var(--ink)', textWrap: 'pretty', whiteSpace: 'pre-wrap' }}>{TrinityLinkify.render(c.note)}</p>
         </div>
         {react}
       </Row>
@@ -1289,7 +1405,7 @@ function Bubble({ m, ctx, summary, onReact, pickerOpen, onOpenPicker, live, canM
       <div style={{ maxWidth: 270, borderRadius: 18, padding: '10px 14px', background: bg, color: fg,
         border: me ? 'none' : '1px solid var(--line)', boxShadow: 'var(--shadow)',
         borderBottomRightRadius: me ? 5 : 18, borderBottomLeftRadius: me ? 18 : 5 }}>
-        <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, textWrap: 'pretty', whiteSpace: 'pre-wrap' }}>{m.text}</p>
+        <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, textWrap: 'pretty', whiteSpace: 'pre-wrap' }}>{TrinityLinkify.render(m.text)}</p>
       </div>
       {react}
     </Row>
@@ -1334,6 +1450,15 @@ function ChatCardBubble({ m, ctx, me, mod, react, plain }) {
     return (
       <Row me={me} m={m} ctx={ctx} mod={mod}>
         <FinanceCard card={c} church={ctx && ctx.church} />
+        {react}
+      </Row>
+    );
+  }
+  if (ck === 'planning') {
+    if (!planningCardClean(c)) return plain();   // nothing drawable in it: show the plain body, never an empty card
+    return (
+      <Row me={me} m={m} ctx={ctx} mod={mod}>
+        <PlanningCard card={c} church={ctx && ctx.church} />
         {react}
       </Row>
     );
@@ -1523,7 +1648,7 @@ function relTime(ts) {
 function searchableText(e) {
   // a resource card (PLAN-UX-E) → its title/period plus the plain-text body already in `content`
   const cardTag = e.tags.find(t => t[0] === 'card');
-  if (cardTag) { try { const c = JSON.parse(cardTag[2]); return [c && c.title, c && c.periodLabel, e.content].filter(Boolean).join(' '); } catch { return e.content; } }
+  if (cardTag) { try { const c = JSON.parse(cardTag[2]); return [c && c.title, c && c.subtitle, c && c.periodLabel, e.content].filter(Boolean).join(' '); } catch { return e.content; } }
   const k = (e.tags.find(t => t[0] === 'k') || [])[1];
   if (k === 'verse' || k === 'note' || k === 'devotional') {
     try { const c = JSON.parse(e.content); return [c.text, c.note, c.title, c.excerpt, c.ref].filter(Boolean).join(' '); } catch { return e.content; }
@@ -1602,6 +1727,13 @@ function ServingEntry({ ctx }) {
   // waiting" line is the `rota` feature — gated here to MATCH the identical strip on Today (screens-today.jsx).
   // The hub card itself stays: it is the member's entry to the Serving overlay, where Care also lives.
   const rotaFeatOn = !(ctx.church && ctx.church.features && ctx.church.features.rota === false);
+  // Same gate as the Today card (screens-today.jsx anyHappening): hide the card when every section behind it is off.
+  const calFeatOn = !(ctx.church && ctx.church.features && ctx.church.features.calendar === false);
+  const careFeatOn = !!(ctx.care && ctx.care.settings && ctx.care.settings.enabled);
+  const _reg = ctx.checkinRegister || {};
+  const kidsFeatOn = !!(_reg.cleared || _reg.notYet || _reg.withdrawn || (_reg.keysHeld > 0));
+  const netFeatOn = window.NETWORKS_ENABLED === true && (ctx.netTabs || []).length > 0;
+  const anyHappening = rotaFeatOn || calFeatOn || careFeatOn || kidsFeatOn || netFeatOn;
   // same per-slot dismiss as the Today strip (same localStorage key); a pending ask is never dismissable
   const [, setDismissTick] = React.useState(0);
   const servKey = next ? [next.id || '', next.date || '', next.teamName || '', next.role || ''].join('|') : '';
@@ -1610,6 +1742,7 @@ function ServingEntry({ ctx }) {
   const dismiss = (e) => { if (e) e.stopPropagation(); try { if (servKey) localStorage.setItem('trinityone.servStripDismiss', servKey); } catch {} setDismissTick(t => t + 1); };
   // ONE card: the "What's happening" entry point, with "You're serving" / "Can you serve?" folded onto it as a
   // single line underneath when there's a slot (owner 2026-10-14) — not a separate alternate card.
+  if (!anyHappening) return null;
   return (
     <div style={{ position: "relative", marginBottom: 14 }}>
       <button onClick={() => ctx.openServing && ctx.openServing()} style={{ width: '100%', display: 'flex', flexDirection: 'column', padding: 0, borderRadius: 18, cursor: 'pointer', textAlign: 'left', fontFamily: 'var(--font-ui)', boxShadow: 'var(--shadow)', background: 'var(--surface)', border: '1px solid var(--line)', overflow: 'hidden' }}>
@@ -1617,7 +1750,7 @@ function ServingEntry({ ctx }) {
           <div style={{ width: 44, height: 44, borderRadius: 13, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'color-mix(in oklab, var(--sage) 16%, var(--surface))', color: 'var(--sage)' }}><Icon name="calCheck" size={22} /></div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15.5, display: 'flex', alignItems: 'center' }}>What's happening{ctx.netLine ? <NetUnreadDot line={ctx.netLine} /> : null}</div>
-            <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink-3)' }}>See what's on · RSVP · your rota{(ctx.care && ctx.care.settings && ctx.care.settings.enabled) ? <span onClick={(e) => { e.stopPropagation(); ctx.openServing && ctx.openServing('care'); }} style={{ color: 'var(--clay)' }}> · Care</span> : null}</div>
+            <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--ink-3)' }}>{['See what\u2019s on', calFeatOn && 'RSVP', rotaFeatOn && 'your rota'].filter(Boolean).join(' \u00b7 ')}{careFeatOn ? <span onClick={(e) => { e.stopPropagation(); ctx.openServing && ctx.openServing('care'); }} style={{ color: 'var(--clay)' }}> · Care</span> : null}</div>
           </div>
           <Icon name="chevR" size={18} color="var(--ink-3)" />
         </div>
@@ -3215,7 +3348,7 @@ function DMThread({ peer, open, onClose, ctx, docked }) {
               {/* Same as the group bubble: the line breaks are in the message, HTML just collapses them.
                   This sibling was never reported — only the notice was — and fixing one of two is how half a
                   defect ships. */}
-              <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, textWrap: 'pretty', wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>{m.content}</p>
+              <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, textWrap: 'pretty', wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>{TrinityLinkify.render(m.content)}</p>
             </div>}
             {m.careOffer && !m.mine ? <CareOfferAccept offer={m.careOffer} ctx={ctx} /> : null}
             {/* THE STATE THE COMMIT CLAIMED AND DID NOT SHIP. c2aacf7 queued a failed private message and
@@ -3350,6 +3483,13 @@ function PeopleScreen({ open, onClose, ctx, docked }) {
   // screen you were removed from. Grace, round 9: "The People list never shows me in it either way, so I can't
   // see what anyone else sees about me. A privacy control I can't verify isn't really a control."
   const people = members;
+  // CHILD LABELS FOR CLEARED ADULTS (pilot 2026-12-01). A cleared youth worker sees "Child" next to
+  // each minor so they know who the young people are. The relay now serves `minors:` to cleared adults
+  // (gateway.mjs canRead), and subscribeChurchSafeguard delivers it in ctx.safeguard.minors.
+  // Hidden entirely from uncleared adults and from children — a safeguarding label must not become
+  // a way for someone who is NOT cleared to enumerate the children in a congregation.
+  const _sgMinors = (ctx.safeguard && ctx.safeguard.cleared && !ctx.safeguard.isMinor && Array.isArray(ctx.safeguard.minors))
+    ? new Set(ctx.safeguard.minors) : null;
   // name-clash count: a name shared by 2+ people needs a discriminator so they're tellable apart
   const nameCounts = {}; people.forEach(m => { const n = nameOf(m).trim().toLowerCase(); if (n) nameCounts[n] = (nameCounts[n] || 0) + 1; });
   const list = people.filter(m => !ql || nameOf(m).toLowerCase().includes(ql) || (m.nip05 || '').toLowerCase().includes(ql));
@@ -3451,6 +3591,7 @@ function PeopleScreen({ open, onClose, ctx, docked }) {
                   {/* Your own row, so the directory can be used to CHECK yourself: this is the entry the rest of
                       the church sees, and the only honest answer to "what does my privacy switch actually do". */}
                   {isMe ? <span style={{ marginLeft: 7, fontSize: 11, fontWeight: 800, letterSpacing: '.4px', textTransform: 'uppercase', color: 'var(--clay-ink)', background: 'var(--clay-wash, var(--surface-2))', border: '1px solid var(--line)', borderRadius: 999, padding: '2px 7px', verticalAlign: 'middle' }}>You</span> : null}
+                  {_sgMinors && _sgMinors.has(m.pubkey) ? <span data-child-label="1" style={{ marginLeft: 7, fontSize: 11, fontWeight: 800, letterSpacing: '.4px', textTransform: 'uppercase', color: 'var(--clay-ink)', background: 'color-mix(in oklab, var(--clay) 12%, var(--surface))', border: '1px solid color-mix(in oklab, var(--clay) 30%, var(--line))', borderRadius: 999, padding: '2px 7px', verticalAlign: 'middle' }}>Child</span> : null}
                 </div>
                 {local && !dup ? <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--ink-3)' }}>@{local}<Icon name="check" size={11} stroke={3} color="var(--sage)" /></div>
                   : clashNoHandle && keyTag ? <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11.5, fontFamily: 'var(--mono, monospace)', color: 'var(--ink-3)' }} title="Shares a name with someone else — this is their unique key">· {keyTag}</div> : null}

@@ -64,8 +64,8 @@ function setup() {
   // the "In the bank" figure the treasurer sees. The stat CARD is the tightest node whose text is exactly the
   // label + its value (two strings); an ancestor would carry more, so match length === 2 to pin the card itself.
   const bankFigure = () => {
-    const card = all().find(n => { const t = texts(n); return t.length === 2 && t.includes('In the bank'); });
-    return card ? (texts(card).find(s => s !== 'In the bank') || '') : '';
+    const card = all().find(n => { const t = texts(n); return t.includes('In the bank') && t.length >= 2 && t.length <= 3; });
+    return card ? (texts(card).find(s => s !== 'In the bank' && s !== 'Year to date') || '') : '';
   };
   return { fr, draw, drawComp, all, button, click, goTab, feedItems, removeDialogEl, payDialogEl, statusNode, removedNode, bankFigure, get tree() { return tree; } };
 }

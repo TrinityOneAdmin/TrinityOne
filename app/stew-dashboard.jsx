@@ -2544,6 +2544,7 @@ function StewDashboard({ initial = 'overview' }) {
   // as opposed to arrived at from another section (which must not move the console). Owner, 2026-11-16.
   const [settingsRepick, setSettingsRepick] = React.useState(false);
   const pickTab = (k) => { if (k === 'settings' && tab === 'settings') { setSettingsEpoch(n => n + 1); setSettingsRepick(true); } setTab(k); };
+  React.useEffect(() => { const h = (ev) => { if (ev.detail && ev.detail.serviceId) window._gotoRotaService = ev.detail.serviceId; setTab('rota'); }; window.addEventListener('steward-goto-rota', h); return () => window.removeEventListener('steward-goto-rota', h); }, []);
   React.useEffect(() => { if (tab !== 'settings' && settingsRepick) setSettingsRepick(false); }, [tab]);
   const [invite, setInvite] = React.useState(new URLSearchParams(location.search).get('invite') === '1');
   const [posting, setPosting] = React.useState(new URLSearchParams(location.search).get('newpost') === '1');
@@ -4742,7 +4743,7 @@ function EditGroupMembersModal({ group, getCurrent, onClose, seed }) {
         const people = teamPeopleForAllowlist(r.people, added, removed, members);
         // Do not write the care team from a roster that did not save: publishCareTeamFor would then name a
         // team the relay has no roster for, and careAdmin() resolves through ROSTER_PEOPLE.
-        Promise.resolve(window.Steward.publishRoster(group.id, { roles: r.roles || [], people, pods: r.pods || [] }))
+        Promise.resolve(window.Steward.publishRoster(group.id, { roles: r.roles || [], people, pods: r.pods || [], hidden: !!r.hidden }))
           .then((ok) => { if (ok != null) return publishCareTeamFor(group.id, careTeamId, people); })
           .catch(() => {});
       } catch (e) {}
@@ -4974,6 +4975,7 @@ function GroupChatModal({ group, onClose }) {
     // A renderable card (e.g. a finance statement) draws as a card below; this is its SENSIBLE TEXT — shown in
     // a reply's quote bar and as the fallback body when the card type is unknown. title + period.
     if (m.card && m.card.type === 'finance') return (m.card.title || 'Financial statement') + (m.card.periodLabel ? ' · ' + m.card.periodLabel : '');
+    if (m.card && m.card.type === 'planning' && typeof m.card.title === 'string' && m.card.title.trim()) return 'Planning · ' + m.card.title.trim().slice(0, 120);   // a reply's quote bar / unknown-card fallback: the title, not the document
     if (m.kind === 'poll') { try { const p = JSON.parse(m.text); return '📊 ' + (p.question || 'Poll') + ' — ' + (p.options || []).join(' · '); } catch { return '📊 Poll'; } }
     return (m.kind === 'prayer' ? '🙏 ' : '') + m.text;
   };
@@ -5121,7 +5123,7 @@ function GroupChatModal({ group, onClose }) {
                 ? TrinityReplyKit.quote({ variant: 'line', size: 11, maxWidth: '100%', text: msgText(m.quote) })
                 : m.replyTo ? TrinityReplyKit.quote({ variant: 'line', size: 11, missing: true }) : null}
               <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexDirection: m.mine ? 'row-reverse' : 'row' }}>
-                <div data-gc-rx="1" onClick={() => setRxFor(v => v === m.id ? '' : m.id)} title="Tap to react" style={(m.card && m.card.type === 'finance') ? { padding: 0, background: 'none', border: 'none', cursor: 'pointer' } : { padding: '9px 13px', borderRadius: 15, fontSize: 14, lineHeight: 1.4, whiteSpace: 'pre-wrap', background: m.mine ? 'var(--clay)' : 'var(--surface-2)', color: m.mine ? '#fff' : 'var(--ink)', border: m.mine ? 'none' : '1px solid var(--line)', cursor: 'pointer' }}>{cardRenderable(m.card) ? <ConsoleCard card={m.card} church={gcChurch} /> : msgText(m)}</div>
+                <div data-gc-rx="1" onClick={() => setRxFor(v => v === m.id ? '' : m.id)} title="Tap to react" style={(m.card && (m.card.type === 'finance' || m.card.type === 'planning')) ? { padding: 0, background: 'none', border: 'none', cursor: 'pointer' } : { padding: '9px 13px', borderRadius: 15, fontSize: 14, lineHeight: 1.4, whiteSpace: 'pre-wrap', background: m.mine ? 'var(--clay)' : 'var(--surface-2)', color: m.mine ? '#fff' : 'var(--ink)', border: m.mine ? 'none' : '1px solid var(--line)', cursor: 'pointer' }}>{cardRenderable(m.card) ? <ConsoleCard card={m.card} church={gcChurch} /> : msgText(m)}</div>
                 <div data-chat-menu="1" style={{ position: 'relative', flexShrink: 0 }}>
                   {/* NAMED, and it is the ONLY route to Remove and Pin. Measured 2026-09-04: 21px wide,
                       empty innerText, aria-label null — a screen reader had nothing to announce. */}
@@ -6027,6 +6029,29 @@ function DashRelaysCard() {
     for (const s of (syncStates || [])) m.set(String(s.url || '').trim().toLowerCase().replace(/\/+$/, ''), s);
     return m;
   }, [syncStates]);
+  // SOFTWARE VERSION + UPDATE AVAILABILITY per relay, from each relay's PUBLIC /status via
+  // window.Steward.relayVersions (src/steward.src.js). Display-only and advisory: every field is an unproven
+  // claim from an unauthenticated GET, already type-checked by the engine, and is drawn as plain text. It admits
+  // nothing and changes no relay list. Guarded so an older engine without the method shows no version line.
+  // There is deliberately NO "Update now" here: operators update from the relay's own control panel.
+  const [versions, setVersions] = React.useState(null);
+  React.useEffect(() => {
+    let ok = true;
+    const got = new Map();
+    const onEach = (e) => { if (!ok || !e) return; got.set(normUrl(e.url), e);
+      setVersions((prev) => { const m = new Map((prev || []).map(x => [normUrl(x.url), x])); for (const [k, v] of got) m.set(k, v); return Array.from(m.values()); }); };
+    (async () => {
+      try { const m = window.Steward.relayVersions ? await window.Steward.relayVersions(onEach) : null; if (ok && m) setVersions(m); } catch {}
+    })();
+    return () => { ok = false; };
+  }, [status.length, recheck]);
+  const versionByUrl = React.useMemo(() => {
+    const m = new Map();
+    for (const v of (versions || [])) m.set(normUrl(v.url), v);
+    return m;
+  }, [versions]);
+  // Two or more ANSWERING relays reporting different builds. 'noversion' and 'unreachable' relays say nothing, so they never count.
+  const mixedVersions = new Set((versions || []).filter(v => v && v.state === 'ok' && v.version).map(v => v.version)).size > 1;
   // WORDING for the failed-sync states (owner-approved, MOCKUPS-sync-failure-display-2026-11-14). Plain text only; every
   // apostrophe is the curly one on purpose (see the note at the Remove confirmation below). It never names the partner
   // relay, never suggests editing a list or a key, and never suggests adding or removing a relay as the cure for a refusal.
@@ -6265,6 +6290,12 @@ function DashRelaysCard() {
         {/* One line per relay: address, role, health. It used to stack the URL over an indented meta row —
             right for a narrow card, but this card is wide now and two relays were eating a third of it for
             two short addresses. Everything sits inline and wraps only if the card actually gets narrow. */}
+        {mixedVersions ? (
+          <div data-relay-versions-mixed="true" style={{ display: 'flex', gap: 9, alignItems: 'center', padding: '10px 13px', borderRadius: 12, background: 'var(--surface-2)', border: '1px solid var(--line)', marginBottom: 10 }}>
+            <span style={{ width: 8, height: 8, borderRadius: 999, background: 'var(--clay-ink)', flexShrink: 0 }} />
+            <div style={{ fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.5 }}>Your relays run different software versions.</div>
+          </div>
+        ) : null}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {status.map(r => {
             // `self` is UNCHANGED and still URL-based ON PURPOSE: it gates the Remove (trash) button below,
@@ -6324,6 +6355,25 @@ function DashRelaysCard() {
                   {dropping.includes(r.url) ? <span style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>Removing…</span> : null}
                   {!self && r.url !== own && !dropping.includes(r.url) && !(window.Steward && window.Steward.canRemoveRelay && !window.Steward.canRemoveRelay(r.url)) ? <button onClick={() => setConfirmDrop(r.url)} title="Remove relay" aria-label="Remove relay" style={{ border: '1px solid var(--line)', background: 'var(--surface)', borderRadius: 9, padding: '5px 7px', cursor: 'pointer', color: 'var(--ink-3)', display: 'flex' }}><Icon name="trash" size={14} color="currentColor" /></button> : null}
                 </div>
+                {(() => {
+                  const ver = versionByUrl.get(normUrl(r.url));
+                  if (!ver) return null;
+                  const u = ver.update;
+                  const dateOnly = ver.builtAt ? String(ver.builtAt).slice(0, 10) : '';
+                  let chip = null, tag = '';
+                  if (ver.state === 'unreachable') { tag = 'unreachable'; chip = <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>Version unknown</span>; }
+                  else if (ver.state === 'noversion') { tag = 'noversion'; chip = <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>Version not reported</span>; }
+                  else if (u && u.stalled) { tag = 'stalled'; chip = <SkPill tint="clay">Update stalled</SkPill>; }
+                  else if (u && u.pending) { tag = 'pending'; chip = <SkPill tint="ink">Update in progress…</SkPill>; }
+                  else if (u && u.available === true) { tag = 'available'; chip = <SkPill tint="gold">{u.latestShort ? 'Update available: ' + u.latestShort : 'Update available'}</SkPill>; }
+                  else if (u && u.available === false) { tag = 'current'; chip = <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--sage-ink)' }}>Up to date</span>; }
+                  return (
+                    <div data-relay-version={ver.state === 'ok' ? ver.versionShort : ver.state} data-relay-update={tag || undefined} style={{ flexBasis: '100%', display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap', fontSize: 12, color: 'var(--ink-3)' }}>
+                      {ver.state === 'ok' ? <span>Software {ver.relayVersion ? <span style={{ fontWeight: 700 }}>{ver.relayVersion}</span> : <span style={{ fontFamily: 'var(--mono)' }}>{ver.versionShort}</span>}{dateOnly ? ' · built ' + dateOnly : ''}</span> : null}
+                      {chip}
+                    </div>
+                  );
+                })()}
                 {relaySync && relaySync.state && SYNC_COPY[relaySync.state] && relaySync.state !== 'unreached' && (relaySync.state !== 'island' || normUrl(r.url) === firstIslandUrl) ? <div style={{ flexBasis: '100%', paddingTop: 8, borderTop: '1px solid var(--line)' }}>{syncExplain(relaySync, true)}</div> : null}
                 {relaySync && relaySync.state === 'unreached' ? <div style={{ flexBasis: '100%', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                   <button onClick={() => setRecheck(n => n + 1)} style={{ border: '1px solid var(--line)', background: 'var(--surface)', borderRadius: 9, padding: '3px 10px', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font-ui)', color: 'var(--ink-2)' }}>{pendingUrls.includes(normUrl(relaySync.url)) ? 'Checking…' : 'Check again'}</button>
@@ -8074,6 +8124,140 @@ function DashDevotionals() {
   );
 }
 
+// ── PLANNING DOCUMENTS (2026-11-30) ─────────────────────────────────────────────────────────────────────────────────
+// A steward-authored document, OPTIONALLY scoped to one group. With a group: members of that group read it (the relay gates it
+// like the group's chat) and a steward may SHARE it into the chat as a card — only by pressing "Share to chat"; editing never
+// re-posts. Without a group: a steward-only note, served to the church and content stewards alone, never posted anywhere.
+// Reached from Resources, which is itself gated on the `content` capability (StewDashboard: tab === 'resources').
+// Callers (rule 2): NewPlanningModal and DashPlanning are mounted by DashResources only.
+const PLANNING_MAX = { title: 120, subtitle: 200, text: 12000 };
+// Why a save came back null, in a steward's words. `why` is Steward.lastSaveFailure().
+function planningSaveWords(why) {
+  if (why === 'nokey') return 'Not saved. Your church’s key has not reached this console yet, so nothing was written. Wait a moment and try again.';
+  if (why === 'locked') return 'Not saved. This document is sealed with a key this console does not hold yet, so it was not overwritten.';
+  if (why === 'clash') return 'Not saved. A newer version was saved a moment ago. Close this and open it again.';
+  return 'Not saved — nothing reached your church. Check the connection and try again. Your text is still here.';
+}
+function planningGroupLabel(g) {
+  if (!g) return '';
+  return (g.name || 'Group') + (g.kind === 'broadcast' ? ' · announcements' : g.visibility === 'invite' ? ' · invite-only' : g.kind === 'team' ? ' · team' : '');
+}
+function NewPlanningModal({ onClose, editing, groups }) {
+  const [groupId, setGroupId] = React.useState(editing ? editing.groupId || '' : '');
+  const [title, setTitle] = React.useState(editing ? editing.title || '' : '');
+  const [subtitle, setSubtitle] = React.useState(editing ? editing.subtitle || '' : '');
+  const [text, setText] = React.useState(editing ? editing.text || '' : '');
+  const [branded, setBranded] = React.useState(editing ? editing.branded !== false : true);
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState('');
+  // Once a save lands, a retry of "Save and share" after a refused SHARE must reuse the same document id — never mint a second one.
+  const saved = React.useRef(editing ? { id: editing.id, created: editing.created } : null);
+  const bodyRef = React.useRef(null);
+  const list = (groups || []).filter(g => g && g.id);
+  const dlgRef = useStewDialog(onClose);
+  React.useEffect(() => { const el = bodyRef.current; if (el && el.style) { el.style.height = 'auto'; el.style.height = Math.max(el.scrollHeight, 240) + 'px'; } }, [text]);
+  const canSave = !!title.trim() && !busy;
+  const run = (share) => {
+    if (!canSave) return;
+    setBusy(true); setErr('');
+    const S = window.Steward;
+    const doc = { id: saved.current ? saved.current.id : undefined, created: saved.current ? saved.current.created : undefined, groupId, title: title.trim(), subtitle: subtitle.trim(), text, branded };
+    Promise.resolve(S.publishPlanningDoc(doc)).then((out) => {
+      if (out == null) { setBusy(false); setErr(planningSaveWords(S.lastSaveFailure ? S.lastSaveFailure() : '')); return null; }
+      saved.current = { id: out.id, created: out.created };
+      if (!share) { onClose(); return null; }
+      return S.postPlanningCard({ ...out }).then(() => { onClose(); },
+        (e) => { setBusy(false); setErr('Saved, but ' + String((e && e.message) || 'it did not reach the chat.').replace(/^Not shared\.\s*/, 'not shared. ') + ' Press “Save and share to chat” to try the chat again.'); });
+    }, () => { setBusy(false); setErr(planningSaveWords('relay')); });
+  };
+  const label = (t) => <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '1.2px', textTransform: 'uppercase', color: 'var(--ink-3)', marginBottom: 6 }}>{t}</div>;
+  const field = { width: '100%', boxSizing: 'border-box', height: 46, border: '1px solid var(--line)', borderRadius: 12, background: 'var(--surface-2)', padding: '0 14px', fontFamily: 'var(--font-ui)', fontSize: 15, color: 'var(--ink)', marginBottom: 14 };
+  return (
+    <div onClick={onClose} style={{ position: 'fixed', overflowY: 'auto', inset: 0, zIndex: 90, background: 'rgba(40,32,24,.42)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'safe center', justifyContent: 'center' }}>
+      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label={editing ? 'Edit planning document' : 'New planning document'} tabIndex={-1} onClick={e => e.stopPropagation()} style={{ width: 600, maxWidth: '92%', maxHeight: '88%', display: 'flex', flexDirection: 'column', background: 'var(--surface)', borderRadius: 20, boxShadow: 'var(--shadow-lg, 0 20px 60px rgba(0,0,0,.25))', overflow: 'hidden' }}>
+        <div style={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '28px 28px 8px' }}>
+          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 22 }}>{editing ? 'Edit planning document' : 'New planning document'}</div>
+          <p style={{ fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.55, margin: '8px 0 14px' }}>{groupId ? 'The members of this group can read it. Share it to the chat when you are ready — saving alone does not post anything.' : 'With no group, this is a note for stewards only. It is never posted to a chat.'}</p>
+          {label('Group')}
+          <select aria-label="Group" value={groupId} disabled={!!editing} onChange={e => setGroupId(e.target.value)} style={{ ...field, opacity: editing ? 0.7 : 1 }}>
+            <option value="">None (stewards only)</option>
+            {list.map(g => <option key={g.id} value={g.id}>{planningGroupLabel(g)}</option>)}
+            {editing && editing.groupId && !list.some(g => g.id === editing.groupId) ? <option value={editing.groupId}>(a group that is no longer listed)</option> : null}
+          </select>
+          {editing ? <div style={{ fontSize: 12, color: 'var(--ink-3)', margin: '-8px 0 14px' }}>The group is fixed once a document is saved.</div> : null}
+          {label('Title')}
+          <input aria-label="Title" value={title} maxLength={PLANNING_MAX.title} onChange={e => setTitle(e.target.value)} placeholder="e.g. Easter weekend plan" style={field} />
+          {label('Subtitle (optional)')}
+          <input aria-label="Subtitle" value={subtitle} maxLength={PLANNING_MAX.subtitle} onChange={e => setSubtitle(e.target.value)} placeholder="e.g. Friday 3 – Sunday 5 April" style={field} />
+          {label('Text')}
+          <textarea ref={bodyRef} aria-label="Planning text" value={text} maxLength={PLANNING_MAX.text} onChange={e => setText(e.target.value)} placeholder="Write the plan…" style={{ display: 'block', width: '100%', boxSizing: 'border-box', minHeight: 240, border: '1px solid var(--line)', borderRadius: 12, background: 'var(--surface-2)', padding: '12px 14px', fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.5, color: 'var(--ink)', resize: 'vertical' }} />
+          <div style={{ fontSize: 12, color: text.length >= PLANNING_MAX.text ? 'var(--clay-ink)' : 'var(--ink-3)', textAlign: 'right', margin: '4px 0 10px' }} aria-live="polite">{text.length.toLocaleString()} / {PLANNING_MAX.text.toLocaleString()}</div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, color: 'var(--ink)', cursor: 'pointer', margin: '6px 0 10px' }}>
+            <input type="checkbox" checked={branded} onChange={e => setBranded(e.target.checked)} /> Show church banner &amp; logo
+          </label>
+        </div>
+        {err ? <div role="alert" style={{ flex: '0 0 auto', padding: '10px 28px 0', fontSize: 13, color: 'var(--clay-ink)' }}>{err}</div> : null}
+        <div style={{ flex: '0 0 auto', display: 'flex', gap: 10, padding: '14px 28px 24px', borderTop: '1px solid var(--line)', flexWrap: 'wrap' }}>
+          <button onClick={onClose} className="sk-btn sk-btn--ghost" style={{ flex: '0 0 auto', padding: '12px 14px', fontSize: 14 }}>Cancel</button>
+          <button onClick={() => run(false)} disabled={!canSave} className="sk-btn sk-btn--ghost" style={{ flex: 1, padding: 12, fontSize: 13.5, opacity: canSave ? 1 : 0.55 }}>{busy ? 'Saving…' : 'Save'}</button>
+          <button onClick={() => run(true)} disabled={!canSave || !groupId} title={groupId ? 'Save, then post it as a card in the group’s chat' : 'Choose a group to share it to its chat'} className="sk-btn sk-btn--clay" style={{ flex: 1, padding: 12, fontSize: 13.5, opacity: (canSave && groupId) ? 1 : 0.55 }}><Icon name="send" size={15} color="var(--on-clay)" /> {busy ? 'Saving…' : 'Save and share to chat'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DashPlanning() {
+  const docs = window.useStewardPlanning ? window.useStewardPlanning() : [];
+  const groups = window.useStewardGroups ? window.useStewardGroups() : [];
+  const narrow = useStewNarrow();
+  const [adding, setAdding] = React.useState(false);
+  const [editing, setEditing] = React.useState(null);
+  const [confirm, setConfirm] = React.useState(null);   // { title, body, label, action }
+  const [note, setNote] = React.useState('');           // the outcome of the last share, said plainly
+  const groupName = (id) => { const g = (groups || []).find(x => x && x.id === id); return g ? (g.name || 'Group') : 'a group that is no longer listed'; };
+  const when = (d) => { const t = d.created || d.ts || 0; return t ? new Date(t * 1000).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }) : ''; };
+  const share = (d) => {
+    setNote('');
+    Promise.resolve().then(() => window.Steward.postPlanningCard(d))
+      .then(() => setNote('Shared to ' + groupName(d.groupId) + '.'), (e) => setNote(String((e && e.message) || 'Not shared.')));
+  };
+  const iconBtn = { border: '1px solid var(--line)', background: 'var(--surface)', borderRadius: 9, padding: '6px 10px', cursor: 'pointer', color: 'var(--clay-ink)', display: 'inline-flex', alignItems: 'center', gap: 5, fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12.5 };
+  return (
+    <div style={{ position: 'relative', height: '100%' }}>
+      {adding ? <NewPlanningModal groups={groups} onClose={() => setAdding(false)} /> : null}
+      {editing ? <NewPlanningModal groups={groups} editing={editing} onClose={() => setEditing(null)} /> : null}
+      {confirm ? <SkConfirm icon={confirm.icon || 'send'} title={confirm.title} body={confirm.body} confirmLabel={confirm.label} onConfirm={() => { confirm.action(); setConfirm(null); }} onCancel={() => setConfirm(null)} /> : null}
+      <Panel scroll title={`Planning${docs.length ? ` · ${docs.length}` : ''}`}
+        action={<button onClick={() => setAdding(true)} className="sk-btn sk-btn--clay" style={{ padding: '8px 13px', fontSize: 13 }}><Icon name="plus" size={15} color="var(--on-clay)" /> New planning document</button>} style={{ height: '100%' }}>
+        {note ? <div role="status" style={{ fontSize: 13, color: 'var(--ink-2)', margin: '0 2px 10px' }}>{note}</div> : null}
+        {docs.length === 0 ? (
+          <div style={{ fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.5, padding: '6px 2px' }}>No planning documents yet.</div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {docs.map(d => (
+              <div key={d.id} style={{ display: 'flex', flexDirection: narrow ? 'column' : 'row', alignItems: narrow ? 'stretch' : 'center', gap: narrow ? 10 : 12, padding: '12px 14px', borderRadius: 13, background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: 14.5, overflowWrap: 'anywhere' }}>{d._locked ? 'Sealed — this console does not hold its key yet' : d.title}</div>
+                  {d.subtitle && !d._locked ? <div style={{ fontSize: 12.5, color: 'var(--ink-2)', overflowWrap: 'anywhere' }}>{d.subtitle}</div> : null}
+                  <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 2 }}>{[d._locked ? '' : (d.groupId ? groupName(d.groupId) : 'Stewards only'), when(d)].filter(Boolean).join(' · ')}</div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', flexShrink: 0, justifyContent: narrow ? 'flex-end' : 'initial' }}>
+                  {d.groupId && !d._locked ? <button onClick={() => setConfirm({ title: 'Share to chat?', body: `Posts “${d.title}” as a card in ${groupName(d.groupId)}. Editing it later will not post it again.`, label: 'Share', action: () => share(d) })} style={iconBtn}><Icon name="send" size={14} color="currentColor" /> Share to chat</button> : null}
+                  <button onClick={() => setEditing(d)} disabled={!!d._locked} title={d._locked ? 'Sealed with a key this console does not hold yet' : 'Edit'} style={{ ...iconBtn, opacity: d._locked ? 0.5 : 1 }}><Icon name="pen" size={14} color="currentColor" /> Edit</button>
+                  <button onClick={() => setConfirm({ icon: 'trash', title: 'Delete this planning document?', body: d.groupId ? 'It is removed for everyone. Cards already posted in chat will remain.' : 'It is removed for good.', label: 'Delete', action: () => window.Steward.removePlanningDoc(d.id) })} title="Delete" aria-label={'Delete ' + (d.title || 'planning document')} style={{ ...iconBtn, color: 'var(--ink-2)' }}><Icon name="trash" size={14} color="currentColor" /></button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Panel>
+    </div>
+  );
+}
+window.DashPlanning = DashPlanning;
+window.NewPlanningModal = NewPlanningModal;
+
 // Bulk-upload resources: drop a set of .md/.txt files and publish them all at once — each file becomes
 // a devotional (Markdown body) or a reading plan (one Bible reference per line).
 function BulkUploadModal({ kind, onClose }) {
@@ -8194,14 +8378,14 @@ function BulkUploadModal({ kind, onClose }) {
   );
 }
 
-const RESOURCES_VIEWS = ['plans', 'devotionals', 'media', 'verse'];
+const RESOURCES_VIEWS = ['plans', 'devotionals', 'media', 'verse', 'planning'];
 function DashResources({ initialView, onViewConsumed } = {}) {
   // initialView is a one-shot deep link (StewDashboard.openResources); anything unknown falls back to Reading plans.
   const [view, setView] = React.useState(RESOURCES_VIEWS.includes(initialView) ? initialView : 'plans');   // plans | devotionals | media | verse
   React.useEffect(() => { if (initialView && onViewConsumed) onViewConsumed(); }, []);   // clear the one-shot request, as DashSettings does
   const [bulk, setBulk] = React.useState(false);
   const seg = { display: 'inline-flex', gap: 4, padding: 4, borderRadius: 12, background: 'var(--surface-2)', border: '1px solid var(--line)' };
-  const TAB_TIPS = { plans: 'Reading plans members can follow day by day', devotionals: 'Short devotionals you schedule for members to read', media: 'Sermon recordings and notes for members', verse: 'Set the verse members are prompted with' };
+  const TAB_TIPS = { plans: 'Reading plans members can follow day by day', devotionals: 'Short devotionals you schedule for members to read', media: 'Sermon recordings and notes for members', verse: 'Set the verse members are prompted with', planning: 'Planning documents for a group, or notes for stewards only' };
   const btn = (k, label) => (
     <button onClick={() => setView(k)} title={TAB_TIPS[k]} style={{ padding: '8px 13px', borderRadius: 9, border: 'none', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 13.5, whiteSpace: 'nowrap', background: view === k ? 'var(--surface)' : 'transparent', color: view === k ? 'var(--clay-ink)' : 'var(--ink-2)', boxShadow: view === k ? 'var(--shadow-sm)' : 'none' }}>{label}</button>
   );
@@ -8209,12 +8393,12 @@ function DashResources({ initialView, onViewConsumed } = {}) {
     <div style={{ position: 'relative', height: '100%', display: 'flex', flexDirection: 'column' }}>
       {bulk ? <BulkUploadModal kind={view} onClose={() => setBulk(false)} /> : null}
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
-        <div style={{ ...seg, maxWidth: '100%', overflowX: 'auto' }}>{btn('plans', 'Reading plans')}{btn('devotionals', 'Devotionals')}{btn('media', 'Sermons')}{btn('verse', 'Verse prompt')}</div>
+        <div style={{ ...seg, maxWidth: '100%', overflowX: 'auto' }}>{btn('plans', 'Reading plans')}{btn('devotionals', 'Devotionals')}{btn('media', 'Sermons')}{btn('verse', 'Verse prompt')}{btn('planning', 'Planning')}</div>
         <div style={{ flex: 1 }} />
         {/* Bulk upload is devotionals-only. Reading plans go through New plan → Upload file + the Template (one file = one plan). */}
         {view === 'devotionals' ? <button onClick={() => setBulk(true)} className="sk-btn sk-btn--ghost" style={{ padding: '8px 13px', fontSize: 13, whiteSpace: 'nowrap', flexShrink: 0 }}><Icon name="share" size={15} color="currentColor" /> Bulk upload</button> : null}
       </div>
-      <div style={{ flex: 1, minHeight: 0 }}>{view === 'plans' ? <DashPlans /> : view === 'devotionals' ? <DashDevotionals /> : view === 'verse' ? <DashVersePrompt /> : <DashSermons />}</div>
+      <div style={{ flex: 1, minHeight: 0 }}>{view === 'plans' ? <DashPlans /> : view === 'devotionals' ? <DashDevotionals /> : view === 'verse' ? <DashVersePrompt /> : view === 'planning' ? <DashPlanning /> : <DashSermons />}</div>
     </div>
   );
 }
@@ -9074,7 +9258,7 @@ function takeOffEveryTeam({ pk, rosters, rotas, services, careTeamId }) {
     // a LOCKED roster (not readable on this console yet) is never published from — block() reports it instead
     if (!r || r._locked || !r.team || !(r.people || []).some(p => p && isHim(p.pub))) continue;
     const people = (r.people || []).filter(p => !(p && isHim(p.pub)));
-    jobs.push(Promise.resolve(S.publishRoster(r.team, { roles: r.roles || [], people, pods: r.pods || [] }))
+    jobs.push(Promise.resolve(S.publishRoster(r.team, { roles: r.roles || [], people, pods: r.pods || [], hidden: !!r.hidden }))
       .then((ok) => {
         // null: the church name key never arrived, so the roster was NOT saved (and the care list must not be written from it)
         if (ok == null || ok === false) { failed.push('a team\u2019s roster'); return null; }
@@ -10196,8 +10380,10 @@ function DashMembers({ dmConvos: dmConvosProp }) {
   const INACTIVE_DAYS = 90;
   const cutoff = Math.floor(Date.now() / 1000) - INACTIVE_DAYS * 86400;
   const seen = (m) => Math.max(m.lastTs || 0, m.seen || 0, m.joined || 0);
-  const activeM = members.filter(m => seen(m) >= cutoff && !isBlocked(m.pubkey) && !pendingSet.has(m.pubkey) && matchQ(m));
-  const inactiveM = members.filter(m => seen(m) < cutoff && !isBlocked(m.pubkey) && !pendingSet.has(m.pubkey) && matchQ(m));
+  // The church's own pubkey is filtered at the data layer (emitNow) but also here as defense-in-depth.
+  const _cpSelf = (window.Steward && (window.Steward.actingChurch || window.Steward.churchPub)) || '';
+  const activeM = members.filter(m => m.pubkey !== _cpSelf && seen(m) >= cutoff && !isBlocked(m.pubkey) && !pendingSet.has(m.pubkey) && matchQ(m));
+  const inactiveM = members.filter(m => m.pubkey !== _cpSelf && seen(m) < cutoff && !isBlocked(m.pubkey) && !pendingSet.has(m.pubkey) && matchQ(m));
   const chatting = activeM.filter(m => m.count > 0).length;
   // WHAT THE PHONE'S ⋯ SHEET OFFERS FOR A MEMBER — the desktop card's controls, in its order, behind the
   // SAME gates: `!delegated` for the three that write minors:/approved:/guardians: (the relay reserves those
@@ -14714,7 +14900,7 @@ function WebAddressModal({ church, onClose }) {
 
 // Crop + placement for an uploaded image: drag to reposition, slider to zoom — saved at the target
 // size (banner 3:1, picture square). Replaces the silent centre-crop, so a steward controls the framing.
-function ImageCropModal({ file, outW, outH, round, radiusPct, title, onSave, onClose }) {
+function ImageCropModal({ file, src, outW, outH, round, radiusPct, title, onSave, onClose }) {
   const ref = React.useRef(null);
   const [img, setImg] = React.useState(null);
   const [zoom, setZoom] = React.useState(1);
@@ -14722,11 +14908,18 @@ function ImageCropModal({ file, outW, outH, round, radiusPct, title, onSave, onC
   const [busy, setBusy] = React.useState(false);
   const drag = React.useRef(null);
   const DW = 360, DH = Math.round(DW * outH / outW);
+  const [bad, setBad] = React.useState(false);
+  // `src` (a data: URI — same-origin, so the canvas is never tainted; do NOT set crossOrigin) re-opens an image
+  // that is already saved, e.g. the church banner. `file` is a fresh upload. Exactly one is passed.
   React.useEffect(() => {
+    let dead = false;
     const im = new Image();
-    im.onload = () => setImg(im);
-    const r = new FileReader(); r.onload = () => { im.src = r.result; }; r.readAsDataURL(file);
-  }, [file]);
+    im.onload = () => { if (!dead) setImg(im); };
+    im.onerror = () => { if (!dead) setBad(true); };
+    if (src) { im.src = src; }
+    else if (file) { const r = new FileReader(); r.onload = () => { im.src = r.result; }; r.readAsDataURL(file); }
+    return () => { dead = true; };
+  }, [file, src]);
   const paint = (canvas, cw, ch) => {
     const ctx = canvas.getContext('2d'); ctx.clearRect(0, 0, cw, ch);
     if (!img) return;
@@ -14746,7 +14939,10 @@ function ImageCropModal({ file, outW, outH, round, radiusPct, title, onSave, onC
   };
   const onUp = () => { drag.current = null; };
   const save = () => {
-    if (!img) return; setBusy(true);
+    if (!img) return;
+    // Re-opened saved image left exactly as it was: close without re-encoding (a re-encode only loses quality).
+    if (src && !file && zoom === 1 && pan.x === 0.5 && pan.y === 0.5) { onClose(); return; }
+    setBusy(true);
     const c = document.createElement('canvas'); c.width = outW; c.height = outH; paint(c, outW, outH);
     let uri = ''; try { uri = c.toDataURL('image/webp', 0.85); } catch (e) {}
     if (!uri || uri.length < 30) uri = c.toDataURL('image/jpeg', 0.85);
@@ -14755,6 +14951,8 @@ function ImageCropModal({ file, outW, outH, round, radiusPct, title, onSave, onC
   return (
     <CkModal title={title || 'Position image'} onClose={onClose}>
       <div className="set-note" style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 12 }}>Drag to reposition, slide to zoom. What’s inside the frame is exactly what members will see.</div>
+      {bad ? <div className="set-note" style={{ fontSize: 13, color: 'var(--ink-2)', marginBottom: 12 }}>This image could not be opened.</div> : null}
+      {src && !file ? <div className="set-note" style={{ fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.5, marginBottom: 12 }}>For best quality, Replace with the original image.</div> : null}
       <div style={{ display: 'flex', justifyContent: 'center' }}>
         <canvas ref={ref} width={DW} height={DH} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerLeave={onUp}
           style={{ width: DW, height: DH, maxWidth: '100%', borderRadius: round ? '50%' : (radiusPct != null ? Math.round(Math.min(DW, DH) * radiusPct) : 14), border: '1px solid var(--line)', cursor: 'grab', touchAction: 'none', background: 'var(--surface-2)' }} />
@@ -14786,6 +14984,7 @@ function DashBrandingPanel({ church }) {
   // the relay) visibly reverts to 16 after you set it. Clearing (accent → '') is a defined value, so it still syncs.
   React.useEffect(() => { if (church.accent !== undefined) setAccentState(church.accent || ''); }, [church.accent]);
   const [cropFile, setCropFile] = React.useState(null);
+  const [cropSrc, setCropSrc] = React.useState(null);   // Reposition: the saved banner re-opened in the crop modal
   const [titleCol, setTitleColState] = React.useState(church.titleColor || '');
   const titleColTimer = React.useRef(null);
   React.useEffect(() => { if (church.titleColor !== undefined) setTitleColState(church.titleColor || ''); }, [church.titleColor]);
@@ -14796,7 +14995,7 @@ function DashBrandingPanel({ church }) {
   React.useEffect(() => { if (typeof church.bannerFade === 'number') setFadeState(church.bannerFade); }, [church.bannerFade]);
   const onFade = (v) => { setFadeState(v); if (fadeTimer.current) clearTimeout(fadeTimer.current); fadeTimer.current = setTimeout(() => window.Steward.publishProfile({ bannerFade: v }), 400); };
   const onPickBanner = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; if (f) setCropFile(f); };
-  const saveBanner = async (uri) => { setCropFile(null); setBusy(true); try { await Promise.resolve(window.Steward.publishProfile({ banner: uri })); } catch (e) {} setBusy(false); };
+  const saveBanner = async (uri) => { setCropFile(null); setCropSrc(null); setBusy(true); try { await Promise.resolve(window.Steward.publishProfile({ banner: uri })); } catch (e) {} setBusy(false); };
   const removeBanner = () => Promise.resolve(window.Steward.publishProfile({ banner: '' }));
   const onAccent = (v) => {
     setAccentState(v);
@@ -14910,7 +15109,7 @@ function DashBrandingPanel({ church }) {
   const hideName = !!feats.hideChurchName;
   return (
     <Panel title={stewNetView(church) ? 'Network branding' : 'Church branding'}>
-      {cropFile ? <ImageCropModal file={cropFile} outW={768} outH={256} title="Position your banner" onSave={saveBanner} onClose={() => setCropFile(null)} /> : null}
+      {(cropFile || cropSrc) ? <ImageCropModal file={cropFile || undefined} src={cropFile ? undefined : cropSrc} outW={768} outH={256} title={cropSrc && !cropFile ? 'Reposition your banner' : 'Position your banner'} onSave={saveBanner} onClose={() => { setCropFile(null); setCropSrc(null); }} /> : null}
       <div style={lbl}>Banner</div>
       <div className="set-note" style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 10 }}>A wide image at the top of your church in members’ apps. Landscape works best (about 3:1) — it’s centre-cropped to fit.</div>
       {/* live preview — the church header the way members' phones draw it (see the note above badgeCol) */}
@@ -14936,6 +15135,7 @@ function DashBrandingPanel({ church }) {
           <Icon name={busy ? 'refresh' : (church.banner ? 'pen' : 'plus')} size={15} color="#fff" /> {busy ? 'Uploading…' : (church.banner ? 'Replace banner' : 'Upload banner')}
           <input type="file" accept="image/*" disabled={busy} onChange={onPickBanner} style={{ display: 'none' }} />
         </label>
+        {church.banner ? <button onClick={() => setCropSrc(church.banner)} disabled={busy} className="sk-btn sk-btn--ghost" style={{ padding: '9px 14px', fontSize: 13 }}>Reposition</button> : null}
         {church.banner ? <button onClick={removeBanner} className="sk-btn sk-btn--ghost" style={{ padding: '9px 14px', fontSize: 13 }}>Remove</button> : null}
       </div>
 

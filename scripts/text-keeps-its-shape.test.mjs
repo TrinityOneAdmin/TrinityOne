@@ -18,7 +18,7 @@ const CHAT = stripComments(readFileSync(new URL('../app/screens-chat.jsx', impor
 // ordinary message and a broadcast — and a first draft of this test read `indexOf('{m.text}')`, fixed the
 // ordinary one, passed, and left ANNOUNCEMENTS (the exact surface that was reported) still collapsing. That
 // is the recurring shape here: fix the caller you found, ship the sibling you didn't.
-const BODY_RENDERERS = /<p style=\{\{[^\n]*\}\}>\{(?:m\.text|m\.content|c\.note|p\.note)\}<\/p>/g;
+const BODY_RENDERERS = /<p style=\{\{[^\n]*\}\}>\{(?:m\.text|m\.content|c\.note|p\.note|TrinityLinkify\.render\((?:m\.text|c\.note)\))\}<\/p>/g;
 
 test('C6 — every message body keeps the line breaks its author typed', () => {
   const all = CHAT.match(BODY_RENDERERS) || [];

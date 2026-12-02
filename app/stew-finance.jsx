@@ -225,6 +225,8 @@ function booksEntryView(book, e) {
 const bkFld = { width: '100%', boxSizing: 'border-box', height: 44, padding: '0 13px', borderRadius: 11, border: '1px solid var(--line)', background: 'var(--surface)', outline: 'none', fontSize: 14.5, color: 'var(--ink)', fontFamily: 'var(--font-ui)' };
 const bkLbl = { fontSize: 11.5, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.5px', margin: '0 0 6px', display: 'block', textTransform: 'uppercase' };
 const bkCard = { background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 16, padding: 18 };
+// Small uppercase label for the summary dashboard cards (To collect / To pay / Recent activity).
+const bkDashLbl = { fontSize: 11.5, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.5px', textTransform: 'uppercase' };
 // Inline action buttons in the LIST ROWS (Correct, Edit, Archive, Mark paid, Approve, PDF, Credit note…) sit
 // several to a row and were ~24-30px tall — below a phone tap target. These tokens give each a real ≥44px
 // hit area (centred), as ONE source of truth so a point-of-use test can assert the size in one place. Spread
@@ -232,6 +234,8 @@ const bkCard = { background: 'var(--surface)', border: '1px solid var(--line)', 
 // the minimum size + centring the row buttons lacked.
 const bkRowBtn = { minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box' };
 const bkRowIconBtn = { minHeight: 44, minWidth: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', boxSizing: 'border-box' };
+const bkSection = { fontFamily: 'var(--font-display, var(--font-ui))', fontWeight: 800, fontSize: 15, color: 'var(--ink)', margin: '24px 0 10px' };
+const bkDivider = { borderTop: '1px solid var(--line)', margin: '8px 0' };
 const ACCT_TYPE_LABEL = { asset: 'Assets', liability: 'Liabilities', equity: 'Equity', income: 'Income', expense: 'Expenses' };
 const ACCT_TYPES_ORDER = ['asset', 'liability', 'equity', 'income', 'expense'];
 // Month names for the financial-year-start picker. The stored value stays 'MM-DD' (day pinned to 01), as
@@ -397,8 +401,8 @@ function BooksRecord({ book, onRecord, onClose, initial, donors }) {
   );
   const dlgRef = useStewDialog(onClose);   // a11y: Escape + focus (dialog semantics on the panel below)
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60, padding: 16 }} onClick={onClose}>
-      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Record a transaction" tabIndex={-1} style={{ ...bkCard, width: 420, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60, padding: 16, animation: 'lumenScale .2s ease both' }} onClick={onClose}>
+      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Record a transaction" tabIndex={-1} style={{ ...bkCard, borderRadius: 20, boxShadow: 'var(--shadow-md)', width: 420, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
         <h3 style={{ margin: '0 0 14px', fontFamily: 'var(--font-display, var(--font-ui))', fontSize: 19 }}>{init.correctingSeq ? 'Correct a transaction' : 'Record a transaction'}</h3>
         {init.correctingSeq ? <div style={{ fontSize: 12.5, color: 'var(--ink-3)', margin: '-8px 0 12px', lineHeight: 1.45 }}>The original entry has been reversed. Enter the corrected version below — both stay in the ledger.</div> : null}
         <div style={{ display: 'flex', gap: 6, background: 'var(--surface-2, #f2efe9)', borderRadius: 12, padding: 4, marginBottom: 14 }}>{seg('in', 'Money in')}{seg('out', 'Money out')}</div>
@@ -537,8 +541,8 @@ function BooksAccountEdit({ book, initial, onSave, onClose }) {
     } catch (e) { setBusy(false); setErr((e && e.message) || 'Could not save that account.'); }
   };
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 66, padding: 16 }} onClick={onClose}>
-      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label={editing ? 'Edit account' : 'Add account'} tabIndex={-1} style={{ ...bkCard, width: 420, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 66, padding: 16, animation: 'lumenScale .2s ease both' }} onClick={onClose}>
+      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label={editing ? 'Edit account' : 'Add account'} tabIndex={-1} style={{ ...bkCard, borderRadius: 20, boxShadow: 'var(--shadow-md)', width: 420, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
         <h3 style={{ margin: '0 0 14px', fontFamily: 'var(--font-display, var(--font-ui))', fontSize: 19 }}>{editing ? 'Edit account' : 'Add account'}</h3>
         <label style={bkLbl}>Name</label>
         <input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Youth work" style={{ ...bkFld, marginBottom: 12 }} />
@@ -583,8 +587,8 @@ function BooksFundEdit({ book, initial, onSave, onClose }) {
     } catch (e) { setBusy(false); setErr((e && e.message) || 'Could not save that fund.'); }
   };
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 66, padding: 16 }} onClick={onClose}>
-      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label={editing ? 'Edit fund' : 'Add fund'} tabIndex={-1} style={{ ...bkCard, width: 420, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 66, padding: 16, animation: 'lumenScale .2s ease both' }} onClick={onClose}>
+      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label={editing ? 'Edit fund' : 'Add fund'} tabIndex={-1} style={{ ...bkCard, borderRadius: 20, boxShadow: 'var(--shadow-md)', width: 420, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
         <h3 style={{ margin: '0 0 14px', fontFamily: 'var(--font-display, var(--font-ui))', fontSize: 19 }}>{editing ? 'Edit fund' : 'Add fund'}</h3>
         <label style={bkLbl}>Name</label>
         <input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Building fund" style={{ ...bkFld, marginBottom: 12 }} />
@@ -628,8 +632,8 @@ function BooksContact({ initial, onSave, onClose }) {
     } catch (e) { setBusy(false); setErr((e && e.message) || 'Could not save that contact.'); }
   };
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 66, padding: 16 }} onClick={onClose}>
-      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label={editing ? 'Edit contact' : 'Add contact'} tabIndex={-1} style={{ ...bkCard, width: 440, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 66, padding: 16, animation: 'lumenScale .2s ease both' }} onClick={onClose}>
+      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label={editing ? 'Edit contact' : 'Add contact'} tabIndex={-1} style={{ ...bkCard, borderRadius: 20, boxShadow: 'var(--shadow-md)', width: 440, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
         <h3 style={{ margin: '0 0 4px', fontFamily: 'var(--font-display, var(--font-ui))', fontSize: 19 }}>{editing ? 'Edit contact' : 'Add contact'}</h3>
         <div style={{ color: 'var(--ink-3)', fontSize: 12.5, marginBottom: 14 }}>A customer you invoice — kept private to your church.</div>
         <label style={bkLbl}>Name</label>
@@ -683,8 +687,8 @@ function BooksInvoiceEdit({ book, contacts, onIssue, onClose }) {
     } catch (e) { setBusy(false); setErr((e && e.message) || 'Could not issue that invoice.'); }
   };
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 66, padding: 16 }} onClick={onClose}>
-      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Create an invoice" tabIndex={-1} style={{ ...bkCard, width: 520, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 66, padding: 16, animation: 'lumenScale .2s ease both' }} onClick={onClose}>
+      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Create an invoice" tabIndex={-1} style={{ ...bkCard, borderRadius: 20, boxShadow: 'var(--shadow-md)', width: 520, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
         <h3 style={{ margin: '0 0 4px', fontFamily: 'var(--font-display, var(--font-ui))', fontSize: 19 }}>New invoice</h3>
         <div style={{ color: 'var(--ink-3)', fontSize: 12.5, marginBottom: 14 }}>Issuing records the income now (accrual) and tracks what is still owed. The payment is recorded separately when it arrives.</div>
         {income.length === 0 && <p style={{ color: 'var(--clay-deep, #b4462f)', fontSize: 13, margin: '0 0 10px' }}>Add an income category first (Accounts &amp; funds) — an invoice needs one to credit.</p>}
@@ -759,8 +763,8 @@ function BooksBillEdit({ book, contacts, onSave, onClose }) {
     } catch (e) { setBusy(false); setErr((e && e.message) || 'Could not record that bill.'); }
   };
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 66, padding: 16 }} onClick={onClose}>
-      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Record a bill" tabIndex={-1} style={{ ...bkCard, width: 520, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 66, padding: 16, animation: 'lumenScale .2s ease both' }} onClick={onClose}>
+      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Record a bill" tabIndex={-1} style={{ ...bkCard, borderRadius: 20, boxShadow: 'var(--shadow-md)', width: 520, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
         <h3 style={{ margin: '0 0 4px', fontFamily: 'var(--font-display, var(--font-ui))', fontSize: 19 }}>New bill</h3>
         <div style={{ color: 'var(--ink-3)', fontSize: 12.5, marginBottom: 14 }}>Recording books the expense now (accrual) and tracks what you owe. It must be approved before you can mark it paid.</div>
         {expense.length === 0 && <p style={{ color: 'var(--clay-deep, #b4462f)', fontSize: 13, margin: '0 0 10px' }}>Add an expense category first (Accounts &amp; funds) — a bill needs one to charge.</p>}
@@ -832,8 +836,8 @@ function BooksDonor({ book, initial, onSave, onClose, giftAidOn, statementOn, ad
     } catch (e) { setBusy(false); setErr((e && e.message) || 'Could not save that donor.'); }
   };
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 66, padding: 16 }} onClick={onClose}>
-      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label={editing ? 'Edit donor' : 'Add donor'} tabIndex={-1} style={{ ...bkCard, width: 440, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 66, padding: 16, animation: 'lumenScale .2s ease both' }} onClick={onClose}>
+      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label={editing ? 'Edit donor' : 'Add donor'} tabIndex={-1} style={{ ...bkCard, borderRadius: 20, boxShadow: 'var(--shadow-md)', width: 440, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
         <h3 style={{ margin: '0 0 4px', fontFamily: 'var(--font-display, var(--font-ui))', fontSize: 19 }}>{editing ? 'Edit donor' : 'Add donor'}</h3>
         <div style={{ color: 'var(--ink-3)', fontSize: 12.5, marginBottom: 14 }}>Kept private to your church — only the church key and a Finance steward can ever read it.</div>
         <label style={bkLbl}>Name</label>
@@ -911,7 +915,7 @@ function BooksBudgetReport({ book, F, budget, from, to }) {
     fundName: r.fund ? ((book.funds.get(r.fund) || {}).name || r.fund) : '',
   }));
   if (!rows.length) return (
-    <div style={{ color: 'var(--ink-3)', fontSize: 13.5, padding: '6px 0' }}>No budget set for this period yet — tap “Edit budget” to plan income and spending by category.</div>
+    <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--ink-3)', animation: 'lumenFade .3s ease both' }}><div style={{ fontSize: 32, marginBottom: 16, opacity: 0.5 }}>📊</div><div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>No budget set</div><div style={{ fontSize: 13, lineHeight: 1.5, maxWidth: 320, margin: '0 auto' }}>Tap Edit budget to plan income and spending by category.</div></div>
   );
   return (
     <div>
@@ -963,8 +967,8 @@ function BooksBudgetEdit({ book, initial, onSave, onClose }) {
     } catch (e) { setBusy(false); setErr((e && e.message) || 'Could not save that budget.'); }
   };
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 64, padding: 16 }} onClick={onClose}>
-      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Edit budget" tabIndex={-1} style={{ ...bkCard, width: 560, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 64, padding: 16, animation: 'lumenScale .2s ease both' }} onClick={onClose}>
+      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Edit budget" tabIndex={-1} style={{ ...bkCard, borderRadius: 20, boxShadow: 'var(--shadow-md)', width: 560, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
         <h3 style={{ margin: '0 0 4px', fontFamily: 'var(--font-display, var(--font-ui))', fontSize: 19 }}>{ed.year ? 'Budget ' + ed.year : 'Budget'}</h3>
         <div style={{ color: 'var(--ink-3)', fontSize: 12.5, marginBottom: 14 }}>A plan, not a posting — this never moves money or changes your ledger. It only shows how spending compares to plan.</div>
         <div style={{ display: 'flex', fontSize: 11.5, color: 'var(--ink-3)', fontWeight: 700, padding: '0 0 4px' }}>
@@ -1145,8 +1149,8 @@ function BooksFundMove({ book, onTransfer, onClose }) {
     } catch (e) { setBusy(false); setErr((e && e.message) || 'Could not move that.'); }
   };
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 66, padding: 16 }} onClick={onClose}>
-      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Move between funds" tabIndex={-1} style={{ ...bkCard, width: 420, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 66, padding: 16, animation: 'lumenScale .2s ease both' }} onClick={onClose}>
+      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Move between funds" tabIndex={-1} style={{ ...bkCard, borderRadius: 20, boxShadow: 'var(--shadow-md)', width: 420, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
         <h3 style={{ margin: '0 0 4px', fontFamily: 'var(--font-display, var(--font-ui))', fontSize: 19 }}>Move between funds</h3>
         <div style={{ color: 'var(--ink-3)', fontSize: 12.5, marginBottom: 14 }}>Moves money from one fund to another. It is neither income nor spending — your totals don’t change.</div>
         {fundList.length < 2
@@ -1179,8 +1183,8 @@ function BooksFundMove({ book, onTransfer, onClose }) {
 function BooksReceiptView({ data, onClose }) {
   const dlgRef = useStewDialog(onClose);   // a11y: Escape + focus
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 68, padding: 16 }} onClick={onClose}>
-      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Receipt" tabIndex={-1} style={{ ...bkCard, maxWidth: '96%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 68, padding: 16, animation: 'lumenScale .2s ease both' }} onClick={onClose}>
+      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Receipt" tabIndex={-1} style={{ ...bkCard, borderRadius: 20, boxShadow: 'var(--shadow-md)', maxWidth: '96%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
         {data === 'pending'
           ? <div style={{ padding: 20, color: 'var(--ink-3)', fontSize: 13.5 }}>The receipt is still arriving from your church’s relay. Give it a moment and try again.</div>
           : <img src={data} alt="Receipt" style={{ display: 'block', maxWidth: '100%', maxHeight: '82vh', borderRadius: 8 }} />}
@@ -1196,8 +1200,8 @@ function BooksDonate({ onGave, onClose }) {
   const copyLn = () => { try { navigator.clipboard.writeText(DONATE.ln).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 1400); } catch (e) {} };
   const dlgRef = useStewDialog(onClose);   // a11y: Escape + focus (dialog semantics on the panel below)
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 70, padding: 16 }} onClick={onClose}>
-      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Keep TrinityOne going" tabIndex={-1} style={{ ...bkCard, width: 400, maxWidth: '100%', outline: 'none' }} onClick={e => e.stopPropagation()}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 70, padding: 16, animation: 'lumenScale .2s ease both' }} onClick={onClose}>
+      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Keep TrinityOne going" tabIndex={-1} style={{ ...bkCard, borderRadius: 20, boxShadow: 'var(--shadow-md)', width: 400, maxWidth: '100%', outline: 'none' }} onClick={e => e.stopPropagation()}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 8 }}><Icon name="gift" size={20} color="var(--clay)" /><h3 style={{ margin: 0, fontFamily: 'var(--font-display, var(--font-ui))', fontSize: 19 }}>Keep TrinityOne going</h3></div>
         <p style={{ color: 'var(--ink)', fontSize: 14, lineHeight: 1.5, margin: '0 0 14px' }}>TrinityOne is free and open — no fees, no lock-in, and your books are always yours. If your church is able, a gift helps cover the shared relays and keep the tools growing. Thank you. 🙏</p>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>{DONATE.suggest.map(a => <span key={a} style={{ border: '1px solid var(--line)', borderRadius: 999, padding: '5px 12px', fontSize: 13, fontWeight: 700, color: 'var(--ink-3)' }}>{a}</span>)}<span style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>or any amount</span></div>
@@ -1341,8 +1345,8 @@ function FinanceImport({ book, F, donors, onPost, onClose }) {
 
   const dlgRef = useStewDialog(onClose);   // a11y: Escape + focus (dialog semantics on the panel below)
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 62, padding: 16 }} onClick={onClose}>
-      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Import a bank statement" tabIndex={-1} style={{ ...bkCard, width: step === 'review' ? 640 : 460, maxWidth: '100%', maxHeight: '92vh', display: 'flex', flexDirection: 'column', outline: 'none' }} onClick={e => e.stopPropagation()}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 62, padding: 16, animation: 'lumenScale .2s ease both' }} onClick={onClose}>
+      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Import a bank statement" tabIndex={-1} style={{ ...bkCard, borderRadius: 20, boxShadow: 'var(--shadow-md)', width: step === 'review' ? 640 : 460, maxWidth: '100%', maxHeight: '92vh', display: 'flex', flexDirection: 'column', outline: 'none' }} onClick={e => e.stopPropagation()}>
         <h3 style={{ margin: '0 0 4px', fontFamily: 'var(--font-display, var(--font-ui))', fontSize: 19 }}>Import a bank statement</h3>
         <div style={{ color: 'var(--ink-3)', fontSize: 12.5, marginBottom: 14 }}>{step === 'upload' ? 'Upload a CSV your bank exported, then confirm the columns.' : 'Check each line, pick a category, then post.'}</div>
 
@@ -1453,8 +1457,8 @@ function BooksTemplateEdit({ book, initial, onSave, onClose }) {
     <button onClick={() => setDir(v)} aria-pressed={dir === v} aria-label={label + (dir === v ? ' (selected)' : '')} style={{ flex: 1, height: 42, border: dir === v ? '2px solid transparent' : '2px dashed var(--line)', borderRadius: 10, cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 800, fontSize: 14, background: dir === v ? (v === 'in' ? 'var(--sage, #6b9b7a)' : 'var(--clay)') : 'transparent', color: dir === v ? '#fff' : 'var(--ink-3)' }}>{(v === 'in' ? '+ ' : '− ') + label}</button>
   );
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 63, padding: 16 }} onClick={onClose}>
-      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Recurring payment" tabIndex={-1} style={{ ...bkCard, width: 420, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 63, padding: 16, animation: 'lumenScale .2s ease both' }} onClick={onClose}>
+      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Recurring payment" tabIndex={-1} style={{ ...bkCard, borderRadius: 20, boxShadow: 'var(--shadow-md)', width: 420, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
         <h3 style={{ margin: '0 0 14px', fontFamily: 'var(--font-display, var(--font-ui))', fontSize: 19 }}>{ed ? 'Edit recurring payment' : 'New recurring payment'}</h3>
         <label style={bkLbl}>Name</label>
         <input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Rent, Insurance, Standing order" style={{ ...bkFld, marginBottom: 12 }} />
@@ -1533,8 +1537,8 @@ function FinanceReconcile({ book, F, today, saved, onSaveReconcile, onClose }) {
   const dlgRef = useStewDialog(onClose);
   const money = (dir, minor) => (dir === 'in' ? '+' : '−') + booksFmt(minor, book);
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 62, padding: 16 }} onClick={onClose}>
-      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Reconcile a bank statement" tabIndex={-1} style={{ ...bkCard, width: 640, maxWidth: '100%', maxHeight: '92vh', display: 'flex', flexDirection: 'column', outline: 'none' }} onClick={e => e.stopPropagation()}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 62, padding: 16, animation: 'lumenScale .2s ease both' }} onClick={onClose}>
+      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Reconcile a bank statement" tabIndex={-1} style={{ ...bkCard, borderRadius: 20, boxShadow: 'var(--shadow-md)', width: 640, maxWidth: '100%', maxHeight: '92vh', display: 'flex', flexDirection: 'column', outline: 'none' }} onClick={e => e.stopPropagation()}>
         <h3 style={{ margin: '0 0 4px', fontFamily: 'var(--font-display, var(--font-ui))', fontSize: 19 }}>Reconcile a bank statement</h3>
         <div style={{ color: 'var(--ink-3)', fontSize: 12.5, marginBottom: 14 }}>{step === 'upload' ? 'Upload the bank statement; we line it up against your ledger.' : 'Tick what matches, and check the closing balance agrees.'}</div>
 
@@ -1807,8 +1811,8 @@ function FinanceShareStatement({ book, F, churchName, accent, logo, banner, canP
 
   const dlgRef = useStewDialog(onClose);
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 64, padding: 16 }} onClick={onClose}>
-      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Share a statement" tabIndex={-1} style={{ ...bkCard, width: 560, maxWidth: '100%', maxHeight: '92vh', display: 'flex', flexDirection: 'column', outline: 'none' }} onClick={e => e.stopPropagation()}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 64, padding: 16, animation: 'lumenScale .2s ease both' }} onClick={onClose}>
+      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Share a statement" tabIndex={-1} style={{ ...bkCard, borderRadius: 20, boxShadow: 'var(--shadow-md)', width: 560, maxWidth: '100%', maxHeight: '92vh', display: 'flex', flexDirection: 'column', outline: 'none' }} onClick={e => e.stopPropagation()}>
         <h3 style={{ margin: '0 0 2px', fontFamily: 'var(--font-display, var(--font-ui))', fontSize: 19 }}>Share a statement</h3>
         <div style={{ color: 'var(--ink-3)', fontSize: 12.5, marginBottom: 14 }}>A summary for a quarter or year — totals only, no names. Review it, then share.</div>
 
@@ -2148,8 +2152,8 @@ function BillRemoveDialog({ book, bill, onConfirm, onClose }) {
     catch (e) { setBusy(false); setErr((e && e.message) || 'Could not remove that bill.'); }
   };
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 66, padding: 16 }} onClick={onClose}>
-      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Remove bill" tabIndex={-1} style={{ ...bkCard, width: 420, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 66, padding: 16, animation: 'lumenScale .2s ease both' }} onClick={onClose}>
+      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label="Remove bill" tabIndex={-1} style={{ ...bkCard, borderRadius: 20, boxShadow: 'var(--shadow-md)', width: 420, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
         <h3 style={{ margin: '0 0 4px', fontFamily: 'var(--font-display, var(--font-ui))', fontSize: 19 }}>Remove this bill?</h3>
         <div style={{ fontSize: 13, color: 'var(--ink-3)', margin: '0 0 12px' }}>Bill{bill.number ? ' ' + bill.number : ''}{bill.supplier ? ' · ' + bill.supplier : ''} · total {booksFmt(total, book)}</div>
         <p style={{ color: 'var(--ink)', fontSize: 13.5, lineHeight: 1.5, margin: '0 0 6px' }}>{paid > 0 ? 'Its recorded payment of ' + booksFmt(paid, book) + ' is reversed, so the bank balance is restored, and the bill is hidden from the list.' : 'The bill is hidden from the list.'}</p>
@@ -2192,8 +2196,8 @@ function BillPaymentDialog({ book, bill, mode, amount0, date0, onConfirm, onClos
     } catch (e) { setBusy(false); setErr((e && e.message) || 'Could not record that payment.'); }
   };
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 66, padding: 16 }} onClick={onClose}>
-      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label={editing ? 'Edit payment' : 'Record payment'} tabIndex={-1} style={{ ...bkCard, width: 420, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
+    <div style={{ position: 'fixed', inset: 0, background: 'rgba(20,24,28,.44)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 66, padding: 16, animation: 'lumenScale .2s ease both' }} onClick={onClose}>
+      <div ref={dlgRef} role="dialog" aria-modal="true" aria-label={editing ? 'Edit payment' : 'Record payment'} tabIndex={-1} style={{ ...bkCard, borderRadius: 20, boxShadow: 'var(--shadow-md)', width: 420, maxWidth: '100%', maxHeight: '92vh', overflow: 'auto', outline: 'none' }} onClick={e => e.stopPropagation()}>
         <h3 style={{ margin: '0 0 4px', fontFamily: 'var(--font-display, var(--font-ui))', fontSize: 19 }}>{editing ? 'Edit payment' : 'Record payment'}</h3>
         <div style={{ fontSize: 13, color: 'var(--ink-3)', margin: '0 0 14px' }}>Bill{bill.number ? ' ' + bill.number : ''}{bill.supplier ? ' · ' + bill.supplier : ''} · total {booksFmt(total, book)}{!editing && outstanding > 0 && outstanding !== total ? ' · ' + booksFmt(outstanding, book) + ' outstanding' : ''}</div>
         {editing ? <div style={{ fontSize: 12.5, color: 'var(--ink-3)', margin: '-8px 0 12px', lineHeight: 1.45 }}>The recorded payment is reversed and this one posted in its place — both stay in the ledger.</div> : null}
@@ -2429,6 +2433,8 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
   }, [_bIdv, _bConn]);
   const [bookErrors, setBookErrors] = React.useState([]);
   const [bookLoading, setBookLoading] = React.useState(true);   // show a preloader until the finance subscription's first delivery (seed OR relay) lands this mount
+  const [chartHov, setChartHov] = React.useState(null);
+  const [showShortcuts, setShowShortcuts] = React.useState(false);
   const [recording, setRecording] = React.useState(false);   // null|true for a fresh entry, or a {initial} prefill for a correction
   const [paying, setPaying] = React.useState(null);        // bill payment dialog: null closed · {bill, mode:'pay'|'edit', amount0, date0, reverseSeqs}
   const [removing, setRemoving] = React.useState(null);    // bill REMOVE (void) confirm dialog: null closed · {bill}
@@ -2438,6 +2444,18 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
   const [_localTab, _localSetTab] = React.useState('transactions');   // fallback when called without lifted tab state (full Steward console)
   const [_localMoreOpen, _localSetMoreOpen] = React.useState(false);  // fallback: tab strip "More" popover
   const tab = finTab !== undefined ? finTab : _localTab, setTab = setFinTab || _localSetTab, moreOpen = finMoreOpen !== undefined ? finMoreOpen : _localMoreOpen, setMoreOpen = setFinMoreOpen || _localSetMoreOpen;
+  React.useEffect(() => {
+    const handler = (e) => {
+      const t = e.target || {};
+      if (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return;
+      if (e.key === 'n' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); setRecording(true); }
+      if (e.key === '/' && tab === 'transactions') { e.preventDefault(); const el = document.querySelector('[data-fin-tx-search]'); if (el) el.focus(); }
+      if (e.key === '?') { setShowShortcuts(sh => !sh); }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const keys = FIN_TABS.map(t => t.key); const i = keys.indexOf(tab); if (i < 0) return; const next = e.key === 'ArrowLeft' ? (i > 0 ? i - 1 : keys.length - 1) : (i < keys.length - 1 ? i + 1 : 0); e.preventDefault(); setTab(keys[next]); }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [tab]);
   const _tabStripLifted = finTab !== undefined;
   const narrow = (typeof useStewNarrow === 'function') ? useStewNarrow() : false;
   const _tabRef = React.useRef(tab); _tabRef.current = tab;                 // the effect below has [] deps, so it reads the live tab through this
@@ -3290,9 +3308,47 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
   }, [tick, fyStart]);
   const bank = React.useMemo(() => F.trialBalance(book), [tick]).rows.find(r => r.account === 'bank');
   const cash = bank ? bank.debit - bank.credit : 0;
-  const recent = React.useMemo(() => book.journal.slice(-16).reverse(), [tick]);
+  const [txSearch, setTxSearch] = React.useState('');
+  const [txDateRange, setTxDateRange] = React.useState('all');  // 'month' | 'quarter' | 'year' | 'all'
+  const [txAcctFilter, setTxAcctFilter] = React.useState('');   // account id or ''
+  const [txPage, setTxPage] = React.useState(0);
+  const TX_PAGE_SIZE = 50;
+  React.useEffect(() => { setTxPage(0); }, [txSearch, txAcctFilter, txDateRange]);
+  const txFiltered = React.useMemo(() => {
+    let items = book.journal.slice().reverse();
+    if (txSearch) {
+      const q = txSearch.toLowerCase();
+      items = items.filter(e => {
+        const v = booksEntryView(book, e);
+        return (v.memo && v.memo.toLowerCase().includes(q)) ||
+               (v.category && v.category.toLowerCase().includes(q)) ||
+               booksFmt(v.amount, book).includes(q);
+      });
+    }
+    if (txAcctFilter) {
+      items = items.filter(e => e.postings.some(p => p.account === txAcctFilter));
+    }
+    if (txDateRange !== 'all') {
+      const now = new Date();
+      let from;
+      if (txDateRange === 'month') { from = new Date(now.getFullYear(), now.getMonth(), 1); }
+      else if (txDateRange === 'quarter') { const qm = now.getMonth() - (now.getMonth() % 3); from = new Date(now.getFullYear(), qm, 1); }
+      else if (txDateRange === 'year') { from = new Date(now.getFullYear(), 0, 1); }
+      if (from) {
+        const fromISO = from.getFullYear() + '-' + String(from.getMonth() + 1).padStart(2, '0') + '-' + String(from.getDate()).padStart(2, '0');
+        items = items.filter(e => e.date >= fromISO);
+      }
+    }
+    return items;
+  }, [tick, txSearch, txAcctFilter, txDateRange]);
+  const txPageCount = Math.max(1, Math.ceil(txFiltered.length / TX_PAGE_SIZE));
+  const txPageClamped = Math.min(txPage, txPageCount - 1);
+  const txVisible = txFiltered.slice(txPageClamped * TX_PAGE_SIZE, (txPageClamped + 1) * TX_PAGE_SIZE);
   // PERF (#2 wiring): one journal pass per list instead of a per-row walk (invoiceStatus/billStatus were O(rows × journal)).
   // Gated on the active tab so the pass runs only for the tab on screen; keyed on `tick` + the side-doc list + the local day.
+  // Dashboard (summary tab): what is still owed TO the church and BY it. Voided bills are not owed.
+  const openInvs = React.useMemo(() => (F.openInvoices ? F.openInvoices(invoices, book.journal, booksTodayISO()) : []), [tick, invoices]);
+  const openBls = React.useMemo(() => (F.openBills ? F.openBills(bills.filter(b => !b.voided), book.journal, booksTodayISO()) : []), [tick, bills]);
   const invoiceStatusMap = React.useMemo(() => (tab === 'invoices' && F.invoiceStatuses) ? F.invoiceStatuses(invoices, book.journal, booksTodayISO()) : null, [tick, tab, invoices, booksTodayISO()]);
   const billStatusMap = React.useMemo(() => (tab === 'bills' && F.billStatuses) ? F.billStatuses(bills, book.journal, booksTodayISO()) : null, [tick, tab, bills, booksTodayISO()]);
   // ORPHAN bills (CLAUDE.md "a control must not report work it did not do"): a bill whose RECEIVE entry is absent
@@ -3369,10 +3425,11 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
     catch (e) { setRptFlash((e && e.message) || 'Could not save the report on this device.'); }
   };
 
-  const stat = (label, val, tone) => (
-    <div role="group" aria-label={label} style={{ ...bkCard, flex: 1, minWidth: 150 }}>
-      <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '.5px' }}>{label}</div>
+  const stat = (label, val, tone, tintBg) => (
+    <div role="group" aria-label={label} data-fin-stat style={{ ...bkCard, flex: 1, minWidth: 150, background: tintBg || 'var(--surface)' }}>
+      <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '.5px', fontFamily: 'var(--font-ui)' }}>{label}</div>
       <div style={{ fontSize: 25, fontWeight: 800, marginTop: 6, color: tone || 'var(--ink)', fontFamily: 'var(--font-display, var(--font-ui))', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{val}</div>
+      <div style={{ fontSize: 11, color: 'var(--ink-3)', marginTop: 4 }} data-fin-trend>Year to date</div>
     </div>
   );
 
@@ -3408,18 +3465,20 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
           {DONATE_ON && <button onClick={() => setDonate(true)} title="Support TrinityOne — a gift helps cover the shared relays" className="sk-btn" style={{ padding: '10px 14px', fontSize: 13, border: '1px solid var(--line)', background: 'transparent', color: 'var(--ink-3)' }}><Icon name="gift" size={15} color="var(--clay)" /> Support the project</button>}
         </div>
       </div>}
-      {_tabStripLifted && !actionsOpen && <button onClick={() => setActionsOpen(true)} aria-label="Open actions" style={{
+      {_tabStripLifted && !narrow && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
+        <button onClick={() => setImporting(true)} title="Bring in transactions from a bank statement file" disabled={bookErrors.length > 0} className="sk-btn" style={{ padding: '10px 16px', fontSize: 14, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', opacity: bookErrors.length ? 0.5 : 1 }}><Icon name="receipt" size={16} color="var(--ink)" /> Import statement</button>
+        <button onClick={() => setReconciling({})} title="Reconcile a bank statement against your ledger and check the closing balance" disabled={bookErrors.length > 0} className="sk-btn" style={{ padding: '10px 16px', fontSize: 14, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', opacity: bookErrors.length ? 0.5 : 1 }}><Icon name="check" size={16} color="var(--ink)" /> Reconcile</button>
+        <button onClick={() => setRecording(true)} title="Record a gift or an expense by hand" disabled={bookErrors.length > 0} className="sk-btn sk-btn--clay" style={{ padding: '10px 16px', fontSize: 14, opacity: bookErrors.length ? 0.5 : 1 }}><Icon name="plus" size={16} color="var(--on-clay)" /> Record a transaction</button>
+        <button onClick={() => setSharing(true)} title="Choose what to share and send a statement to members" className="sk-btn" style={{ padding: '10px 16px', fontSize: 14, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)' }}><Icon name="share" size={16} color="var(--ink)" /> Share statement</button>
+      </div>}
+      {_tabStripLifted && narrow && !actionsOpen && <button onClick={() => setActionsOpen(true)} aria-label="Open actions" style={{
         position: 'fixed', right: 0, top: '40%', zIndex: 18, border: 'none', cursor: 'pointer',
         background: 'var(--clay)', color: 'var(--on-clay, #fff)', padding: '14px 0', width: 36, minHeight: 44, borderRadius: '13px 0 0 13px',
         boxShadow: '0 6px 18px rgba(34,28,16,.18)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
       }}>
-        {/* Word only, centred both ways. The icon + gap + letter-spacing were what left the word sitting off-centre
-            with empty space: letter-spacing puts a trailing gap in the span's layout box, and the old marginTop
-            cancelled it on the wrong side once the span is turned 180deg. No letter-spacing, so nothing to cancel;
-            lineHeight 1 keeps the vertical box exactly one em wide; the pill is content-sized (padding only). */}
         <span style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)', fontSize: 11, lineHeight: 1, fontWeight: 800, whiteSpace: 'nowrap', fontFamily: 'var(--font-ui)' }}>ACTIONS</span>
       </button>}
-      {_tabStripLifted && actionsOpen ? <>
+      {_tabStripLifted && narrow && actionsOpen ? <>
         <div onClick={() => setActionsOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 39 }} />
         <div style={{ position: 'fixed', right: 0, top: '40%', zIndex: 40, minWidth: 200, background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: '12px 0 0 12px', boxShadow: '0 8px 24px rgba(0,0,0,.18)', padding: '4px 0', animation: 'finDrawerFade .15s ease' }}>
           <button onClick={() => { setActionsOpen(false); setImporting(true); }} disabled={bookErrors.length > 0} style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', padding: '12px 16px', minHeight: 44, border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontSize: 14, color: 'var(--ink)', opacity: bookErrors.length ? 0.5 : 1 }}><Icon name="receipt" size={16} color="var(--ink)" /> Import statement</button>
@@ -3436,12 +3495,12 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
       {(!_tabStripLifted || tab === 'summary') ? <>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
           {stat('In the bank', booksFmt(cash, book))}
-          {stat('Income this year', booksFmt(ie.income, book), 'var(--sage, #4f7a5e)')}
-          {stat('Spending this year', booksFmt(ie.expenditure, book), 'var(--clay-deep, #b4462f)')}
-          {stat('Surplus this year', booksFmt(ie.surplus, book), ie.surplus < 0 ? 'var(--clay-deep, #b4462f)' : 'var(--sage, #4f7a5e)')}
+          {stat('Income this year', booksFmt(ie.income, book), 'var(--sage, #4f7a5e)', 'color-mix(in oklab, var(--sage) 6%, var(--surface))')}
+          {stat('Spending this year', booksFmt(ie.expenditure, book), 'var(--clay-deep, #b4462f)', 'color-mix(in oklab, var(--clay) 6%, var(--surface))')}
+          {stat('Surplus this year', booksFmt(ie.surplus, book), ie.surplus < 0 ? 'var(--clay-deep, #b4462f)' : 'var(--sage, #4f7a5e)', ie.surplus < 0 ? 'color-mix(in oklab, var(--clay) 6%, var(--surface))' : 'color-mix(in oklab, var(--sage) 6%, var(--surface))')}
         </div>
         <div style={{ ...bkCard, marginBottom: 16 }}>
-          <div style={{ fontWeight: 800, marginBottom: 10, fontFamily: 'var(--font-display, var(--font-ui))', fontSize: 16 }}>Funds</div>
+          <div style={{ ...bkSection, margin: '0 0 10px' }}>Funds</div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             {funds.map(f => (
               <div key={f.fund} style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '10px 14px', minWidth: 150 }}>
@@ -3451,15 +3510,15 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
             ))}
           </div>
         </div>
-        {monthlyIE.length > 0 && window.stewIsFinanceApp && window.stewIsFinanceApp() && (() => {
+        {monthlyIE.length > 0 && (() => {
           const max = Math.max(1, ...monthlyIE.map(m => Math.max(m.income, m.spending)));
           const W = 320, H = 200, padL = 8, padR = 8, padT = 24, padB = 32;
           const cw = (W - padL - padR) / monthlyIE.length;
           const bw = Math.min(cw * 0.35, 18);
           const ch = H - padT - padB;
           return (
-            <div style={{ ...bkCard, marginBottom: 16 }}>
-              <div style={{ fontWeight: 800, marginBottom: 10, fontFamily: 'var(--font-display, var(--font-ui))', fontSize: 16 }}>Income vs Spending</div>
+            <div style={{ ...bkCard, marginBottom: 16, maxWidth: 600 }}>
+              <div style={{ ...bkSection, margin: '0 0 10px' }}>Income vs Spending</div>
               <div style={{ display: 'flex', gap: 16, fontSize: 12, marginBottom: 8 }}>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><span style={{ width: 12, height: 12, borderRadius: 3, background: 'var(--sage, #4f7a5e)', flexShrink: 0 }} /> Income</span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}><span style={{ width: 12, height: 12, borderRadius: 3, background: 'var(--clay-deep, #b4462f)', flexShrink: 0 }} /> Spending</span>
@@ -3469,10 +3528,14 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
                   const x = padL + i * cw + cw / 2;
                   const ih = (m.income / max) * ch;
                   const sh = (m.spending / max) * ch;
-                  return React.createElement('g', { key: m.month },
-                    React.createElement('rect', { x: x - bw - 1, y: padT + ch - ih, width: bw, height: ih, rx: 3, fill: 'var(--sage, #4f7a5e)' }),
-                    React.createElement('rect', { x: x + 1, y: padT + ch - sh, width: bw, height: sh, rx: 3, fill: 'var(--clay-deep, #b4462f)' }),
-                    React.createElement('text', { x: x, y: H - 8, textAnchor: 'middle', style: { fontSize: 10, fill: 'var(--ink-3)', fontFamily: 'var(--font-ui)' } }, m.label)
+                  return React.createElement('g', { key: m.month, onMouseEnter: () => setChartHov(i), onMouseLeave: () => setChartHov(null), style: { cursor: 'default' } },
+                    React.createElement('rect', { x: padL + i * cw, y: 0, width: cw, height: H, fill: 'transparent' }),
+                    React.createElement('rect', { x: x - bw - 1, y: padT + ch - ih, width: bw, height: ih, rx: 3, fill: 'var(--sage, #4f7a5e)', opacity: chartHov != null && chartHov !== i ? 0.3 : 1, style: { transition: 'opacity .15s' } }),
+                    React.createElement('rect', { x: x + 1, y: padT + ch - sh, width: bw, height: sh, rx: 3, fill: 'var(--clay-deep, #b4462f)', opacity: chartHov != null && chartHov !== i ? 0.3 : 1, style: { transition: 'opacity .15s' } }),
+                    React.createElement('text', { x: x, y: H - 8, textAnchor: 'middle', style: { fontSize: 10, fill: 'var(--ink-3)', fontFamily: 'var(--font-ui)' } }, m.label),
+                    chartHov === i ? React.createElement('g', null,
+                      React.createElement('text', { x: x, y: Math.min(padT + ch - ih, padT + ch - sh) - 10, textAnchor: 'middle', style: { fontSize: 10, fontWeight: 700, fill: 'var(--ink)', fontFamily: 'var(--font-ui)' } }, booksFmt(m.income, book) + ' / ' + booksFmt(m.spending, book))
+                    ) : null
                   );
                 })}
                 <line x1={padL} y1={padT + ch} x2={W - padR} y2={padT + ch} stroke="var(--line)" strokeWidth="1" />
@@ -3481,23 +3544,90 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
             </div>
           );
         })()}
+        {(openInvs.length > 0 || openBls.length > 0) && <div style={{ display: 'grid', gridTemplateColumns: narrow ? '1fr' : '1fr 1fr', gap: 12, marginBottom: 16 }}>
+          <button data-fin-to-collect onClick={() => setTab('invoices')} style={{ ...bkCard, cursor: 'pointer', textAlign: 'left', border: '1px solid var(--line)' }}>
+            <div style={{ ...bkDashLbl, margin: '0 0 6px' }}>To collect</div>
+            {openInvs.length > 0 ? <>
+              <div style={{ fontSize: 22, fontWeight: 800, fontFamily: 'var(--font-display, var(--font-ui))', color: 'var(--sage, #4f7a5e)' }}>{booksFmt(openInvs.reduce((s, x) => s + x.outstanding, 0), book)}</div>
+              <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 4 }}>{openInvs.length} open invoice{openInvs.length !== 1 ? 's' : ''}{openInvs.length > 0 ? ' · oldest due ' + openInvs.reduce((o, x) => !o || x.invoice.due < o ? x.invoice.due : o, '') : ''}</div>
+            </> : <div style={{ fontSize: 13, color: 'var(--ink-3)' }}>No outstanding invoices</div>}
+          </button>
+          <button data-fin-to-pay onClick={() => setTab('bills')} style={{ ...bkCard, cursor: 'pointer', textAlign: 'left', border: '1px solid var(--line)' }}>
+            <div style={{ ...bkDashLbl, margin: '0 0 6px' }}>To pay</div>
+            {openBls.length > 0 ? <>
+              <div style={{ fontSize: 22, fontWeight: 800, fontFamily: 'var(--font-display, var(--font-ui))', color: 'var(--clay-deep, #b4462f)' }}>{booksFmt(openBls.reduce((s, x) => s + x.outstanding, 0), book)}</div>
+              <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 4 }}>{openBls.length} open bill{openBls.length !== 1 ? 's' : ''}{openBls.length > 0 ? ' · next due ' + openBls.reduce((n, x) => !n || x.bill.due < n ? x.bill.due : n, '') : ''}</div>
+            </> : <div style={{ fontSize: 13, color: 'var(--ink-3)' }}>No outstanding bills</div>}
+          </button>
+        </div>}
+        {book.journal.length > 0 && <div style={{ ...bkCard, marginBottom: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <div style={{ ...bkDashLbl, margin: 0 }}>Recent activity</div>
+            <button onClick={() => setTab('transactions')} style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12, color: 'var(--clay)', padding: 0 }}>See all →</button>
+          </div>
+          {book.journal.slice(-5).reverse().map(e => { const v = booksEntryView(book, e); return (
+            <div key={e.seq} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '7px 0', borderTop: '1px solid var(--line)', fontSize: 13 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ fontWeight: 600 }}>{v.category}</span>
+                {v.memo ? <span style={{ color: 'var(--ink-3)', fontWeight: 400 }}> · {v.memo}</span> : null}
+              </div>
+              <div style={{ fontWeight: 700, color: v.isTransfer ? 'var(--ink-3)' : (v.inflow ? 'var(--sage, #4f7a5e)' : 'var(--clay-deep, #b4462f)'), whiteSpace: 'nowrap', marginLeft: 12 }}>{v.isTransfer ? '' : (v.inflow ? '+' : '−')}{booksFmt(v.amount, book)}</div>
+            </div>
+          ); })}
+        </div>}
       </> : null}
 
       {!_tabStripLifted && <FinTabStrip tab={tab} setTab={setTab} moreOpen={moreOpen} setMoreOpen={setMoreOpen} />}
 
       {/* ── TRANSACTIONS tab (default): recent transactions, then the Recurring-payments collapsible ── */}
-      {tab === 'transactions' && <div style={{ ...bkCard, marginBottom: 16 }}>
+      {tab === 'transactions' && <div data-fin-tx-list style={{ ...bkCard, marginBottom: 16, animation: 'lumenFade .25s ease both' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-          <div style={{ fontWeight: 800, fontFamily: 'var(--font-display, var(--font-ui))', fontSize: 16 }}>Recent transactions</div>
+          <div style={{ ...bkSection, margin: 0 }}>Transactions{txFiltered.length !== book.journal.length ? <span style={{ fontWeight: 400, fontSize: 13, color: 'var(--ink-3)', marginLeft: 8 }}>{txFiltered.length} of {book.journal.length}</span> : <span style={{ fontWeight: 400, fontSize: 13, color: 'var(--ink-3)', marginLeft: 8 }}>{book.journal.length}</span>}</div>
           <div style={{ display: 'flex', gap: 8 }}>
             {/* Share statement moved to the Finance header (reachable from any tab); only Export CSV stays here. */}
-            <button onClick={exportCsv} title="Download all transactions as a spreadsheet (CSV) file" style={{ border: '1px solid var(--line)', background: 'transparent', borderRadius: 9, padding: '6px 11px', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12.5, color: 'var(--ink)', minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>Export CSV</button>
+            <button onClick={exportCsv} title="Download all transactions as a spreadsheet (CSV) file" style={{ ...bkRowBtn, border: '1px solid var(--line)', background: 'transparent', borderRadius: 9, padding: '6px 11px', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12.5, color: 'var(--ink)', minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>Export CSV</button>
           </div>
         </div>
         {exported ? <div role="status" style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--ink-2)', margin: '-4px 0 10px' }}>{exported}</div> : null}
-        {recent.length === 0 && <div style={{ color: 'var(--ink-3)', fontSize: 14, padding: '10px 0' }}>No transactions yet — record your first with the button above.</div>}
-        {recent.map(e => { const v = booksEntryView(book, e); return (
-          <div key={e.seq} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 0', borderTop: '1px solid var(--line)', flexWrap: 'wrap' }}>
+        <div data-fin-tx-filters style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12, alignItems: 'center' }}>
+          <input
+            type="text"
+            data-fin-tx-search
+            placeholder="Search transactions…"
+            value={txSearch}
+            onChange={e => setTxSearch(e.target.value)}
+            style={{ ...bkFld, flex: 1, minWidth: 160, height: 38, fontSize: 13 }}
+          />
+          <select
+            value={txDateRange}
+            onChange={e => setTxDateRange(e.target.value)}
+            style={{ ...bkFld, flex: 'none', width: 'auto', minWidth: 120, height: 38, fontSize: 13, cursor: 'pointer' }}
+          >
+            <option value="all">All dates</option>
+            <option value="month">This month</option>
+            <option value="quarter">This quarter</option>
+            <option value="year">This year</option>
+          </select>
+          <select
+            value={txAcctFilter}
+            onChange={e => setTxAcctFilter(e.target.value)}
+            style={{ ...bkFld, flex: 'none', width: 'auto', minWidth: 140, height: 38, fontSize: 13, cursor: 'pointer' }}
+          >
+            <option value="">All accounts</option>
+            {[...book.accounts.values()].sort((a, b) => (a.code || '').localeCompare(b.code || '')).map(a =>
+              <option key={a.id} value={a.id}>{a.name}</option>
+            )}
+          </select>
+        </div>
+        {!narrow && <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 0', borderBottom: '2px solid var(--line)', fontSize: 11.5, fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '.5px' }}>
+          <div style={{ flex: 1, minWidth: 0 }}>Description</div>
+          <div style={{ width: 100, textAlign: 'right', flexShrink: 0 }}>Amount</div>
+          <div style={{ width: 140, textAlign: 'right', flexShrink: 0 }}>Actions</div>
+        </div>}
+        {txVisible.length === 0 && txFiltered.length === 0 && book.journal.length === 0 && <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--ink-3)', animation: 'lumenFade .3s ease both' }}><div style={{ fontSize: 32, marginBottom: 16, opacity: 0.5 }}>📒</div><div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>No transactions yet</div><div style={{ fontSize: 13, lineHeight: 1.5, maxWidth: 320, margin: '0 auto' }}>Record your first transaction to start tracking income and spending.</div></div>}
+        {txFiltered.length === 0 && book.journal.length > 0 && <div style={{ color: 'var(--ink-3)', fontSize: 14, padding: '10px 0' }}>No transactions match your filters.</div>}
+        {txVisible.map((e, idx) => { const v = booksEntryView(book, e); return (
+          <div key={e.seq} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 0', borderTop: '1px solid var(--line)', flexWrap: 'wrap', background: idx % 2 === 0 ? 'transparent' : 'color-mix(in oklab, var(--paper) 50%, var(--surface))' }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontWeight: 700, fontSize: 14, textDecoration: v.wasReversed ? 'line-through' : 'none', opacity: v.wasReversed ? .6 : 1 }}>{v.category}{v.memo ? <span style={{ color: 'var(--ink-3)', fontWeight: 400 }}> · {v.memo}</span> : ''}{v.wasReversed ? <span style={{ color: 'var(--ink-3)', fontWeight: 400, fontSize: 12, marginLeft: 6 }}>reversed</span> : ''}</div>
               <div style={{ fontSize: 12, color: 'var(--ink-3)' }}>{v.date}{v.fund && v.fund !== 'general' ? ' · ' + ((book.funds.get(v.fund) || {}).name || v.fund) : ''}</div>
@@ -3514,17 +3644,22 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
             {!v.isReversal && !v.wasReversed && <button title="Reverse this entry" aria-label="Reverse this entry" onClick={() => setPendingReverse(e.seq)} style={{ ...bkRowIconBtn, border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--ink-3)', fontSize: 15, padding: 4 }}>↩</button>}
           </div>
         ); })}
+        {txPageCount > 1 && <div data-fin-tx-pagination style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 12, padding: '14px 0 4px', borderTop: '1px solid var(--line)' }}>
+          <button onClick={() => setTxPage(p => Math.max(0, p - 1))} disabled={txPageClamped === 0} style={{ ...bkRowBtn, border: '1px solid var(--line)', background: 'transparent', borderRadius: 8, padding: '0 14px', cursor: txPageClamped === 0 ? 'default' : 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 13, color: 'var(--ink)', opacity: txPageClamped === 0 ? 0.4 : 1 }}>Previous</button>
+          <span style={{ fontSize: 13, color: 'var(--ink-3)', fontFamily: 'var(--font-ui)' }}>Page {txPageClamped + 1} of {txPageCount}</span>
+          <button onClick={() => setTxPage(p => Math.min(txPageCount - 1, p + 1))} disabled={txPageClamped >= txPageCount - 1} style={{ ...bkRowBtn, border: '1px solid var(--line)', background: 'transparent', borderRadius: 8, padding: '0 14px', cursor: txPageClamped >= txPageCount - 1 ? 'default' : 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 13, color: 'var(--ink)', opacity: txPageClamped >= txPageCount - 1 ? 0.4 : 1 }}>Next</button>
+        </div>}
       </div>}
       {pendingReverse != null ? <window.SkConfirm icon="refresh" title="Reverse this entry?" body="It posts a matching reversal, which members see on shared statements. The original stays in the ledger." confirmLabel="Reverse" onConfirm={() => { undo(pendingReverse); setPendingReverse(null); }} onCancel={() => setPendingReverse(null)} /> : null}
 
-      {tab === 'transactions' && <div style={{ ...bkCard, marginBottom: 16 }}>
+      {tab === 'transactions' && <div style={{ ...bkCard, marginBottom: 16, animation: 'lumenFade .25s ease both' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <button onClick={() => setRecurringOpen(r => !r)} title="Show or hide standing orders and other repeating payments" style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontWeight: 800, fontFamily: 'var(--font-display, var(--font-ui))', fontSize: 16, color: 'var(--ink)', padding: 0 }}>{recurringOpen ? '▾' : '▸'} Recurring payments</button>
+          <button onClick={() => setRecurringOpen(r => !r)} title="Show or hide standing orders and other repeating payments" style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontWeight: bkSection.fontWeight, fontFamily: bkSection.fontFamily, fontSize: bkSection.fontSize, color: 'var(--ink)', padding: 0 }}>{recurringOpen ? '▾' : '▸'} Recurring payments</button>
           {recurringOpen && <button onClick={() => setTplEditing({})} title="Create a new recurring payment" style={{ border: '1px solid var(--line)', background: 'transparent', borderRadius: 8, padding: '5px 10px', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12, color: 'var(--ink)', minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>+ Add recurring</button>}
         </div>
         {recurringOpen && (
           <div style={{ marginTop: 12 }}>
-            {templates.length === 0 && <div style={{ color: 'var(--ink-3)', fontSize: 13.5, padding: '4px 0' }}>No recurring payments yet. Add a standing order or direct debit, then post it each month in one tap.</div>}
+            {templates.length === 0 && <div style={{ textAlign: 'center', padding: '32px 20px', color: 'var(--ink-3)', animation: 'lumenFade .3s ease both' }}><div style={{ fontSize: 32, marginBottom: 8, opacity: 0.5 }}>🔁</div><div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>No recurring payments</div><div style={{ fontSize: 13, lineHeight: 1.5, maxWidth: 320, margin: '0 auto' }}>Add a standing order or direct debit, then post it each month in one tap.</div></div>}
             {templates.map(t => {
               const acct = book.accounts.get(t.account);
               const postedThisMonth = F.importedKeys(book).has(F.templateImportKey(t.id, thisMonth));
@@ -3544,7 +3679,7 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
       </div>}
 
       {/* ── REPORTS tab ── */}
-      {tab === 'reports' && <div style={{ ...bkCard, marginBottom: 16 }}>
+      {tab === 'reports' && <div style={{ ...bkCard, marginBottom: 16, animation: 'lumenFade .25s ease both' }}>
         {(() => {
           const m = rptModel;
           const chip = (active, onClick, label, key) => (
@@ -3556,13 +3691,33 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
               <span>{label}</span><span style={{ fontWeight: bold ? 800 : 700 }}>{booksFmt(val, book)}</span>
             </div>
           );
+          const rptLine = (label, val, opts = {}) => {
+            const { bold, indent, rule, doubleRule, accountId } = opts;
+            return (
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5, padding: '4px 0',
+                fontWeight: bold ? 800 : 400, paddingLeft: indent ? 20 : 0,
+                borderTop: rule ? '1px solid var(--line)' : 'none',
+                borderBottom: doubleRule ? '3px double var(--ink-2)' : 'none',
+                marginTop: rule || doubleRule ? 4 : 0 }}>
+                {accountId ? <button onClick={() => { setTxAcctFilter(accountId); setTab('transactions'); }} style={{ border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: 'inherit', fontSize: 'inherit', fontWeight: 'inherit', color: 'var(--clay)', padding: 0, textDecoration: 'underline', textDecorationColor: 'color-mix(in oklab, var(--clay) 40%, transparent)', textAlign: 'left' }}>{label}</button> : <span>{label}</span>}
+                <span style={{ fontWeight: bold ? 800 : 700, fontFamily: 'var(--font-ui)', fontVariantNumeric: 'tabular-nums' }}>{booksFmt(val, book)}</span>
+              </div>
+            );
+          };
+          const sectionHead = (title) => (
+            <div style={{ fontWeight: 800, fontSize: 13, fontFamily: 'var(--font-display, var(--font-ui))', color: 'var(--ink)', textTransform: 'uppercase', letterSpacing: '.5px', borderBottom: '2px solid var(--ink-2)', padding: '12px 0 4px', marginTop: 16, marginBottom: 2 }}>{title}</div>
+          );
           const kindOf = r => r.kind === 'restricted' ? ' · restricted' : r.kind === 'designated' ? ' · designated' : '';
           return (
           <div style={{ marginTop: 12 }}>
-            <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', marginBottom: 9 }}>
+            <style>{`@media print {
+  [data-fin-report-print-hide] { display: none !important; }
+  body { background: white !important; }
+}`}</style>
+            <div data-fin-report-print-hide style={{ display: 'flex', gap: 7, flexWrap: 'wrap', marginBottom: 9 }}>
               {FIN_REPORT_PRESETS.map(p => chip(rptPreset === p.key, () => setRptPreset(p.key), p.label, p.key))}
             </div>
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 12 }}>
+            <div data-fin-report-print-hide style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 12 }}>
               <div style={{ flex: '0 0 auto' }}>
                 <label style={bkLbl}>Period</label>
                 <select value={rptPeriod} onChange={e => setRptPeriod(e.target.value)} aria-label="Report period" style={{ ...bkFld, width: 'auto', minWidth: 170 }}>
@@ -3589,13 +3744,29 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
             <div style={{ fontWeight: 800, fontSize: 14, margin: '2px 0 2px', fontFamily: 'var(--font-display, var(--font-ui))' }}>{rptDef.label}</div>
             <div style={{ color: 'var(--ink-3)', fontSize: 12.5, marginBottom: 8 }}>{rptRange.label}</div>
 
-            {m.summary && (<div style={{ marginBottom: 8 }}>
-              {line('Total income', m.summary.income)}{line('Total spending', m.summary.expenditure)}{line(m.summary.surplus < 0 ? 'Deficit' : 'Surplus', m.summary.surplus, true)}
+            {m.summary && (<div style={{ marginBottom: 12 }}>
+              {rptLine('Total income', m.summary.income)}
+              {rptLine('Total expenditure', m.summary.expenditure)}
+              {rptLine(m.summary.surplus < 0 ? 'Deficit' : 'Surplus', m.summary.surplus, { bold: true, rule: true })}
             </div>)}
-            {m.income && m.income.length ? <div style={{ marginBottom: 8 }}><div style={{ ...bkLbl, margin: '6px 0 2px' }}>Income by category</div>{m.income.map(r => <div key={r.account}>{line(r.name, r.amount)}</div>)}</div> : null}
-            {m.spending && m.spending.length ? <div style={{ marginBottom: 8 }}><div style={{ ...bkLbl, margin: '6px 0 2px' }}>Spending by category</div>{m.spending.map(r => <div key={r.account}>{line(r.name, r.amount)}</div>)}</div> : null}
-            {m.givingFund && m.givingFund.length ? <div style={{ marginBottom: 8 }}><div style={{ ...bkLbl, margin: '6px 0 2px' }}>Giving by fund</div>{m.givingFund.map(r => <div key={r.fund}>{line(r.name + kindOf(r), r.amount)}</div>)}</div> : null}
-            {m.funds && m.funds.length ? <div style={{ marginBottom: 8 }}><div style={{ ...bkLbl, margin: '6px 0 2px' }}>Fund balances (closing)</div>{m.funds.map(r => <div key={r.fund}>{line(r.name + kindOf(r), r.balance)}</div>)}</div> : null}
+            {m.income && m.income.length ? <div style={{ marginBottom: 12 }}>
+              {sectionHead('Income')}
+              {m.income.map(r => <div key={r.account}>{rptLine(r.name, r.amount, { indent: true, accountId: r.account })}</div>)}
+              {rptLine('Total income', m.summary ? m.summary.income : m.income.reduce((s, r) => s + r.amount, 0), { bold: true, rule: true })}
+            </div> : null}
+            {m.spending && m.spending.length ? <div style={{ marginBottom: 12 }}>
+              {sectionHead('Expenditure')}
+              {m.spending.map(r => <div key={r.account}>{rptLine(r.name, r.amount, { indent: true, accountId: r.account })}</div>)}
+              {rptLine('Total expenditure', m.summary ? m.summary.expenditure : m.spending.reduce((s, r) => s + r.amount, 0), { bold: true, rule: true })}
+            </div> : null}
+            {m.givingFund && m.givingFund.length ? <div style={{ marginBottom: 12 }}>
+              {sectionHead('Giving by fund')}
+              {m.givingFund.map(r => <div key={r.fund}>{rptLine(r.name + kindOf(r), r.amount, { indent: true })}</div>)}
+            </div> : null}
+            {m.funds && m.funds.length ? <div style={{ marginBottom: 12 }}>
+              {sectionHead('Fund balances')}
+              {m.funds.map(r => <div key={r.fund}>{rptLine(r.name + kindOf(r), r.balance, { indent: true })}</div>)}
+            </div> : null}
             {m.fundMovements && m.fundMovements.length ? (
               <div style={{ marginBottom: 8 }}>
                 <div style={{ ...bkLbl, margin: '6px 0 4px' }}>Fund movements</div>
@@ -3626,22 +3797,32 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
               </div>
             ) : null}
             {m.receipts ? (() => { const rp = m.receipts; return (
-              <div style={{ marginBottom: 8 }}>
-                <div style={{ ...bkLbl, margin: '6px 0 2px' }}>Receipts</div>
-                {rp.receipts.map(r => <div key={r.account}>{line(r.name, r.amount)}</div>)}
-                {line('Total receipts', rp.totalReceipts, true)}
-                <div style={{ ...bkLbl, margin: '10px 0 2px' }}>Payments</div>
-                {rp.payments.map(r => <div key={r.account}>{line(r.name, r.amount)}</div>)}
-                {line('Total payments', rp.totalPayments, true)}
-                <div style={{ borderTop: '1px solid var(--line)', marginTop: 6, paddingTop: 4 }}>{line('Net cash movement', rp.net, true)}{line('Cash at start', rp.openingCash)}{line('Cash at end', rp.closingCash)}</div>
+              <div style={{ marginBottom: 12 }}>
+                {sectionHead('Receipts')}
+                {rp.receipts.map(r => <div key={r.account}>{rptLine(r.name, r.amount, { indent: true, accountId: r.account })}</div>)}
+                {rptLine('Total receipts', rp.totalReceipts, { bold: true, rule: true })}
+                {sectionHead('Payments')}
+                {rp.payments.map(r => <div key={r.account}>{rptLine(r.name, r.amount, { indent: true, accountId: r.account })}</div>)}
+                {rptLine('Total payments', rp.totalPayments, { bold: true, rule: true })}
+                <div style={{ marginTop: 12, paddingTop: 8, borderTop: '2px solid var(--ink-2)' }}>
+                  {rptLine('Net cash movement', rp.net, { bold: true })}
+                  {rptLine('Cash at start', rp.openingCash)}
+                  {rptLine('Cash at end', rp.closingCash, { bold: true, doubleRule: true })}
+                </div>
               </div>
             ); })() : null}
-            {m.balance ? <div style={{ marginBottom: 8 }}><div style={{ ...bkLbl, margin: '6px 0 2px' }}>Balance sheet</div>{line('Assets', m.balance.assets)}{line('Liabilities', m.balance.liabilities)}{line('Net funds', m.balance.funds, true)}</div> : null}
+            {m.balance ? <div style={{ marginBottom: 12 }}>
+              {sectionHead('Balance sheet')}
+              {rptLine('Assets', m.balance.assets, { indent: true })}
+              {rptLine('Liabilities', m.balance.liabilities, { indent: true })}
+              {rptLine('Net funds', m.balance.funds, { bold: true, doubleRule: true })}
+            </div> : null}
 
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--line)' }}>
+            <div data-fin-report-print-hide style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--line)' }}>
               <button onClick={exportReportPdf} title="Download this report as a PDF to print or share" style={{ border: '1px solid var(--line)', background: 'transparent', borderRadius: 9, padding: '6px 11px', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12.5, color: 'var(--ink)', minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>Export PDF</button>
               <button onClick={exportReportCsv} title="Download this report as a spreadsheet (CSV) file" style={{ border: '1px solid var(--line)', background: 'transparent', borderRadius: 9, padding: '6px 11px', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12.5, color: 'var(--ink)', minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>Export CSV</button>
               <button onClick={exportReportHtml} title="Download this report as a printable web page" style={{ border: '1px solid var(--line)', background: 'transparent', borderRadius: 9, padding: '6px 11px', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12.5, color: 'var(--ink)', minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>Export HTML</button>
+              <button onClick={() => window.print()} title="Print this report" style={{ border: '1px solid var(--line)', background: 'transparent', borderRadius: 9, padding: '6px 11px', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12.5, color: 'var(--ink)', minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>Print</button>
             </div>
             {rptFlash ? <div role="status" style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--ink-2)', marginTop: 8 }}>{rptFlash}</div> : null}
           </div>
@@ -3650,7 +3831,7 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
       </div>}
 
       {/* ── ACCOUNTS & FUNDS tab ── */}
-      {tab === 'accounts' && <div style={{ ...bkCard, marginBottom: 16 }}>
+      {tab === 'accounts' && <div style={{ ...bkCard, marginBottom: 16, animation: 'lumenFade .25s ease both' }}>
           <div style={{ marginTop: 14 }}>
             {/* ── Book settings (currency · decimals · financial-year start) ──────────────────────────────
                 OPTIONAL and post-pilot: a church sees this only by opening Accounts & funds. The pilot default
@@ -3768,7 +3949,7 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
       </div>}
 
       {/* ── DONORS tab: two sub-tabs — Donors (records) · Giving record (giving-by-member + Gift Aid) ── */}
-      {tab === 'donors' && <div style={{ ...bkCard, marginBottom: 16 }}>
+      {tab === 'donors' && <div style={{ ...bkCard, marginBottom: 16, animation: 'lumenFade .25s ease both' }}>
         <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', marginBottom: 12 }}>
           {tabBtn(donorTab === 'donors', () => setDonorTab('donors'), 'Donors', 'd')}
           {tabBtn(donorTab === 'giving', () => setDonorTab('giving'), 'Giving record', 'g')}
@@ -3841,7 +4022,7 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
       </div>}
 
       {/* ── INVOICES tab ── */}
-      {tab === 'invoices' && <div style={{ ...bkCard, marginBottom: 16 }}>
+      {tab === 'invoices' && <div style={{ ...bkCard, marginBottom: 16, animation: 'lumenFade .25s ease both' }}>
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginBottom: 12 }}>
             <button onClick={() => setContactEditing({})} title="Add a customer / contact" style={{ border: '1px solid var(--line)', background: 'transparent', borderRadius: 8, padding: '5px 10px', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12, color: 'var(--ink)', minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>+ Add contact</button>
             <button onClick={() => setInvEditing({})} disabled={bookErrors.length > 0} title="Create and issue an invoice" style={{ border: '1px solid var(--line)', background: 'transparent', borderRadius: 8, padding: '5px 10px', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12, color: 'var(--ink)', opacity: bookErrors.length ? 0.5 : 1, minHeight: 44, display: 'inline-flex', alignItems: 'center' }}>+ New invoice</button>
@@ -3856,7 +4037,7 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
           return (
           <div style={{ marginTop: 12 }}>
             {invFlash ? <div role="status" style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--ink-2)', margin: '0 0 8px' }}>{invFlash}</div> : null}
-            {rows.length === 0 && <div style={{ color: 'var(--ink-3)', fontSize: 13.5, padding: '4px 0' }}>No invoices yet. Raise one for facility hire or any amount owed to the church — the double-entry and the receivable are kept for you.</div>}
+            {rows.length === 0 && <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--ink-3)', animation: 'lumenFade .3s ease both' }}><div style={{ fontSize: 32, marginBottom: 16, opacity: 0.5 }}>📄</div><div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>No invoices yet</div><div style={{ fontSize: 13, lineHeight: 1.5, maxWidth: 320, margin: '0 auto' }}>Raise one for facility hire or any amount owed to the church.</div></div>}
             {rows.map(inv => {
               const status = inv.credit ? 'credit' : (invoiceStatusMap ? invoiceStatusMap.get(inv.id) : F.invoiceStatus(inv, today, book.journal));
               const total = F.invoiceTotal(inv);
@@ -3887,7 +4068,7 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
       </div>}
 
       {/* ── BILLS tab ── */}
-      {tab === 'bills' && <div style={{ ...bkCard, marginBottom: 16 }}>
+      {tab === 'bills' && <div style={{ ...bkCard, marginBottom: 16, animation: 'lumenFade .25s ease both' }}>
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
           <button onClick={() => setBillEditing({})} disabled={bookErrors.length > 0} title="Record a bill you have received (accounts payable)" style={{ border: '1px solid var(--line)', background: 'transparent', borderRadius: 8, padding: '5px 10px', cursor: bookErrors.length ? 'default' : 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12, color: 'var(--ink)', opacity: bookErrors.length ? 0.5 : 1 }}>+ New bill</button>
         </div>
@@ -3905,7 +4086,7 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
             <div style={{ color: 'var(--ink-3)', fontSize: 12.5, marginBottom: 8 }}>Recording a bill books the expense now (accrual) and tracks what is owed. A bill must be <b>approved</b> before it can be paid{billApprovalMode === 'dual' ? ' — dual control is on, so a DIFFERENT finance steward than the one who recorded it must approve it (you cannot approve your own bill).' : '.'}</div>
             {hasRemoved ? <button onClick={() => setShowRemovedBills(v => !v)} style={{ border: '1px solid var(--line)', background: 'transparent', borderRadius: 8, padding: '4px 10px', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12, color: 'var(--ink-3)', marginBottom: 8 }}>{showRemovedBills ? 'Hide removed bills' : 'Show removed bills'}</button> : null}
             {billFlash ? <div role="status" style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--ink-2)', margin: '0 0 8px' }}>{billFlash}</div> : null}
-            {rows.length === 0 && <div style={{ color: 'var(--ink-3)', fontSize: 13.5, padding: '4px 0' }}>No bills yet. Record one you have received — the double-entry and what you owe are kept for you, and it must be approved before it is paid.</div>}
+            {rows.length === 0 && <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--ink-3)', animation: 'lumenFade .3s ease both' }}><div style={{ fontSize: 32, marginBottom: 16, opacity: 0.5 }}>📋</div><div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink-2)', marginBottom: 4 }}>No bills yet</div><div style={{ fontSize: 13, lineHeight: 1.5, maxWidth: 320, margin: '0 auto' }}>Record a bill you have received — approval and payment tracking are built in.</div></div>}
             {rows.map(bill => {
               const status = billStatusMap ? billStatusMap.get(bill.id) : F.billStatus(bill, today, book.journal);
               const approved = F.isBillApproved(bill, { mode: billApprovalMode, approvals: billApprovals, recordedBy: bill.by || '' });
@@ -3937,7 +4118,7 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
       </div>}
 
       {/* ── BUDGET tab ── */}
-      {tab === 'budget' && <div style={{ ...bkCard, marginBottom: 16 }}>
+      {tab === 'budget' && <div style={{ ...bkCard, marginBottom: 16, animation: 'lumenFade .25s ease both' }}>
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
           <button onClick={() => setBudgetEditing({ id: budgetForFy && budgetForFy.id, year: fyYear, lines: (budgetForFy && budgetForFy.lines) || [] })} title="Set or change this year's budget" style={{ border: '1px solid var(--line)', background: 'transparent', borderRadius: 8, padding: '5px 10px', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12, color: 'var(--ink)' }}>Edit budget</button>
         </div>
@@ -3960,7 +4141,7 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
         const cellHd = { fontSize: 11.5, fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '.5px', marginBottom: 8 };
         const cell = (heading, chart) => <div style={{ minWidth: 0 }}><div style={cellHd}>{heading}</div>{chart}</div>;
         return (
-          <div style={{ ...bkCard, marginBottom: 16 }}>
+          <div style={{ ...bkCard, marginBottom: 16, animation: 'lumenFade .25s ease both' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 600px), 1fr))', gap: 20 }}>
               {cell('Year-end projection', <BooksProjectionChart book={book} proj={proj} height={210} />)}
               {cell('Monthly trend', <BooksMonthlyTrendChart book={book} series={monthly} height={190} />)}
@@ -3988,6 +4169,17 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
       {billEditing && <BooksBillEdit book={book} contacts={contacts} onSave={recordBill} onClose={() => setBillEditing(null)} />}
       {paying && <BillPaymentDialog book={book} bill={paying.bill} mode={paying.mode} amount0={paying.amount0} date0={paying.date0} onConfirm={confirmPay} onClose={() => setPaying(null)} />}
       {removing && <BillRemoveDialog book={book} bill={removing.bill} onConfirm={() => voidBill(removing.bill)} onClose={() => setRemoving(null)} />}
+      {showShortcuts && <div onClick={() => setShowShortcuts(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.4)', zIndex: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', animation: 'lumenFade .15s ease both' }}>
+        <div style={{ ...bkCard, maxWidth: 320, width: '90%', boxShadow: 'var(--shadow-lg, 0 8px 32px rgba(0,0,0,.18))' }} onClick={e => e.stopPropagation()}>
+          <div style={{ fontWeight: 800, fontSize: 15, fontFamily: 'var(--font-display, var(--font-ui))', marginBottom: 12 }}>Keyboard shortcuts</div>
+          {[['N', 'New transaction'], ['/', 'Search transactions'], ['← →', 'Switch tabs'], ['?', 'Toggle this help']].map(([key, desc]) => (
+            <div key={key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', borderTop: '1px solid var(--line)', fontSize: 13 }}>
+              <span>{desc}</span>
+              <kbd style={{ background: 'var(--surface, #f5f0e8)', border: '1px solid var(--line)', borderRadius: 4, padding: '2px 8px', fontSize: 12, fontFamily: 'var(--font-ui)', fontWeight: 700 }}>{key}</kbd>
+            </div>
+          ))}
+        </div>
+      </div>}
       {budgetEditing && <BooksBudgetEdit book={book} initial={budgetEditing} onSave={saveBudget} onClose={() => setBudgetEditing(null)} />}
     </div>
   );

@@ -193,44 +193,92 @@ function FinanceShell() {
   const churchName = view === 'unlinked' ? 'Not linked yet' : (church.name || 'Your church');
   const initials = (church.name ? church.name.split(/\s+/).map(w => w[0]).join('').slice(0, 2) : 'TO').toUpperCase();
   const hasPin = !!(S.hasPinLock && S.hasPinLock());
+  const narrow = (typeof useStewNarrow === 'function') ? useStewNarrow() : false;
   const tap = { minWidth: 44, minHeight: 44, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', border: 'none', background: 'none', borderRadius: 11, cursor: 'pointer', color: 'var(--ink)', padding: 0 };
-  return (
-    <div data-finance-shell="1" style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', background: 'var(--paper)', fontFamily: 'var(--font-ui)' }}>
-      {settings ? <FinanceSettings onClose={() => setSettings(false)} /> : null}
-      {drawerOpen ? <div onClick={() => setDrawerOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.4)', zIndex: 50, animation: 'finDrawerFade .2s ease' }} /> : null}
-      {drawerOpen ? <div style={{ position: 'fixed', top: 0, left: 0, bottom: 0, width: 280, maxWidth: '80vw', background: 'var(--surface)', zIndex: 51, boxShadow: '4px 0 24px rgba(0,0,0,.18)', display: 'flex', flexDirection: 'column', animation: 'finDrawerSlide .2s ease', padding: 'calc(env(safe-area-inset-top, 0px) + 16px) 12px calc(env(safe-area-inset-bottom, 0px) + 16px) calc(env(safe-area-inset-left, 0px) + 12px)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20, padding: '0 4px' }}>
-          <Halo size={28} color="var(--ink)" spark="var(--clay)" />
-          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 17 }}>{churchName}</div>
+  const navBtn = (t) => (
+    <button key={t.key} onClick={() => { setFinTab(t.key); setDrawerOpen(false); }} style={{ display: 'flex', alignItems: 'center', minHeight: 44, padding: '0 14px', borderRadius: 10, border: 'none', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: finTab === t.key ? 800 : 600, fontSize: 14.5, background: finTab === t.key ? 'color-mix(in oklab, var(--clay) 12%, var(--surface))' : 'transparent', color: finTab === t.key ? 'var(--clay)' : 'var(--ink-2)' }}>{t.label}</button>
+  );
+  const mainContent = (
+    <React.Fragment>
+      {view === 'books' && rosterGenuine && financeHasOtherCaps(S) ? (
+        <div data-finance-other-caps="1" style={{ fontSize: 12, color: 'var(--ink-3)', margin: '0 0 10px', lineHeight: 1.45 }}>This key has other permissions in this church too. This app shows only the books.</div>
+      ) : null}
+      {view === 'books' ? <DashFinance finTab={finTab} setFinTab={setFinTab} finMoreOpen={finMoreOpen} setFinMoreOpen={setFinMoreOpen} />
+        : view === 'blocked' ? <StewCapBlocked cap="finance" />
+        : view === 'off' ? <div style={{ padding: 28, maxWidth: 520, color: 'var(--ink-2)', lineHeight: 1.5 }}><div style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 700, color: 'var(--ink)', marginBottom: 8 }}>Finance is turned off</div>This church has turned its Finance section off. Its owner can turn it back on from their own device.</div>
+        : <FinanceUnlinked />}
+    </React.Fragment>
+  );
+
+  if (narrow) {
+    return (
+      <div data-finance-shell="1" style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', background: 'var(--paper)', fontFamily: 'var(--font-ui)' }}>
+        {settings ? <FinanceSettings onClose={() => setSettings(false)} /> : null}
+        {drawerOpen ? <div onClick={() => setDrawerOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.4)', zIndex: 50, animation: 'finDrawerFade .2s ease' }} /> : null}
+        {drawerOpen ? <div style={{ position: 'fixed', top: 0, left: 0, bottom: 0, width: 280, maxWidth: '80vw', background: 'var(--surface)', zIndex: 51, boxShadow: '4px 0 24px rgba(0,0,0,.18)', display: 'flex', flexDirection: 'column', animation: 'finDrawerSlide .2s ease', padding: 'calc(env(safe-area-inset-top, 0px) + 16px) 12px calc(env(safe-area-inset-bottom, 0px) + 16px) calc(env(safe-area-inset-left, 0px) + 12px)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20, padding: '0 4px' }}>
+            <Halo size={28} color="var(--ink)" spark="var(--clay)" />
+            <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 17 }}>{churchName}</div>
+          </div>
+          <nav style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
+            {FIN_NAV.map(navBtn)}
+          </nav>
+        </div> : null}
+        <div style={{ flexShrink: 0, background: 'var(--surface)', borderBottom: '1px solid var(--line)', padding: 'calc(6px + env(safe-area-inset-top, 0px)) calc(8px + env(safe-area-inset-right, 0px)) 6px calc(8px + env(safe-area-inset-left, 0px))', display: 'flex', alignItems: 'center', gap: 6 }}>
+          {view === 'books' ? <button onClick={() => setDrawerOpen(true)} aria-label="Menu" style={tap}><Icon name="menu" size={22} color="currentColor" /></button> : <div style={{ ...tap, cursor: 'default' }}><Halo size={24} color="var(--ink)" spark="var(--clay)" /></div>}
+          <div style={{ flex: 1, minWidth: 0, position: 'relative', height: 44 }}>
+            <h1 style={{ position: 'absolute', left: 0, right: 0, top: 3, margin: 0, fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 15.5, lineHeight: '20px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', pointerEvents: 'none' }}>{view === 'books' ? (FIN_NAV.find(t => t.key === finTab) || FIN_NAV[0]).label : 'Finance'}</h1>
+            <IdentitySwitcher compact noNameEdit church={church} churchName={churchName} initials={initials} onEditName={() => {}} />
+          </div>
+          {hasPin ? <button onClick={() => { try { S.lock('manual'); } catch (e) {} }} aria-label="Lock" title="Lock now" style={tap}><Icon name="lock" size={20} color="currentColor" /></button> : null}
+          <button onClick={() => setSettings(true)} aria-label="Settings" title="Settings" style={tap}><Icon name="sliders" size={20} color="currentColor" /></button>
         </div>
-        <nav style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {FIN_NAV.map(t => (
-            <button key={t.key} onClick={() => { setFinTab(t.key); setDrawerOpen(false); }} style={{ display: 'flex', alignItems: 'center', minHeight: 48, padding: '0 14px', borderRadius: 10, border: 'none', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: finTab === t.key ? 800 : 600, fontSize: 15, background: finTab === t.key ? 'color-mix(in oklab, var(--clay) 12%, var(--surface))' : 'transparent', color: finTab === t.key ? 'var(--clay)' : 'var(--ink)' }}>{t.label}</button>
-          ))}
-        </nav>
-      </div> : null}
-      <div style={{ flexShrink: 0, background: 'var(--surface)', borderBottom: '1px solid var(--line)', padding: 'calc(6px + env(safe-area-inset-top, 0px)) calc(8px + env(safe-area-inset-right, 0px)) 6px calc(8px + env(safe-area-inset-left, 0px))', display: 'flex', alignItems: 'center', gap: 6 }}>
-        {view === 'books' ? <button onClick={() => setDrawerOpen(true)} aria-label="Menu" style={tap}><Icon name="menu" size={22} color="currentColor" /></button> : <div style={{ ...tap, cursor: 'default' }}><Halo size={24} color="var(--ink)" spark="var(--clay)" /></div>}
-        <div style={{ flex: 1, minWidth: 0, position: 'relative', height: 44 }}>
-          <h1 style={{ position: 'absolute', left: 0, right: 0, top: 3, margin: 0, fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 15.5, lineHeight: '20px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', pointerEvents: 'none' }}>{view === 'books' ? (FIN_NAV.find(t => t.key === finTab) || FIN_NAV[0]).label : 'Finance'}</h1>
-          <IdentitySwitcher compact noNameEdit church={church} churchName={churchName} initials={initials} onEditName={() => {}} />
-        </div>
-        {hasPin ? <button onClick={() => { try { S.lock('manual'); } catch (e) {} }} aria-label="Lock" title="Lock now" style={tap}><Icon name="lock" size={20} color="currentColor" /></button> : null}
-        <button onClick={() => setSettings(true)} aria-label="Settings" title="Settings" style={tap}><Icon name="sliders" size={20} color="currentColor" /></button>
+        <PublishErrorBanner />
+        <main className="no-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '14px calc(12px + env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px))', background: 'var(--paper)' }}>
+          {mainContent}
+        </main>
+        {view === 'books' ? <button onClick={() => { const ev = new CustomEvent('finance-record'); window.dispatchEvent(ev); }} aria-label="Record a transaction" style={{ position: 'fixed', right: 'calc(16px + env(safe-area-inset-right, 0px))', bottom: 'calc(24px + env(safe-area-inset-bottom, 0px))', width: 56, height: 56, borderRadius: 16, border: 'none', background: 'var(--clay)', color: 'var(--on-clay, #fff)', cursor: 'pointer', boxShadow: '0 4px 16px rgba(0,0,0,.22)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10 }}><Icon name="plus" size={24} color="currentColor" /></button> : null}
       </div>
-      {/* A REFUSED WRITE MUST BE SEEN (plan §3.4, audit F2). DashFinance reports every refusal through
-          steward-write-blocked / steward-publish-error, and this banner is the only thing that listens. */}
-      <PublishErrorBanner />
-      <main className="no-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '14px calc(12px + env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px))', background: 'var(--paper)' }}>
-        {view === 'books' && rosterGenuine && financeHasOtherCaps(S) ? (
-          <div data-finance-other-caps="1" style={{ fontSize: 12, color: 'var(--ink-3)', margin: '0 0 10px', lineHeight: 1.45 }}>This key has other permissions in this church too. This app shows only the books.</div>
-        ) : null}
-        {view === 'books' ? <DashFinance finTab={finTab} setFinTab={setFinTab} finMoreOpen={finMoreOpen} setFinMoreOpen={setFinMoreOpen} />
-          : view === 'blocked' ? <StewCapBlocked cap="finance" />
-          : view === 'off' ? <div style={{ padding: 28, maxWidth: 520, color: 'var(--ink-2)', lineHeight: 1.5 }}><div style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 700, color: 'var(--ink)', marginBottom: 8 }}>Finance is turned off</div>This church has turned its Finance section off. Its owner can turn it back on from their own device.</div>
-          : <FinanceUnlinked />}
-      </main>
-      {view === 'books' ? <button onClick={() => { const ev = new CustomEvent('finance-record'); window.dispatchEvent(ev); }} aria-label="Record a transaction" style={{ position: 'fixed', right: 'calc(16px + env(safe-area-inset-right, 0px))', bottom: 'calc(24px + env(safe-area-inset-bottom, 0px))', width: 56, height: 56, borderRadius: 16, border: 'none', background: 'var(--clay)', color: 'var(--on-clay, #fff)', cursor: 'pointer', boxShadow: '0 4px 16px rgba(0,0,0,.22)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10 }}><Icon name="plus" size={24} color="currentColor" /></button> : null}
+    );
+  }
+
+  return (
+    <div data-finance-shell="1" style={{ position: 'absolute', inset: 0, display: 'flex', background: 'var(--paper)', fontFamily: 'var(--font-ui)' }}>
+      {settings ? <FinanceSettings onClose={() => setSettings(false)} /> : null}
+      {/* sidebar */}
+      <div style={{ width: 220, flexShrink: 0, background: 'var(--surface)', borderRight: '1px solid var(--line)', display: 'flex', flexDirection: 'column', padding: '22px 14px', overflowY: 'auto', minHeight: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '0 8px', marginBottom: 6 }}>
+          <Halo size={24} color="var(--ink)" spark="var(--clay)" />
+          <span style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 16 }}>Finance</span>
+        </div>
+        <IdentitySwitcher noNameEdit church={church} churchName={churchName} initials={initials} onEditName={() => {}} />
+        {S.isDelegated && S.isDelegated() ? (() => { const caps = typeof myStewardCaps === 'function' ? myStewardCaps() : null; return (
+          <div style={{ padding: '2px 10px 10px', fontSize: 11.5, color: 'var(--ink-3)', lineHeight: 1.4 }}>
+            <div style={{ fontWeight: 700, marginBottom: 2, fontSize: 10.5, textTransform: 'uppercase', letterSpacing: '.4px' }}>Permissions</div>
+            {caps ? caps.map(c => (typeof STEW_CAP_LABEL !== 'undefined' && STEW_CAP_LABEL[c]) || c).join(' · ') : 'Full access'}
+          </div>
+        ); })() : null}
+        <nav aria-label="Finance sections" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          {FIN_NAV.map(navBtn)}
+        </nav>
+        <div style={{ flex: 1 }} />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 12 }}>
+          <button onClick={() => setSettings(true)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', borderRadius: 10, border: 'none', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 600, fontSize: 14, background: 'transparent', color: 'var(--ink-2)' }}><Icon name="sliders" size={16} color="var(--ink-3)" /> Settings</button>
+          {hasPin ? <button onClick={() => { try { S.lock('manual'); } catch (e) {} }} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', borderRadius: 10, border: 'none', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 600, fontSize: 14, background: 'transparent', color: 'var(--ink-2)' }}><Icon name="lock" size={16} color="var(--ink-3)" /> Lock</button> : null}
+        </div>
+      </div>
+      {/* main */}
+      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+        <div style={{ height: 56, flexShrink: 0, borderBottom: '1px solid var(--line)', background: 'var(--surface)', display: 'flex', alignItems: 'center', padding: '0 28px', gap: 16 }}>
+          <h1 style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 20, margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{view === 'books' ? (FIN_NAV.find(t => t.key === finTab) || FIN_NAV[0]).label : 'Finance'}</h1>
+          <div style={{ flex: 1 }} />
+        </div>
+        <PublishErrorBanner />
+        <main className="no-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 28, background: 'var(--paper)' }}>
+          {mainContent}
+        </main>
+      </div>
+      {view === 'books' ? <button onClick={() => { const ev = new CustomEvent('finance-record'); window.dispatchEvent(ev); }} aria-label="Record a transaction" style={{ position: 'fixed', right: 16, bottom: 24, width: 56, height: 56, borderRadius: 16, border: 'none', background: 'var(--clay)', color: 'var(--on-clay, #fff)', cursor: 'pointer', boxShadow: '0 4px 16px rgba(0,0,0,.22)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10 }}><Icon name="plus" size={24} color="currentColor" /></button> : null}
     </div>
   );
 }

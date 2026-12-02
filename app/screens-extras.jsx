@@ -351,8 +351,8 @@ const TIER_KEY = 'trinityone.notif.tier';
 //    does NOT list 'ondevice'. When that native lands, add DP_TIERS.ondevice to the iOS list.
 //  - Android has the existing WorkManager polling ('ondevice'); push is out of scope there, so Android has no 'push'.
 const DP_TIERS = {
-  push: { key: 'push', icon: 'bell', accent: 'var(--sage)', label: 'Prompt alerts', sub: 'Get notified right away. A wake-up signal goes through Apple — never your messages.' },
-  ondevice: { key: 'ondevice', icon: 'clock', accent: 'var(--clay)', label: 'On-device only', sub: 'No outside services. This phone checks now and then, so alerts can be delayed.' },
+  push: { key: 'push', icon: 'bell', accent: 'var(--sage)', label: 'Prompt alerts', sub: 'Get notified right away. A wake-up signal goes through Apple — never your messages.', toggleSub: 'A wake-up signal through Apple — never your messages' },
+  ondevice: { key: 'ondevice', icon: 'clock', accent: 'var(--clay)', label: 'On-device only', sub: 'No outside services. This phone checks now and then, so alerts can be delayed.', toggleSub: 'This phone checks now and then, so alerts can be delayed' },
   off: { key: 'off', icon: 'x', accent: 'var(--ink-3)', label: 'Off', sub: 'Alerts for new messages arrive only when TrinityOne is open.' },
 };
 function dpPlatform() { try { const C = window.Capacitor; return (C && C.getPlatform && C.getPlatform()) || ''; } catch (e) { return ''; } }
@@ -545,21 +545,17 @@ function NotifSettingsScreen({ open, onClose, ctx }) {
           <React.Fragment>
             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.6px', margin: '16px 4px 9px' }}>WHILE THE APP IS CLOSED</div>
             <Group>
-              {dpTierOptions().map((o, i) => {
-                const sel = tier === o.key;
+              {(() => {
+                // ONE SWITCH, because each platform has exactly one "on" tier (iOS: push, Android: ondevice) plus off.
+                const onKey = (dpTierOptions()[0] || {}).key;
+                if (!onKey || onKey === 'off') return null;
+                const t = DP_TIERS[onKey];
                 return (
-                  <button key={o.key} onClick={() => dpSetTier(o.key)} aria-pressed={sel} style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', textAlign: 'left', padding: '13px 15px', background: 'none', border: 'none', borderTop: i ? '1px solid var(--line)' : 'none', cursor: 'pointer', fontFamily: 'var(--font-ui)' }}>
-                    <Icon name={o.icon} size={19} color={o.accent} style={{ flexShrink: 0 }} />
-                    <span style={{ flex: 1 }}>
-                      <span style={{ display: 'block', fontSize: 14.5, fontWeight: 700, color: 'var(--ink)' }}>{o.label}</span>
-                      <span style={{ display: 'block', fontSize: 12, color: 'var(--ink-2)', lineHeight: 1.4, marginTop: 2 }}>{o.sub}</span>
-                    </span>
-                    <span aria-hidden="true" style={{ flexShrink: 0, width: 20, height: 20, borderRadius: '50%', border: sel ? 'none' : '2px solid var(--line)', background: sel ? 'var(--sage)' : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      {sel ? <Icon name="check" size={13} color="#fff" /> : null}
-                    </span>
-                  </button>
+                  <NotifToggleRow icon={t.icon} accent={t.accent} label="Alerts while closed" sub={t.toggleSub}
+                    on={tier === onKey} disabled={off}
+                    onFlip={() => dpSetTier(tier === onKey ? 'off' : onKey)} />
                 );
-              })}
+              })()}
             </Group>
             {tier === 'ondevice' && dpOffer ? (
               <div style={{ padding: 14, borderRadius: 16, background: 'color-mix(in oklab, var(--gold) 12%, var(--surface))', border: '1px solid color-mix(in oklab, var(--gold) 30%, transparent)', marginBottom: 14 }}>
@@ -578,7 +574,7 @@ function NotifSettingsScreen({ open, onClose, ctx }) {
 
         <p style={{ fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.55, margin: '10px 6px 0' }}>
           {native
-            ? 'Serving reminders show on this device even when the app is closed. For message alerts while the app is closed, choose Prompt alerts (a wake-up signal through Apple — never your messages) or On-device only (this phone checks now and then). Announcement alerts arrive when the app is open.'
+            ? 'Serving reminders show on this device even when the app is closed. For message alerts while the app is closed, turn on “Alerts while closed” (on iPhone, a wake-up signal through Apple — never your messages; on Android, this phone checks now and then). Announcement alerts arrive when the app is open.'
             : 'Notifications arrive even when TrinityOne is closed, as long as your device allows them. Direct messages never include the message text.'}
         </p>
         <button onClick={() => ctx.openHelp && ctx.openHelp('notifications')} style={{ marginTop: 16, width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7,

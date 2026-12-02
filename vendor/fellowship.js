@@ -8441,7 +8441,7 @@
     if (peer === cp) return true;
     try {
       const m = _memHub(cp).byPub.get(peer);
-      return !!(m && (m.joined || m.msgs > 0) && !_superseded(cp, peer));
+      return _isMember(m) && !_superseded(cp, peer);
     } catch (e) {
       return false;
     }
@@ -9278,7 +9278,9 @@
     "trinityone/careavail:",
     // netkeyc: is the CHURCH's hop-2 re-seal of a joined network's ring (Networks N5b, ported 2026-11-18), sealed under this same name key.
     // Without this a member whose name key lands AFTER the document stays on "locked" until the app restarts.
-    "trinityone/netkeyc:"
+    "trinityone/netkeyc:",
+    // planning: is sealed under the same name key (steward.src.js publishPlanningDoc) — a late key must re-open it too.
+    "trinityone/planning:"
   ];
   function _replayReseats(cp, hub) {
     try {
@@ -9891,7 +9893,7 @@
     hub.dirty = false;
     const key = MEMHUB_KEY + hub.cp;
     try {
-      const s = JSON.stringify({ v: 2, since: hub.since, fullAt: hub.fullAt, members: [...hub.byPub.values()].slice(0, 500) });
+      const s = JSON.stringify({ v: 3, since: hub.since, fullAt: hub.fullAt, members: [...hub.byPub.values()].slice(0, 500) });
       if (s.length > HUB_SAVE_CAP) {
         localStorage.removeItem(key);
         return;
@@ -9911,6 +9913,14 @@
       _memHubSaveNow(hub);
     }, 800);
   }
+  function _isMember(m) {
+    return !!(m && (m.joined || m.msgs > 0 && m.lastTs > 0));
+  }
+  function _memHubClean(m, resetJoined) {
+    if (m.msgs > 0 && !m.lastTs) m.msgs = 0;
+    if (resetJoined) m.joined = 0;
+    return m;
+  }
   function _memHub(cp) {
     let hub = _memHubs.get(cp);
     if (hub) return hub;
@@ -9921,9 +9931,13 @@
       const raw = JSON.parse(localStorage.getItem(MEMHUB_KEY + cp) || "null");
       if (raw && Array.isArray(raw.members)) {
         hub.since = raw.since || 0;
-        hub.fullAt = (raw.v || 0) >= 2 ? raw.fullAt || 0 : 0;
+        const stale = (raw.v || 0) < 3;
+        hub.fullAt = !stale && (raw.v || 0) >= 2 ? raw.fullAt || 0 : 0;
         for (const m of raw.members) {
-          if (m && m.pubkey) hub.byPub.set(m.pubkey, m);
+          if (m && m.pubkey) {
+            _memHubClean(m, stale);
+            if (_isMember(m)) hub.byPub.set(m.pubkey, m);
+          }
         }
         seeded = true;
       }
@@ -9931,7 +9945,7 @@
     }
     if (!seeded) {
       for (const m of loadMembersCache(cp)) {
-        if (m && m.pubkey) hub.byPub.set(m.pubkey, m);
+        if (m && m.pubkey) hub.byPub.set(m.pubkey, _memHubClean(m, true));
       }
     }
     return hub;
@@ -11909,13 +11923,18 @@
       const hub = _memHub(cp);
       const tally = () => {
         let n = 0;
-        for (const v of hub.byPub.values()) if ((v.msgs > 0 || v.joined) && !_superseded(cp, v.pubkey)) n++;
+        for (const v of hub.byPub.values()) if (v.pubkey !== cp && _isMember(v) && !_superseded(cp, v.pubkey) && (v.name || (profiles[v.pubkey] || {}).name || v.msgs > 0)) n++;
         saveCountCache(cp, n);
         cb(n);
       };
+      const profTally = () => tally();
+      window.addEventListener("trinity-profiles", profTally);
       const off = _onChurchMembers(cp, { onchange: tally, oneose: tally });
       if (hub.byPub.size) tally();
-      return off;
+      return () => {
+        window.removeEventListener("trinity-profiles", profTally);
+        off();
+      };
     },
     // the church's people, for a member-facing directory: distinct folks (not the church) who joined
     // (member:<church>) or posted (kind-1 p-tagged), with their kind-0 profile resolved. Same rule the
@@ -11933,12 +11952,14 @@
       let profTimer = null;
       let lastProfCount = 0;
       const emit = (done) => {
-        const visible = [...hub.byPub.values()].filter((m) => !m.hidden && (m.joined || m.msgs > 0) && !_superseded(cp, m.pubkey)).sort((a, b) => (b.lastTs || b.joined || 0) - (a.lastTs || a.joined || 0));
+        const visible = [...hub.byPub.values()].filter((m) => m.pubkey !== cp && !m.hidden && _isMember(m) && !_superseded(cp, m.pubkey) && (m.name || (profiles[m.pubkey] || {}).name || m.msgs > 0)).sort((a, b) => (b.lastTs || b.joined || 0) - (a.lastTs || a.joined || 0));
         if (!hub.eosed && !done && !visible.length) return;
         saveMembersCache(cp, [...hub.byPub.values()]);
         onMembers(visible, !!done);
       };
       const emitSoon = _coalesce(() => emit(false));
+      const profChanged = () => emitSoon();
+      window.addEventListener("trinity-profiles", profChanged);
       const refreshProfiles = () => {
         profTimer = null;
         const authors = [...profAuthors];
@@ -12007,6 +12028,7 @@
       if (hub.byPub.size) emit(false);
       return () => {
         emitSoon.cancel();
+        window.removeEventListener("trinity-profiles", profChanged);
         off();
         if (profTimer) clearTimeout(profTimer);
         try {
@@ -13190,7 +13212,7 @@
       const cp = toPub(churchNpub);
       if (!cp || !groupId || !msg || !msg.id) return { ok: false, reason: "not-sent" };
       const _pc = msg.card;
-      const pinText = _pc && _pc.type === "finance" ? [typeof _pc.title === "string" ? _pc.title.trim() : "", "Financial statement", typeof _pc.periodLabel === "string" ? _pc.periodLabel.trim() : ""].filter(Boolean).join(" \xB7 ") : msg.text || "";
+      const pinText = _pc && _pc.type === "finance" ? [typeof _pc.title === "string" ? _pc.title.trim() : "", "Financial statement", typeof _pc.periodLabel === "string" ? _pc.periodLabel.trim() : ""].filter(Boolean).join(" \xB7 ") : _pc && _pc.type === "planning" && typeof _pc.title === "string" && _pc.title.trim() ? "Planning \xB7 " + _pc.title.trim().slice(0, 120) : msg.text || "";
       const content = JSON.stringify({ msgId: msg.id, text: pinText, by: msg.pubkey || msg.by || "", ts: msg._ts || msg.ts || Math.floor(Date.now() / 1e3) });
       const evt = finalizeEvent2(_monotonicF({ kind: 30078, created_at: Math.floor(Date.now() / 1e3), tags: [["d", "trinityone/pin:" + groupId], ["t", NET], ["t", groupId], ["p", cp]], content }), sk);
       try {
@@ -14025,8 +14047,28 @@
       });
     },
     // ── serving: services, per-service rotas, rosters, events the church publishes ──
+    // ── PLANNING DOCUMENTS of ONE group (2026-11-30): the master documents behind the planning cards in that group's chat ──
+    // Read through _subChurchAddr (which opens the sealed body under the church name key, honours a tombstone only from a church
+    // voice, and keeps every copy through _churchVoice trust), then narrowed to THIS group. A document with no group (a steward-only
+    // note) or another group's is never returned; a draft is held back from members. The relay gates the same documents on read
+    // (canRead PLANNING_D), so this is the second wall, not the first.
+    // CALLERS (rule 2): none in app/ yet — the chat card (PlanningCard) carries its own text; this is the engine for a reader that
+    // wants the live document. Tested by a-planning-document-engine-roundtrip.
+    subscribeGroupPlanningDocs(churchNpub, groupId, onDocs) {
+      if (!groupId) {
+        onDocs([]);
+        return () => {
+        };
+      }
+      return window.Fellowship._subChurchAddr(
+        churchNpub,
+        "trinityone/planning:",
+        (c, id) => ({ id, groupId: c.groupId || "", title: c.title || "", subtitle: c.subtitle || "", text: c.text || "", draft: !!c.draft, created: c.created || 0 }),
+        (docs) => onDocs(docs.filter((d) => !d._locked && d.groupId === groupId && !d.draft).sort((a, b) => (b.created || b.ts || 0) - (a.created || a.ts || 0)))
+      );
+    },
     subscribeChurchServices(churchNpub, cb) {
-      return window.Fellowship._subChurchAddr(churchNpub, "trinityone/service:", (c, id) => ({ id, date: c.date, time: c.time, name: c.name }), cb);
+      return window.Fellowship._subChurchAddr(churchNpub, "trinityone/service:", (c, id) => ({ id, date: c.date, time: c.time, name: c.name, calendarHidden: !!c.calendarHidden, eventId: c.eventId || "" }), cb);
     },
     subscribeChurchRunsheets(churchNpub, cb) {
       return window.Fellowship._subChurchAddr(churchNpub, "trinityone/runsheet:", (c, id) => ({ service: id, items: Array.isArray(c.items) ? c.items : [] }), cb);
@@ -14037,10 +14079,10 @@
     // UNION of both lines: rosters keep `pods` (console pod-filter feature, from integration); events take the
     // calendar branch's richer mapper — imgPos/imgZoom (focal-point + zoom) and exceptions (move/skip one occurrence).
     subscribeChurchRosters(churchNpub, cb) {
-      return window.Fellowship._subChurchAddr(churchNpub, "trinityone/roster:", (c, id) => ({ team: id, roles: c.roles || [], people: c.people || [], pods: c.pods || [] }), cb);
+      return window.Fellowship._subChurchAddr(churchNpub, "trinityone/roster:", (c, id) => ({ team: id, roles: c.roles || [], people: c.people || [], pods: c.pods || [], hidden: !!c.hidden }), cb);
     },
     subscribeChurchEvents(churchNpub, cb) {
-      return window.Fellowship._subChurchAddr(churchNpub, "trinityone/event:", (c) => ({ date: c.date, time: c.time, title: c.title, where: c.where, blurb: c.blurb, accent: c.accent, image: c.image || "", imgPos: c.imgPos && typeof c.imgPos === "object" ? c.imgPos : null, imgZoom: typeof c.imgZoom === "number" && c.imgZoom > 1 ? c.imgZoom : 1, groupId: c.groupId || "", recur: c.recur || "", day: c.day, nth: c.nth || null, exceptions: _evExceptions(c.exceptions), noRsvp: !!c.noRsvp }), cb);
+      return window.Fellowship._subChurchAddr(churchNpub, "trinityone/event:", (c) => ({ date: c.date, time: c.time, title: c.title, where: c.where, blurb: c.blurb, accent: c.accent, image: c.image || "", imgPos: c.imgPos && typeof c.imgPos === "object" ? c.imgPos : null, imgZoom: typeof c.imgZoom === "number" && c.imgZoom > 1 ? c.imgZoom : 1, groupId: c.groupId || "", recur: c.recur || "", day: c.day, nth: c.nth || null, exceptions: _evExceptions(c.exceptions), noRsvp: !!c.noRsvp, serviceId: c.serviceId || "" }), cb);
     },
     // ── Meal trains / Care module (member side) ──
     // Read the church's Care config so the member app knows whether to show the Care card (and, for

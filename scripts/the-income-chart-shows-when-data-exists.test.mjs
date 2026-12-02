@@ -1,16 +1,15 @@
-// THE "INCOME VS SPENDING" CHART SHOWS ONLY IN THE FINANCE APP, NEVER IN THE STEWARD CONSOLE (point-of-use test).
-//   Run: node --test scripts/the-income-chart-shows-only-in-the-finance-app.test.mjs
+// THE "INCOME VS SPENDING" CHART SHOWS IN BOTH THE FINANCE APP AND THE STEWARD CONSOLE (point-of-use test).
+//   Run: node --test scripts/the-income-chart-shows-when-data-exists.test.mjs
 //
-// app/stew-finance.jsx draws the chart only when window.stewIsFinanceApp() is true; app/steward-root.jsx defines that as
-// window.TRINITY_APP === 'finance', and only finance-mode.js (loaded by finance.html alone) sets TRINITY_APP.
+// The chart renders whenever monthlyIE has data. Prior to the Phase 3 dashboard upgrade (2026-11-29), it was gated
+// on window.stewIsFinanceApp() — that gate was removed so treasurers see the chart in the console too.
 //
 // POINT OF USE (CLAUDE.md rules 1 & 3): this renders the REAL DashFinanceBook twice over the SAME seeded book; the only
 // difference is window.TRINITY_APP. stewIsFinanceApp is lifted from app/steward-root.jsx and run (not text-matched in
 // an assertion). The chart is found in the rendered tree by its aria-label.
 //
-// SABOTAGE (done by hand 2026-11-28, scoped to the one gate line `monthlyIE.length > 0 && window.stewIsFinanceApp &&
-// window.stewIsFinanceApp() && (() => {` in DashFinanceBook): deleting the `window.stewIsFinanceApp && window.stewIsFinanceApp() &&`
-// part turns the "console" test RED and leaves the "finance app" test green.
+// SABOTAGE: deleting the chart IIFE (the `monthlyIE.length > 0 && (() => {` block in DashFinanceBook) turns both
+// tests RED.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -81,8 +80,8 @@ test('the finance app (TRINITY_APP = "finance") shows the Income vs Spending cha
   assert.ok(hasChart(tree), 'the chart is missing in the finance app');
 });
 
-test('the steward console (TRINITY_APP unset) does NOT show the chart, on the same book', () => {
+test('the steward console (TRINITY_APP unset) ALSO shows the chart, on the same book', () => {
   const tree = render(undefined);
   assert.ok(hasBook(tree), 're-anchor: the overview ("Funds" card) did not render');
-  assert.ok(!hasChart(tree), 'the Income vs Spending chart leaked into the steward console');
+  assert.ok(hasChart(tree), 'the Income vs Spending chart should now show in the steward console');
 });

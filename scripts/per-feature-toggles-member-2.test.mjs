@@ -133,7 +133,7 @@ function servingEntry(features = {}, servNext = { id: 's1', date: '2026-10-04', 
   } finally { rmSync(tmp, { force: true }); }
   const key = '__pfse_' + Math.random().toString(36).slice(2);
   globalThis[key] = { React, Icon: Stub('Icon'), localStorage: { getItem: () => null, setItem() {}, removeItem() {} } };
-  const pre = `const React = globalThis.${key}.React;\nconst Icon = globalThis.${key}.Icon;\nconst localStorage = globalThis.${key}.localStorage;`;
+  const pre = `const React = globalThis.${key}.React;\nconst Icon = globalThis.${key}.Icon;\nconst localStorage = globalThis.${key}.localStorage;\nconst window = {};`;
   return import('data:text/javascript;base64,' + Buffer.from(pre + '\n' + js).toString('base64')).then(m => {
     const ctx = { servNext, servPending: [], openServing() {}, care: { settings: { enabled: false } }, church: { features } };
     return draw(m.ServingEntry, { ctx });

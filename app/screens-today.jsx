@@ -631,7 +631,7 @@ function CareChatSheet({ reqId, requesterPub, title, onClose }) {
               {swipeAt.id === m.id ? TrinityReplyKit.cue(swipeAt.dx) : null}
               {!m.mine ? <div style={{ fontSize: 11, color: 'var(--ink-3)', margin: '0 0 2px 11px' }}>{careName(m.from, '')}</div> : null}
               {quoted ? TrinityReplyKit.quote({ variant: 'line', size: 11.5, maxWidth: '100%', text: quoted.text ? quoted.text.slice(0, 80) : '' }) : (m.replyTo ? TrinityReplyKit.quote({ variant: 'line', size: 11.5, missing: true }) : null)}
-              <div onContextMenu={e => { e.preventDefault(); setMenuMsg(menuMsg === m.id ? null : m.id); }} onClick={e => { if (menuMsg && menuMsg !== m.id) { setMenuMsg(null); e.stopPropagation(); } }} style={{ padding: '9px 13px', borderRadius: 15, background: m.mine ? 'var(--clay)' : 'var(--surface-2)', color: m.mine ? '#fff' : 'var(--ink)', fontSize: 14.5, lineHeight: 1.4, whiteSpace: 'pre-wrap', wordBreak: 'break-word', userSelect: 'text', WebkitUserSelect: 'text' }}>{m.text}</div>
+              <div onContextMenu={e => { e.preventDefault(); setMenuMsg(menuMsg === m.id ? null : m.id); }} onClick={e => { if (menuMsg && menuMsg !== m.id) { setMenuMsg(null); e.stopPropagation(); } }} style={{ padding: '9px 13px', borderRadius: 15, background: m.mine ? 'var(--clay)' : 'var(--surface-2)', color: m.mine ? '#fff' : 'var(--ink)', fontSize: 14.5, lineHeight: 1.4, whiteSpace: 'pre-wrap', wordBreak: 'break-word', userSelect: 'text', WebkitUserSelect: 'text' }}>{TrinityLinkify.render(m.text)}</div>
               {canReply(m) ? (
                 <button onClick={() => setDotsMsg(dotsMsg === m.id ? null : m.id)} title="Message actions" aria-label="Message actions" aria-haspopup="menu" aria-expanded={dotsMsg === m.id}
                   {...TrinityReplyKit.dotsProps(true, 30, { position: 'absolute', top: -6, [m.mine ? 'left' : 'right']: -36, border: '1px solid var(--line)', background: 'var(--surface)', borderRadius: 999, width: 30, height: 30, cursor: 'pointer', color: 'var(--ink-3)', display: 'flex', alignItems: 'center', justifyContent: 'center' })}><Icon name="dots" size={14} /></button>
@@ -2676,12 +2676,20 @@ function TodayScreen({ ctx }) {
 
   // PER-CHURCH FEATURE VISIBILITY (church.features; default-on). A steward can hide the serving strip (`rota`)
   // and the reading-plan/devotional cards (`resources`) from the member app in Settings → Congregation
-  // features. Unset means on, so an existing church is unchanged. The "What's happening" hub card itself is
-  // left visible — it is the member's only entry to the Serving overlay, where Kids and Care (their own
-  // toggles) also live — and the serving overlay gates its own serving/events tabs.
+  // features. Unset means on, so an existing church is unchanged. The "What's happening" hub card is the member's
+  // entry to the Serving overlay, so it shows while ANY of that overlay's sections is on (rota, calendar, care,
+  // kids, a network tab) and hides when none is — an entry to an empty room is clutter. Its subtitle names only
+  // the sections that are on. (Supersedes the earlier "deliberately always visible" rule.) The same gating is
+  // repeated in ServingEntry (screens-chat.jsx); keep the two in step.
   const _tdFeat = (ctx.church && ctx.church.features) || {};
   const rotaOn = _tdFeat.rota !== false;
   const resourcesOn = _tdFeat.resources !== false;
+  const calOn = _tdFeat.calendar !== false;
+  const careOn = !!(ctx.care && ctx.care.settings && ctx.care.settings.enabled);
+  const _tdReg = ctx.checkinRegister || {};
+  const kidsOn = !!(_tdReg.cleared || _tdReg.notYet || _tdReg.withdrawn || (_tdReg.keysHeld > 0));
+  const netOn = window.NETWORKS_ENABLED === true && (ctx.netTabs || []).length > 0;
+  const anyHappening = rotaOn || calOn || careOn || kidsOn || netOn;
   // THE CHURCH'S PUBLIC VERSE PROMPT ON THE HOME-SCREEN WIDGET (reference/PLAN-phone-widget-2026-11-16.html §4b).
   // The widget fetches /public/<npub>/verse-prompt.json in the background with the app CLOSED, so what this hands
   // it — the church's npub and relay addresses — sits on the phone outside the app's lock. Hence:
@@ -2901,7 +2909,7 @@ function TodayScreen({ ctx }) {
           unconditionally — "Serving & events · RSVP · your rota" — so a locked phone still announced that its
           owner belongs to a church with a rota even after the church's NAME was hidden. Hiding one string is
           not hiding the church. AUDIT-2026-07-27. */}
-      {!ctx.church ? null : (
+      {!ctx.church || !anyHappening ? null : (
         <div data-tour="happening" style={{ position: "relative", marginBottom: 22, animation: "trinityFade .5s ease both" }}>
           <div onClick={() => ctx.openServing && ctx.openServing()} style={{ display: "flex", flexDirection: "column", borderRadius: 18, cursor: "pointer", boxShadow: "var(--shadow)", background: "var(--surface)", border: "1px solid var(--line)", overflow: "hidden" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 13, padding: 14 }}>
@@ -2915,7 +2923,7 @@ function TodayScreen({ ctx }) {
                   <NetUnreadDot line={ctx.netLine} />
                   <CareCountBadge ctx={ctx} />
                 </div>
-                <div style={{ fontSize: 12.5, color: "var(--ink-3)", fontWeight: 600 }}>See what{"’"}s on {"·"} RSVP {"·"} your rota<CareLink ctx={ctx} /></div>
+                <div style={{ fontSize: 12.5, color: "var(--ink-3)", fontWeight: 600 }}>{['See what\u2019s on', calOn && 'RSVP', rotaOn && 'your rota'].filter(Boolean).join(' \u00b7 ')}<CareLink ctx={ctx} /></div>
               </div>
               <Icon name="chevR" size={18} color="var(--ink-3)" />
             </div>

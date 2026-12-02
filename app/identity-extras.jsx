@@ -18,9 +18,10 @@ function MiniQR({ seed = 'npub', size = 150 }) {
 
 // ════════ View a member ════════
 // `pubkey` is the member's key; everything shown comes from the engine's displayFor(pubkey) at render time
-// (name, avatar, one-line bio, and a pinned verse once one exists). Nothing is shown that the engine did not
-// hand back, and no role is shown. The Message button exists only when ctx.canDMPeer(pubkey) says this member may
-// message them (the same gate the chat row and the people list use).
+// (name, avatar, one-line bio, and a pinned verse once one exists). A "Child" label is shown when the
+// viewer is a cleared adult and this member is on the minors list (pilot 2026-12-01). The Message button
+// exists only when ctx.canDMPeer(pubkey) says this member may message them (the same gate the chat row
+// and the people list use).
 function MemberCard({ pubkey, open, onClose, ctx, inDMWithThem }) {
   if (!pubkey) return null;
   const FS = window.Fellowship;
@@ -32,6 +33,10 @@ function MemberCard({ pubkey, open, onClose, ctx, inDMWithThem }) {
   // ctx.minorState 'maybe' = this viewer's child status is not yet known; canDMPeer fails open then, so the card must not.
   // Also no button when the card was opened from the DM thread with this same person: you are already in it.
   const canDM = !!(ctx && ctx.openDM && !inDMWithThem && ctx.minorState !== 'maybe' && (!ctx.canDMPeer || ctx.canDMPeer(pubkey)));
+  // CHILD LABEL FOR CLEARED ADULTS (pilot 2026-12-01). Same gate as PeopleScreen: cleared, not a minor
+  // themselves, and the minors list has arrived from the relay.
+  const _isChild = !!(ctx && ctx.safeguard && ctx.safeguard.cleared && !ctx.safeguard.isMinor
+    && Array.isArray(ctx.safeguard.minors) && ctx.safeguard.minors.includes(pubkey));
   return (
     <BottomSheet open={open} onClose={onClose} maxHeight="80%" z={60}>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: -8 }}>
@@ -42,6 +47,7 @@ function MemberCard({ pubkey, open, onClose, ctx, inDMWithThem }) {
           <UserAvatar av={av} name={name} size={80} />
         </div>
         <h1 data-member-name="1" style={{ margin: 0, fontFamily: 'var(--font-display)', fontSize: 25, fontWeight: 700 }}>{name}</h1>
+        {_isChild ? <div data-child-label="1" style={{ marginTop: 6, display: 'inline-block', fontSize: 11, fontWeight: 800, letterSpacing: '.4px', textTransform: 'uppercase', color: 'var(--clay-ink)', background: 'color-mix(in oklab, var(--clay) 12%, var(--surface))', border: '1px solid color-mix(in oklab, var(--clay) 30%, var(--line))', borderRadius: 999, padding: '2px 9px' }}>Child</div> : null}
         {about ? (
           <p data-member-bio="1" style={{ fontFamily: 'var(--font-read)', fontSize: 16, lineHeight: 1.55, color: 'var(--ink)', margin: '16px 10px 0', textWrap: 'pretty' }}>{about}</p>
         ) : null}

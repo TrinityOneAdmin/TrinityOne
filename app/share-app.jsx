@@ -296,6 +296,195 @@ window.ShareAppSheet = ShareAppSheet;
 const SHARECARD_SPARKLE = ['M12 3.5c.7 4 1.8 5.1 5.8 5.8-4 .7-5.1 1.8-5.8 5.8-.7-4-1.8-5.1-5.8-5.8 4-.7 5.1-1.8 5.8-5.8Z',
   'M18.5 14.5c.3 1.7.8 2.2 2.5 2.5-1.7.3-2.2.8-2.5 2.5-.3-1.7-.8-2.2-2.5-2.5 1.7-.3 2.2-.8 2.5-2.5Z'];
 
+// ── STENCILS (2026-11-30): the big faint motif bleeding off the top-right corner ──
+// Each draw(cx, W, H, color, alpha, box) strokes ONE motif, outline only, round caps and joins, deterministic (no
+// Math.random). `box` {x, y, size} overrides the default placement (the picker chips draw the same code small).
+// All shapes are on a 0..100 grid; the line is 1.3 units on a 24-unit grid, as the sparkle's, scaled to the box.
+// Without Path2D nothing is drawn (the card is still a valid picture).
+function shareCardStencilScope(cx, W, color, alpha, box, dflt, body) {
+  if (typeof Path2D === 'undefined') return;
+  const b = box || { x: W - dflt.xr, y: dflt.y, size: dflt.size };
+  cx.save(); cx.globalAlpha = alpha; cx.translate(b.x, b.y); cx.scale(b.size / 100, b.size / 100);
+  cx.strokeStyle = color; cx.lineWidth = 1.3 * 100 / 24; cx.lineCap = 'round'; cx.lineJoin = 'round';
+  try { body(); } finally { cx.restore(); }
+}
+function shareCardPoly(pts, close) {
+  const p = new Path2D(); pts.forEach((q, i) => (i ? p.lineTo(q[0], q[1]) : p.moveTo(q[0], q[1]))); if (close) p.closePath(); return p;
+}
+function shareCardCircle(x, y, r) { const p = new Path2D(); p.arc(x, y, r, 0, Math.PI * 2); return p; }
+// a leaf from (0,0) to (len,0); `scallops` > 0 gives it a toothed edge (holly)
+function shareCardLeaf(len, wid, scallops) {
+  const p = new Path2D(); p.moveTo(0, 0);
+  if (!scallops) { p.quadraticCurveTo(len / 2, -wid, len, 0); p.quadraticCurveTo(len / 2, wid, 0, 0); return p; }
+  for (let i = 0; i < scallops; i++) {
+    const a = len * i / scallops, b = len * (i + 1) / scallops, w = wid * Math.sin(Math.PI * (i + 0.5) / scallops);
+    p.quadraticCurveTo((a + b) / 2, -w * 1.5, b, i + 1 < scallops ? -w * 0.45 : 0);
+  }
+  for (let i = scallops - 1; i >= 0; i--) {
+    const a = len * i / scallops, b = len * (i + 1) / scallops, w = wid * Math.sin(Math.PI * (i + 0.5) / scallops);
+    p.quadraticCurveTo((a + b) / 2, w * 1.5, a, i > 0 ? w * 0.45 : 0);
+  }
+  return p;
+}
+function shareCardStar5(x0, y0, r) {
+  const pts = [];
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.42 : r; pts.push([x0 + rr * Math.cos(a), y0 + rr * Math.sin(a)]); }
+  return shareCardPoly(pts, true);
+}
+// the original sparkle, the old call exactly: sparkle(W - 360, -64, 420, fg, alpha, 1.3)
+function shareCardDrawStars(cx, W, H, color, alpha, box) {
+  if (typeof Path2D !== 'function') return;
+  const b = box || { x: W - 360, y: -64, size: 420 };
+  cx.save(); cx.globalAlpha = alpha; cx.translate(b.x, b.y); cx.scale(b.size / 24, b.size / 24);
+  cx.strokeStyle = color; cx.lineWidth = 1.3; cx.lineCap = 'round'; cx.lineJoin = 'round';
+  for (const d of SHARECARD_SPARKLE) cx.stroke(new Path2D(d));
+  cx.restore();
+}
+const SHARECARD_STENCIL_BOX = { xr: 420, y: -70, size: 500 };
+function shareCardDrawCross(cx, W, H, color, alpha, box) {
+  shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
+    cx.stroke(shareCardPoly([[42, 8], [58, 8], [58, 30], [78, 30], [78, 46], [58, 46], [58, 92], [42, 92], [42, 46], [22, 46], [22, 30], [42, 30]], true));
+  });
+}
+function shareCardDrawHolly(cx, W, H, color, alpha, box) {
+  shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
+    for (const deg of [-125, -55]) { cx.save(); cx.translate(50, 72); cx.rotate(deg * Math.PI / 180); cx.stroke(shareCardLeaf(52, 13, 5)); cx.restore(); }
+    for (const [x, y] of [[44, 74], [56, 74], [50, 82]]) cx.stroke(shareCardCircle(x, y, 5));
+  });
+}
+function shareCardDrawTree(cx, W, H, color, alpha, box) {
+  shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
+    cx.stroke(shareCardPoly([[50, 18], [70, 42], [30, 42]], true));
+    cx.stroke(shareCardPoly([[50, 32], [80, 62], [20, 62]], true));
+    cx.stroke(shareCardPoly([[50, 48], [90, 84], [10, 84]], true));
+    cx.stroke(shareCardPoly([[44, 84], [56, 84], [56, 94], [44, 94]], true));
+    cx.stroke(shareCardStar5(50, 9, 7));
+    for (const [x, y] of [[50, 36], [42, 56], [58, 62], [32, 76], [52, 74], [70, 78]]) cx.stroke(shareCardCircle(x, y, 2.6));
+  });
+}
+function shareCardDrawFish(cx, W, H, color, alpha, box) {
+  shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
+    const a = new Path2D(); a.moveTo(6, 50); a.quadraticCurveTo(44, 12, 82, 50); a.lineTo(96, 66); cx.stroke(a);
+    const b = new Path2D(); b.moveTo(6, 50); b.quadraticCurveTo(44, 88, 82, 50); b.lineTo(96, 34); cx.stroke(b);
+    cx.stroke(shareCardPoly([[96, 34], [92, 50], [96, 66]], false));
+    cx.stroke(shareCardCircle(24, 47, 2.6));
+  });
+}
+function shareCardDrawCrown(cx, W, H, color, alpha, box) {
+  shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
+    [[28, 0, 0], [30, 2, -1.5], [32, -2, 1.5]].forEach(([r, dx, dy]) => cx.stroke(shareCardCircle(50 + dx, 50 + dy, r)));
+    for (let k = 0; k < 12; k++) {
+      const a = k * Math.PI / 6 + 0.1, len = 9 + 4 * Math.sin(k * 7), tilt = 0.35 * Math.sin(k * 7 + 1);
+      const x0 = 50 + 31 * Math.cos(a), y0 = 50 + 31 * Math.sin(a);
+      cx.stroke(shareCardPoly([[x0, y0], [x0 + len * Math.cos(a + tilt), y0 + len * Math.sin(a + tilt)]], false));
+    }
+  });
+}
+function shareCardDrawFlames(cx, W, H, color, alpha, box) {
+  shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
+    for (const [x, h] of [[24, 66], [50, 90], [76, 66]]) {
+      const top = 94 - h, w = 12, p = new Path2D(); p.moveTo(x, top);
+      p.bezierCurveTo(x + w, top + h * 0.45, x + w, 94, x, 94); p.bezierCurveTo(x - w, 94, x - w, top + h * 0.45, x, top); cx.stroke(p);
+      const q = new Path2D(); q.moveTo(x, top + h * 0.5); q.bezierCurveTo(x + 6, top + h * 0.68, x + 6, 90, x, 90); q.bezierCurveTo(x - 6, 90, x - 6, top + h * 0.68, x, top + h * 0.5); cx.stroke(q);
+    }
+  });
+}
+function shareCardDrawPalm(cx, W, H, color, alpha, box) {
+  shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
+    const P = [[50, 96], [40, 52], [56, 8]];
+    const at = (t) => {
+      const u = 1 - t;
+      return [u * u * P[0][0] + 2 * u * t * P[1][0] + t * t * P[2][0], u * u * P[0][1] + 2 * u * t * P[1][1] + t * t * P[2][1],
+        Math.atan2(2 * u * (P[1][1] - P[0][1]) + 2 * t * (P[2][1] - P[1][1]), 2 * u * (P[1][0] - P[0][0]) + 2 * t * (P[2][0] - P[1][0]))];
+    };
+    const s = new Path2D(); s.moveTo(P[0][0], P[0][1]); s.quadraticCurveTo(P[1][0], P[1][1], P[2][0], P[2][1]); cx.stroke(s);
+    for (let i = 0; i < 6; i++) {
+      const [x, y, ang] = at(0.28 + i * 0.13), len = 30 - i * 3;
+      for (const side of [-1, 1]) { cx.save(); cx.translate(x, y); cx.rotate(ang + side * 0.95); cx.stroke(shareCardLeaf(len, 3.2, 0)); cx.restore(); }
+    }
+  });
+}
+function shareCardDrawWheat(cx, W, H, color, alpha, box) {
+  shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
+    cx.stroke(shareCardPoly([[50, 96], [50, 22]], false));
+    for (let i = 0; i < 5; i++) {
+      for (const side of [-1, 1]) {
+        cx.save(); cx.translate(50, 34 + i * 11); cx.rotate(side * -30 * Math.PI / 180);
+        const q = new Path2D(); q.ellipse(side * 9, 0, 9, 3.6, 0, 0, Math.PI * 2); cx.stroke(q); cx.restore();
+      }
+    }
+    const t = new Path2D(); t.ellipse(50, 14, 4, 9, 0, 0, Math.PI * 2); cx.stroke(t);
+  });
+}
+var SHARECARD_STENCILS = [
+  { id: 'stars', label: 'Stars', draw: shareCardDrawStars },
+  { id: 'cross', label: 'Cross', draw: shareCardDrawCross },
+  { id: 'holly', label: 'Holly', draw: shareCardDrawHolly },
+  { id: 'tree', label: 'Tree', draw: shareCardDrawTree },
+  { id: 'fish', label: 'Fish', draw: shareCardDrawFish },
+  { id: 'crown', label: 'Crown', draw: shareCardDrawCrown },
+  { id: 'flames', label: 'Flames', draw: shareCardDrawFlames },
+  { id: 'palm', label: 'Palm', draw: shareCardDrawPalm },
+  { id: 'wheat', label: 'Wheat', draw: shareCardDrawWheat },
+  { id: 'none', label: 'None', draw: null },
+];
+function shareCardStencilById(id) { return SHARECARD_STENCILS.find((s) => s.id === id) || SHARECARD_STENCILS[0]; }
+
+// ── A COLOUR OF THE MEMBER'S OWN (2026-11-30) ──
+const SHARECARD_HEX = /^#[0-9a-f]{6}$/i;
+function shareCardLum(hex) {
+  const f = (i) => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  return 0.2126 * f(1) + 0.7152 * f(3) + 0.0722 * f(5);
+}
+function shareCardDarker(hex, k) {
+  const c = (i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - k)).toString(16).padStart(2, '0');
+  return '#' + c(1) + c(3) + c(5);
+}
+// A CARD_STYLES-shaped style from one or two hex colours. The words are white or dark, whichever has the better
+// contrast against the (average) background. A bad `fromHex` gives the first preset (clay); a bad `toHex` is 18% darker.
+function shareCardCustomStyle(fromHex, toHex) {
+  if (typeof fromHex !== 'string' || !SHARECARD_HEX.test(fromHex)) return CARD_STYLES[0];
+  const from = fromHex.toLowerCase();
+  const to = typeof toHex === 'string' && SHARECARD_HEX.test(toHex) ? toHex.toLowerCase() : shareCardDarker(from, 0.18);
+  const L = (shareCardLum(from) + shareCardLum(to)) / 2;
+  const DARK = '#221C16', cw = 1.05 / (L + 0.05), cd = (L + 0.05) / (shareCardLum(DARK) + 0.05);
+  const t = cw >= cd ? '#ffffff' : DARK;
+  return { id: 'custom', bg: 'linear-gradient(155deg, ' + from + ', ' + to + ')', fg: t, serif: true, custom: { from, to },
+    cv: { from: [from, from], to: [to, to], fg: [t, t], mark: [t, t], ref: [t, t] } };
+}
+
+// ── THE MEMBER'S CHOICE, REMEMBERED ──
+// { styleId: a CARD_STYLES id or 'custom', custom: { from, to } | null, stencil: a stencil id }
+const SHARECARD_PREF_KEY = 'trinityone.shareCardStyle';
+const SHARECARD_PREF_DEFAULT = { styleId: 'clay', custom: null, stencil: 'stars' };
+function shareCardNormPref(raw) {
+  const d = { ...SHARECARD_PREF_DEFAULT };
+  if (!raw || typeof raw !== 'object' || raw.v !== 1) return d;
+  const stencil = SHARECARD_STENCILS.some((s) => s.id === raw.stencil) ? raw.stencil : d.stencil;
+  if (raw.styleId === 'custom') {
+    if (typeof raw.from === 'string' && SHARECARD_HEX.test(raw.from)) {
+      const to = typeof raw.to === 'string' && SHARECARD_HEX.test(raw.to) ? raw.to.toLowerCase() : null;
+      return { styleId: 'custom', custom: { from: raw.from.toLowerCase(), to }, stencil };
+    }
+    return { ...d, stencil };
+  }
+  return { styleId: CARD_STYLES.some((c) => c.id === raw.styleId) ? raw.styleId : d.styleId, custom: null, stencil };
+}
+function shareCardLoadPref(storage) {
+  try { const s = storage && storage.getItem(SHARECARD_PREF_KEY); return shareCardNormPref(s ? JSON.parse(s) : null); } catch (e) { return { ...SHARECARD_PREF_DEFAULT }; }
+}
+function shareCardSavePref(storage, pref) {
+  try {
+    storage.setItem(SHARECARD_PREF_KEY, JSON.stringify({ v: 1, styleId: pref.styleId, from: pref.custom ? pref.custom.from : null, to: pref.custom ? pref.custom.to : null, stencil: pref.stencil }));
+    return true;
+  } catch (e) { return false; }
+}
+// the style a pref stands for
+function shareCardStyleOf(pref) {
+  if (pref.styleId === 'custom' && pref.custom) return shareCardCustomStyle(pref.custom.from, pref.custom.to);
+  return CARD_STYLES.find((c) => c.id === pref.styleId) || CARD_STYLES[0];
+}
+
 // A card colour as the canvas can use it. `var(--x)` is resolved by a probe <span> inside `probe` (the card on
 // screen; <body> if there is none), so a church's own accent — set on the app's root element, not on <html> —
 // is the colour drawn.
@@ -450,7 +639,8 @@ function shareCardFontsIn() {
 // Draw the card for `verse` in style `st` (a CARD_STYLES entry). Returns { bytes (PNG), layout, fontsOk }. Throws if the
 // canvas cannot produce one. `comment`: the member's thoughts, drawn under the reference ('' for none).
 let _layoutCache = { key: '', layout: null };
-async function shareCardRender(verse, st, probe, comment) {
+// `opts` (optional): { stencil: a stencil id or entry (default 'stars'), color: the motif's colour (default the card's text colour) }.
+async function shareCardRender(verse, st, probe, comment, opts) {
   await shareCardFonts();
   const fontsOk = shareCardFontsIn();
   const G = SHARECARD_GEOM;
@@ -489,7 +679,8 @@ async function shareCardRender(verse, st, probe, comment) {
     for (const d of SHARECARD_SPARKLE) cx.stroke(new Path2D(d));
     cx.restore();
   };
-  sparkle(W - 360, -64, 420, fg, k.border ? 0.06 : 0.14, 1.3);
+  const stn = opts && opts.stencil ? (typeof opts.stencil === 'string' ? shareCardStencilById(opts.stencil) : opts.stencil) : SHARECARD_STENCILS[0];
+  if (stn && typeof stn.draw === 'function') stn.draw(cx, W, H, (opts && opts.color) || fg, k.border ? 0.06 : 0.14);
 
   const vlh = L.size * G.VLH, clh = L.cSize * G.CLH;
   const block = G.MARK + G.GAP1 + L.lines.length * vlh + G.GAP2 + G.REF + (L.cLines.length ? G.GAP3 + L.cLines.length * clh : 0);
@@ -524,13 +715,14 @@ async function shareCardRender(verse, st, probe, comment) {
   return { bytes: new Uint8Array(await blob.arrayBuffer()), layout: L, fontsOk };
 }
 // The PNG bytes alone (the card with no thoughts).
-async function shareCardPng(verse, st, probe) { return (await shareCardRender(verse, st, probe, '')).bytes; }
+async function shareCardPng(verse, st, probe, opts) { return (await shareCardRender(verse, st, probe, '', opts)).bytes; }
 
 // THE SHARE BUTTON: the card as a PNG plus the verse words (verseShareText, app/app.jsx — words and reference,
 // no link) and the member's own thoughts, if any (`verse.shareThoughts`, from VerseShareSheet's "Add thoughts"). If the picture cannot be made, the words alone go, still with no link, and the member is told.
 // `opts.ready`: PNG bytes ShareCard drew when the card opened (or the style changed). With them, nothing is
 // awaited before the share sheet is asked for — a browser only allows navigator.share close to the tap, and
 // the font wait + toBlob could outlast that. Without them the card is drawn now (slower, still correct).
+// `opts.render`: the { stencil, color } passed on to shareCardRender when the card has to be drawn now.
 // `opts.stillOpen()`: false once the member has closed the card while it was being drawn — then nothing opens.
 // The share's title (Android EXTRA_SUBJECT; an email's subject) is the reference, not a made-up label.
 async function shareCardShare(verse, st, probe, ctx, opts) {
@@ -543,7 +735,7 @@ async function shareCardShare(verse, st, probe, ctx, opts) {
   const text = verseShareText(verse) + (thoughts ? '\n\n' + thoughts : '');
   let bytes = o.ready || null;
   if (!bytes) {
-    try { bytes = (await shareCardRender(verse, st, probe, thoughts)).bytes; }
+    try { bytes = (await shareCardRender(verse, st, probe, thoughts, o.render)).bytes; }
     catch (e) { try { console.warn('shareCardPng: ' + ((e && e.message) || e)); } catch (e2) {} }
     if (o.stillOpen && !o.stillOpen()) return 'closed';
   }
@@ -567,8 +759,43 @@ const CARD_STYLES = [
     cv: { from: ['#2a2218', '#2a2218'], to: ['#16120c', '#16120c'], fg: ['#F3ECDC', '#F3ECDC'], mark: ['var(--clay)', '#C25A38'], ref: ['#F3ECDC', '#F3ECDC'] } },
 ];
 const shareCardNextGen = (g) => (g < 2 ? g + 1 : g);   // the font redraw counter: at most 2 per opening
+// One chip of the pattern strip: a 52px square with the motif drawn small, its name under it. The whole button is the
+// hit target (wider than 44px, and 52 + label tall).
+function ShareStencilChip({ stencil, selected, onPick }) {
+  const ref = React.useRef(null);
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!el || !el.getContext) return;
+    try {
+      let col = '#7a6e60';
+      try { col = getComputedStyle(el).color || col; } catch (e) {}
+      const cx = el.getContext('2d'); if (!cx) return;
+      cx.clearRect(0, 0, el.width, el.height);
+      const k = el.width / 52;
+      cx.save(); cx.scale(k, k);
+      if (stencil.draw) stencil.draw(cx, 52, 52, col, 0.85, { x: 4, y: 4, size: 44 });
+      else { cx.strokeStyle = col; cx.globalAlpha = 0.6; cx.lineWidth = 2.4; cx.lineCap = 'round'; cx.beginPath(); cx.arc(26, 26, 13, 0, Math.PI * 2); cx.moveTo(17, 35); cx.lineTo(35, 17); cx.stroke(); }
+      cx.restore();
+    } catch (e) {}
+  }, [stencil]);
+  return (
+    <button aria-label={'Pattern: ' + stencil.label} aria-pressed={selected} onClick={onPick} style={{
+      flexShrink: 0, width: 56, background: 'none', border: 0, padding: 0, cursor: 'pointer', scrollSnapAlign: 'start',
+      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, fontFamily: 'var(--font-ui)' }}>
+      <span style={{ width: 52, height: 52, borderRadius: 14, boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--surface)',
+        border: selected ? '2.5px solid var(--clay)' : '1px solid var(--line)' }}>
+        <canvas ref={ref} width={104} height={104} aria-hidden="true" style={{ width: 48, height: 48, color: 'var(--ink-2)' }} />
+      </span>
+      <span style={{ fontSize: 10.5, color: selected ? 'var(--ink)' : 'var(--ink-3)', fontWeight: selected ? 700 : 500 }}>{stencil.label}</span>
+    </button>
+  );
+}
+function shareCardStorage() { try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch (e) { return null; } }
 function ShareCard({ verse, open, onClose, ctx }) {
-  const [style, setStyle] = React.useState(0);
+  const [pref, setPref] = React.useState(() => shareCardLoadPref(shareCardStorage()));   // { styleId, custom, stencil }; remembered
+  const prefRef = React.useRef(pref);
+  prefRef.current = pref;
+  const pickTimer = React.useRef(null);
   const [busy, setBusy] = React.useState(false);
   const [png, setPng] = React.useState(null);   // { key, bytes, url, truncated } drawn ahead of the tap; or { key, failed }
   const cardRef = React.useRef(null);
@@ -590,7 +817,17 @@ function ShareCard({ verse, open, onClose, ctx }) {
     f.addEventListener('loadingdone', again);
     return () => { try { f.removeEventListener('loadingdone', again); } catch (e) {} };
   }, [open]);
-  React.useEffect(() => { if (open) setStyle(0); }, [open]);
+  // the member's last choice is what the card opens with (not always clay + stars); nothing is written here, only on a tap
+  React.useEffect(() => { if (open) setPref(shareCardLoadPref(shareCardStorage())); }, [open]);
+  React.useEffect(() => () => { try { clearTimeout(pickTimer.current); } catch (e) {} }, []);
+  const choose = (next) => { setPref(next); shareCardSavePref(shareCardStorage(), next); };
+  // the colour input fires on every drag; the card is redrawn (and the choice saved) once it has been still for 150ms
+  const [picked, setPicked] = React.useState('#C25A38');
+  const pickColour = (hex) => {
+    setPicked(hex);
+    try { clearTimeout(pickTimer.current); } catch (e) {}
+    pickTimer.current = setTimeout(() => choose({ ...prefRef.current, styleId: 'custom', custom: { from: hex.toLowerCase(), to: null } }), 150);
+  };
   // the preview's blob URL is let go when the card closes, and when ShareCard itself goes away; closing also resets
   // the font-redraw counter, so the next opening gets its own two
   React.useEffect(() => {
@@ -600,12 +837,13 @@ function ShareCard({ verse, open, onClose, ctx }) {
     if (p) { try { p.url && URL.revokeObjectURL(p.url); } catch (e) {} setPng(null); }
   }, [open]);
   React.useEffect(() => () => { const p = pngRef.current; try { p && p.url && URL.revokeObjectURL(p.url); } catch (e) {} }, []);
-  const pngKey = open && verse ? [style, verse.ref, verse.version, verse.text, verse.shareThoughts || '', fontGen].join('\u0001') : '';
+  const styleKey = pref.styleId + (pref.styleId === 'custom' && pref.custom ? pref.custom.from + (pref.custom.to || '') : '');
+  const pngKey = open && verse ? [styleKey, pref.stencil, verse.ref, verse.version, verse.text, verse.shareThoughts || '', fontGen].join('\u0001') : '';
   // DRAW THE PICTURE AS SOON AS THE CARD OPENS (and again when the style changes), so the tap shares at once.
   React.useEffect(() => {
     if (!pngKey) return;
     let live = true;
-    Promise.resolve().then(() => shareCardRender(verse, CARD_STYLES[style], cardRef.current, verse.shareThoughts || ''))
+    Promise.resolve().then(() => shareCardRender(verse, shareCardStyleOf(prefRef.current), cardRef.current, verse.shareThoughts || '', { stencil: prefRef.current.stencil }))
       .then((r) => {
         if (!live) return;
         let url = null;
@@ -616,12 +854,12 @@ function ShareCard({ verse, open, onClose, ctx }) {
     return () => { live = false; };
   }, [pngKey]);
   if (!verse) return null;
-  const s = CARD_STYLES[style];
+  const s = shareCardStyleOf(pref);
   const ready = !!(png && png.key === pngKey);
   const share = async () => {
     if (busyRef.current) return;
     busyRef.current = true; setBusy(true);
-    try { await shareCardShare(verse, s, cardRef.current, ctx, { ready: ready && png.bytes ? png.bytes : null, stillOpen: () => openRef.current }); }
+    try { await shareCardShare(verse, s, cardRef.current, ctx, { ready: ready && png.bytes ? png.bytes : null, stillOpen: () => openRef.current, render: { stencil: pref.stencil } }); }
     finally { busyRef.current = false; setBusy(false); }
   };
   return (
@@ -651,12 +889,26 @@ function ShareCard({ verse, open, onClose, ctx }) {
           <div style={{ padding: '0 26px', fontSize: 12.5, color: 'var(--ink-3)', textAlign: 'center' }}>{'The card shows the start \u2014 all the words go with it.'}</div>
         ) : null}
         <div style={{ padding: '4px 26px 8px' }}>
-          <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginBottom: 18 }}>
+          <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginBottom: 12 }}>
             {CARD_STYLES.map((c, i) => (
-              <button key={c.id} aria-label={'Card style ' + (i + 1)} onClick={() => setStyle(i)} style={{
+              <button key={c.id} aria-label={'Card style ' + (i + 1)} onClick={() => choose({ ...pref, styleId: c.id, custom: null })} style={{
                 width: 46, height: 46, borderRadius: 14, background: c.bg, cursor: 'pointer',
-                border: style === i ? '2.5px solid var(--clay)' : '1px solid var(--line)', flexShrink: 0,
+                border: pref.styleId === c.id ? '2.5px solid var(--clay)' : '1px solid var(--line)', flexShrink: 0,
               }} />
+            ))}
+            {/* any colour of the member's own: the native picker under a swatch (the words turn white or dark by themselves) */}
+            <label style={{ position: 'relative', width: 46, height: 46, borderRadius: 14, flexShrink: 0, cursor: 'pointer', boxSizing: 'border-box', overflow: 'hidden',
+              background: pref.styleId === 'custom' && pref.custom ? 'linear-gradient(155deg, ' + pref.custom.from + ', ' + shareCardCustomStyle(pref.custom.from, pref.custom.to).custom.to + ')'
+                : 'conic-gradient(#e0533d, #e8b93c, #5fae62, #3fa7c9, #6c5fd0, #d35fa3, #e0533d)',
+              border: pref.styleId === 'custom' ? '2.5px solid var(--clay)' : '1px solid var(--line)' }}>
+              <input type="color" aria-label="Pick your own card colour" value={pref.styleId === 'custom' && pref.custom ? pref.custom.from : picked}
+                onChange={(e) => pickColour(e.target.value)}
+                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer', border: 0, padding: 0 }} />
+            </label>
+          </div>
+          <div role="group" aria-label="Card pattern" style={{ display: 'flex', gap: 10, overflowX: 'auto', scrollSnapType: 'x mandatory', padding: '2px 2px 10px', marginBottom: 6, WebkitOverflowScrolling: 'touch' }}>
+            {SHARECARD_STENCILS.map((t) => (
+              <ShareStencilChip key={t.id} stencil={t} selected={pref.stencil === t.id} onPick={() => choose({ ...pref, stencil: t.id })} />
             ))}
           </div>
           <button onClick={share} disabled={busy} style={{

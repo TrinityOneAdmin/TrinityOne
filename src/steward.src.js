@@ -146,6 +146,7 @@ const SAFE_D = 'trinityone/safe:';            // a member's response (content NI
 const CATEGORY_D = 'trinityone/category:';  // a named container that groups together (e.g. "Lifegroups"), d=category:<id>
 const PLAN_D = 'trinityone/plan:';
 const DEVO_D = 'trinityone/devotional:';
+const PLANNING_D = 'trinityone/planning:';   // a steward-authored planning document; optionally tagged to one group
 const VERSE_PROMPT_D = 'trinityone/verse-prompt';
 const ROSTER_D = 'trinityone/roster:';      // per-team roles + people (church)
 const SERVICE_D = 'trinityone/service:';    // a dated gathering (church)
@@ -8393,7 +8394,7 @@ function _rememberAdoptedName(e, url, proved) {
   try { window.Steward.rememberRelayName(nm, url, proved); } catch (err) {}
 }
 async function adoptNetDocAddresses() {
-  if (!pub || pub !== churchPub) return [];
+  if (!pub || (pub !== churchPub && !actingChurch)) return [];
   const pub0 = pub;
   let entries = [];
   // READ THE DOCUMENT ITSELF, not only its entries, because the retire pass needs to know whether the read
@@ -11264,6 +11265,53 @@ window.Steward = {
     const settled = await Promise.allSettled(relays().map(one));
     return settled.filter(x => x.status === 'fulfilled').map(x => x.value);
   },
+  // Fetch each relay's SOFTWARE VERSION and update availability from its public GET /status, for the Relays list.
+  // Read-only and display-only: it walks relays() (the gated publish list) and adds nothing to it. Every field is
+  // an unproven claim from an unauthenticated GET, so each is type-checked and nothing is trusted past its shape:
+  // versionShort must look like a git hash, builtAt like an ISO date, the update block is reduced to booleans and a
+  // hash. Each result is { url, state: 'ok'|'unreachable'|'noversion', version, versionShort, builtAt, update }.
+  //   · 'unreachable' — no answer in 6s, or not JSON.   · 'noversion' — answered, but with no usable version
+  //     (an older relay, or a box that is not ours).
+  //   · `onEach(result)` is called as each answer lands; the returned array is in relay order. One dead relay
+  //     (6s at most) never holds the others up.
+  async relayVersions(onEach) {
+    const HASH = /^[0-9a-f]{7,40}$/i, ISO = /^\d{4}-\d{2}-\d{2}(T[0-9:.+\-Z]+)?$/;
+    const one = async (u) => {
+      let base = String(u).replace(/\/relay\/?$/i, '').replace(/\/+$/, '');
+      base = base.replace(/^wss:/i, 'https:').replace(/^ws:/i, 'http:');
+      let res = { url: u, state: 'unreachable', version: null, versionShort: null, builtAt: null, update: null };
+      try {
+        const s = await Promise.race([
+          fetch(base + '/status', { cache: 'no-store' }).then(r => r.json()),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 6000)),
+        ]);
+        if (!s || typeof s !== 'object') throw new Error('shape');
+        const short = (typeof s.versionShort === 'string' && HASH.test(s.versionShort)) ? s.versionShort.toLowerCase() : null;
+        if (!short) res = { ...res, state: 'noversion' };
+        else {
+          const builtAt = (typeof s.builtAt === 'string' && ISO.test(s.builtAt)) ? s.builtAt : null;
+          const version = (typeof s.version === 'string' && HASH.test(s.version)) ? s.version.toLowerCase() : short;
+          let update = null;
+          const u2 = s.update;
+          if (u2 && typeof u2 === 'object') {
+            update = {
+              available: typeof u2.available === 'boolean' ? u2.available : null,
+              latestShort: (typeof u2.latestShort === 'string' && HASH.test(u2.latestShort)) ? u2.latestShort.toLowerCase() : null,
+              latestBuiltAt: (typeof u2.latestBuiltAt === 'string' && ISO.test(u2.latestBuiltAt)) ? u2.latestBuiltAt : null,
+              pending: u2.pending === true,
+              stalled: u2.stalled === true,
+            };
+          }
+          const relayVersion = (typeof s.relayVersion === 'string' && /^\d+\.\d+[\d.a-zA-Z-]*$/.test(s.relayVersion)) ? s.relayVersion : null;
+          res = { url: u, state: 'ok', version, versionShort: short, builtAt, relayVersion, update };
+        }
+      } catch {}
+      try { if (typeof onEach === 'function') onEach(res); } catch {}
+      return res;
+    };
+    const settled = await Promise.allSettled(relays().map(one));
+    return settled.filter(x => x.status === 'fulfilled').map(x => x.value);
+  },
   // D2: make redundancy automatic. If the church already runs >=2 separate relay boxes and sync isn't already on,
   // switch it on — so a church that has taken the step of adding a real second relay gets live cross-relay backup
   // without hunting for a toggle. Idempotent + safe: a single-box church can't sync (nothing to mirror to) and is
@@ -13070,7 +13118,7 @@ window.Steward = {
     // this is the same rule. FAILS CLOSED until a roster has been read (`_careRosterKnown`): the body text shows
     // instead. Decided at EVERY emit, and the roster's arrival re-emits (_memberEmitters below), so a steward's
     // card appears once the roster lands. Any other card type is untouched (cardRenderable draws finance only).
-    const cardFor = (card, by) => (card && card.type === 'finance' && !(by && (by === pub || (_careRosterKnown && _careRoster.has(by))))) ? null : card;
+    const cardFor = (card, by) => (card && (card.type === 'finance' || card.type === 'planning') && !(by && (by === pub || (_careRosterKnown && _careRoster.has(by))))) ? null : card;   // finance AND planning are the CHURCH's voice
     const attach = () => [...byId.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0)).map(m => {
       // ONE pass: a second .map that re-read `rx` would put the reactions back on a removed message.
       if (hidden.has(m.id)) return { ...m, card: cardFor(m.card, m.by), name: names.get(m.by) || '', removed: true, text: '', replyTo: '', quote: null, reactions: [], myReaction: '' };
@@ -15575,7 +15623,7 @@ window.Steward = {
         people = r.people.map(x => isOld(x) ? { ...x, pub: newH } : x);
       }
       let saved = null;
-      try { saved = await w(() => window.Steward.publishRoster(r.team, { roles: r.roles || [], people, pods })); } catch (e) { saved = null; }
+      try { saved = await w(() => window.Steward.publishRoster(r.team, { roles: r.roles || [], people, pods, hidden: !!r.hidden })); } catch (e) { saved = null; }
       if (saved) { teamsMoved++; if (o.careTeamId && r.team === o.careTeamId) careTeamPeople = people; } else failed.push('team:' + r.team);
     }
     // The care team is TWO documents: the roster above (what the relay reads to grant care access) and
@@ -16333,7 +16381,9 @@ window.Steward = {
     const _pc = msg.card;
     const pinText = (_pc && _pc.type === 'finance')
       ? [typeof _pc.title === 'string' ? _pc.title.trim() : '', 'Financial statement', typeof _pc.periodLabel === 'string' ? _pc.periodLabel.trim() : ''].filter(Boolean).join(' · ')
-      : (msg.text || '');
+      : (_pc && _pc.type === 'planning' && typeof _pc.title === 'string' && _pc.title.trim())   // a PLANNING card pins as its TITLE, never the full document
+        ? 'Planning · ' + _pc.title.trim().slice(0, 120)
+        : (msg.text || '');
     const content = JSON.stringify({ msgId: msg.id, text: pinText, by: msg.by || '', ts: msg.ts || now() });
     return publish(feChurch({ kind: 30078, created_at: now(), tags: [['d', PIN_D + groupId], ['t', NET], ['t', groupId], ['p', pub]], content }));
   },
@@ -16503,6 +16553,72 @@ window.Steward = {
     if (!sk) return Promise.resolve(null);
     return publish(feChurch({ kind: 30078, created_at: now(), tags: [['d', DEVO_D + id], ['t', NET], ['deleted', '1']], content: '' }));
   },
+  // ---- PLANNING DOCUMENTS (2026-11-30): a steward-authored document, OPTIONALLY scoped to one group ----
+  // doc = { id?, groupId?, title, subtitle?, text, draft?, created? }.
+  //   A. the MASTER document: kind-30078 d=trinityone/planning:<id>, sealed under the church name key, tagged
+  //      ['t', groupId] ONLY when a group is chosen. No group = a steward-only note: the relay serves it to the church and
+  //      content stewards alone (canRead's PLANNING_D branch) and nothing is ever posted to chat.
+  //   B. the CHAT CARD (postPlanningCard): a kind-1 into the group, ONLY when the steward presses Share. Editing never re-posts.
+  // Returns { id, ...doc, ts } or null. null = NOT SAVED; Steward.lastSaveFailure says why ('nokey' = the church name key
+  // has not arrived - never written in the clear).
+  // CALLERS (rule 2): app/stew-dashboard.jsx NewPlanningModal only.
+  async publishPlanningDoc(doc, asPub) {
+    _lastSaveFail = '';
+    if (!sk || !doc) return null;
+    const title = String(doc.title || '').trim().slice(0, 120);
+    if (!title) return null;                                   // a document with no title is not a document
+    const groupId = doc.groupId ? String(doc.groupId) : '';
+    const id = doc.id || ('plan' + Date.now().toString(36) + (++_evtSeq));
+    const body = {
+      id, groupId, title,
+      subtitle: String(doc.subtitle || '').slice(0, 200),
+      text: String(doc.text || '').slice(0, 12000),
+      created: Number(doc.created) > 0 ? Number(doc.created) : now(),   // STABLE across edits
+    };
+    if (doc.branded !== false) body.branded = true;
+    if (doc.draft) body.draft = true;
+    if (_addrLocked(PLANNING_D + id)) return _saveFailed('locked');   // a copy we cannot open must not be overwritten blind
+    const content = await _sealChurchDocReady(body);
+    if (content == null) return _saveFailed('nokey');               // no church name key: NOT saved, never in the clear
+    if (_addrLocked(PLANNING_D + id)) return _saveFailed('locked');
+    const tags = [['d', PLANNING_D + id], ['t', NET]];
+    if (groupId) tags.push(['t', groupId]);
+    const po = {};
+    const ok = await publish(feChurch({ kind: 30078, created_at: now(), tags, content }), po);   // feChurch stamps ['church', acting] for a delegated steward; asPub is unused
+    if (!ok) return _saveFailed(/newer version/i.test(po.reason || '') ? 'clash' : 'relay');
+    return { ...body, ts: now() };
+  },
+  // Post the planning card into the document's group. ONLY when the doc has a group. Throws an Error whose message is
+  // the steward-facing reason on a refusal (the finance pattern: publishPost resolves null and sets lastPostRefusal).
+  async postPlanningCard(doc) {
+    if (!doc || !doc.groupId) throw new Error('This document has no group, so there is no chat to share it to.');
+    const title = String(doc.title || '').slice(0, 120), subtitle = String(doc.subtitle || '').slice(0, 200), text = String(doc.text || '').slice(0, 12000);
+    const envelope = { type: 'planning', id: doc.id || '', title, subtitle, text, branded: doc.branded !== false };
+    const fallback = [title, subtitle].filter(Boolean).join('\n') + '\n\n' + text;   // what an OLD app shows in place of the card
+    const ok = await this.publishPost(fallback, doc.groupId, null, { tags: [['card', '1', JSON.stringify(envelope)]] });
+    if (ok === null) {
+      const why = this.lastPostRefusal;
+      if (why === 'locked') throw new Error('Not shared. The console is locked, so nothing left it. Unlock it and try again.');
+      if (why === 'nokey') throw new Error('Not shared. This console does not have the key for that private group, so nothing left it. Try again once the key has arrived.');
+      if (why === 'unsealable') throw new Error('Not shared. This document could not be sealed for that private group (it may be too long), so nothing left it. Shorten it and try again.');
+      throw new Error('Not shared. Nothing left this console. Try again.');
+    }
+    if (!ok) throw new Error('That didn’t post — nothing reached your church. Check your connection and try again.');
+    return true;
+  },
+  // Withdraw a planning document (tombstone). A card already posted into a chat REMAINS - the console says so before it deletes.
+  removePlanningDoc(id) {
+    if (!sk || !id) return Promise.resolve(null);
+    return publish(feChurch({ kind: 30078, created_at: now(), tags: [['d', PLANNING_D + id], ['t', NET], ['deleted', '1']], content: '' }));
+  },
+  // The church's planning documents, newest first. Sealed under the name key (opened by _subAddr / _openChurchDoc; a copy
+  // whose key has not arrived is held and retried, never shown as empty). A tombstone is honoured only from a voice the
+  // console trusts (_consoleChurchVoice) - the same rule every other document here keeps.
+  subscribePlanningDocs(onDocs) {
+    return this._subAddr(PLANNING_D, (c, id) => ({ id, groupId: c.groupId || '', title: c.title || '', subtitle: c.subtitle || '', text: c.text || '', draft: !!c.draft, created: c.created || 0 }),
+      (arr) => onDocs(arr.slice().sort((a, b) => (b.created || b.ts || 0) - (a.created || a.ts || 0))),
+      (id) => ({ id, groupId: '', title: '', subtitle: '', text: '' }));
+  },
   publishVersePrompt(ref, note, schedule) {
     if (!sk) return Promise.resolve(null);
     const obj = { ref: String(ref || ''), note: String(note || '') };
@@ -16664,7 +16780,8 @@ window.Steward = {
     //
     // ROLLOUT ORDER IS NOT OPTIONAL: relays before consoles. A new-shape roster on an OLD relay has no
     // `people` to parse, so its ROSTER_PEOPLE set is empty and those six grants fail closed.
-    const sealed = await _sealChurchDocReady({ roles, people, pods });
+    const hidden = !!roster.hidden;   // pilot feedback item F: hide this team from member-app church rota view
+    const sealed = await _sealChurchDocReady({ roles, people, pods, hidden });
     if (sealed == null) return _saveFailed('nokey');   // no church key: NOT saved, and never with names in the clear
     if (_addrLocked(ROSTER_D + teamId)) return _saveFailed('locked');   // it went locked while we waited for the key
     // podPubs: cleartext map of pod-id → pubkeys for the relay's ROSTER_PODS (push scoping).
@@ -16689,7 +16806,7 @@ window.Steward = {
       // no-church-key case: with the relay simply unreachable — the ordinary failure on a thin pipe — the
       // modal still closed and the rota still DM'd everyone assigned. Every caller already treats null as
       // "not saved", so surfacing it here closes the common case with the guards that already exist.
-      .then((ok) => (ok ? { id: teamId, roles, people, pods } : _saveFailed(/newer version/i.test(po.reason || '') ? 'clash' : 'relay')));
+      .then((ok) => (ok ? { id: teamId, roles, people, pods, hidden } : _saveFailed(/newer version/i.test(po.reason || '') ? 'clash' : 'relay')));
   },
   // ---- REMOVING A TEAM (owner, 2026-10-12; reference/DOMAIN.md "DELETE A ROSTER / ROTA TEAM") ----
   // removeRoster is the tombstone only; removeTeam below is the whole operation and the only thing the screens call.
@@ -16800,7 +16917,7 @@ window.Steward = {
     return publish(feChurch({ kind: 30078, created_at: now(), tags: [['d', REQUEST_D + id], ['t', NET], ['p', req.memberPub]], content }, sk))
       .then((ok) => (ok ? { id, ...doc, memberPub: req.memberPub } : null));
   },
-  subscribeRosters(onRosters) { return this._subAddr(ROSTER_D, (c, id) => ({ team: id, roles: c.roles || [], people: c.people || [], pods: c.pods || [] }), onRosters,
+  subscribeRosters(onRosters) { return this._subAddr(ROSTER_D, (c, id) => ({ team: id, roles: c.roles || [], people: c.people || [], pods: c.pods || [], hidden: !!c.hidden }), onRosters,
     // a locked roster is still THIS team's roster: found by `team`, with empty lists so no screen trips over it — and
     // `_locked`, which every screen that edits it checks (DashRota, RosterModal, the care panel, Block)
     (id) => ({ team: id, roles: [], people: [], pods: [] })); },
@@ -16814,7 +16931,7 @@ window.Steward = {
     // REFUSE TO OVERWRITE A COPY WE CANNOT READ (the roster wipe, 2026-10-12): the form behind this call was built from
     // nothing, and the relay keeps only the newest copy. `_addrLocked` is kept by _subAddr.
     if (_addrLocked(SERVICE_D + id)) return _saveFailed('locked');
-    const doc = { date: svc.date || '', time: svc.time || '10:30', name: svc.name || 'Sunday Gathering' };
+    const doc = { date: svc.date || '', time: svc.time || '10:30', name: svc.name || 'Sunday Gathering', ...(svc.calendarHidden ? { calendarHidden: true } : {}), ...(svc.eventId ? { eventId: svc.eventId } : {}) };
     const content = await _sealChurchDocReady(doc);
     if (content == null) return _saveFailed('nokey');   // the church key never arrived: NOT saved, and never in the clear
     if (_addrLocked(SERVICE_D + id)) return _saveFailed('locked');
@@ -16832,7 +16949,7 @@ window.Steward = {
     if (!sk) return Promise.resolve(null);
     return publish(feChurch({ kind: 30078, created_at: now(), tags: [['d', SERVICE_D + id], ['t', NET], ['deleted', '1']], content: '' }));
   },
-  subscribeServices(onServices) { return this._subAddr(SERVICE_D, (c) => ({ date: c.date, time: c.time, name: c.name }), onServices); },
+  subscribeServices(onServices) { return this._subAddr(SERVICE_D, (c) => ({ date: c.date, time: c.time, name: c.name, calendarHidden: !!c.calendarHidden, eventId: c.eventId || '' }), onServices); },
   // ---- run sheets: a service's order-of-service + song setlist (d=runsheet:<serviceId>) ----
   async publishRunsheet(serviceId, items) {
     _lastSaveFail = '';
@@ -17841,7 +17958,7 @@ window.Steward = {
     const signer = skFor(asPub); if (!signer) return Promise.resolve(null);
     const id = ev.id || ('evt' + Date.now().toString(36) + (++_evtSeq).toString(36) + Math.random().toString(36).slice(2, 7));   // Date.now() alone collides for rows published in one loop — replaceable docs, so a collision DELETES the first
     const groupId = ev.groupId || '';
-    const doc = { date: ev.date || '', time: ev.time || '', title: ev.title || 'Event', where: ev.where || '', blurb: ev.blurb || '', accent: ev.accent || 'var(--clay)', image: ev.image || '', imgPub: String(ev.imgPub || ''), imgPos: _evImgPos(ev.imgPos), imgZoom: _evImgZoom(ev.imgZoom), groupId, recur: ev.recur || '', day: (typeof ev.day === 'number' ? ev.day : null), nth: (typeof ev.nth === 'number' && ((ev.nth >= 1 && ev.nth <= 5) || ev.nth === -1)) ? ev.nth : null, exceptions: _evExceptions(ev.exceptions), noRsvp: !!ev.noRsvp };   // -1 = the LAST <day> of the month (app/recur.jsx NTH_LAST). imgPos/imgZoom: cover focal point + zoom (null/1 = centre, the pre-feature look); imgPub: a size-capped variant for the public copy. exceptions: per-occurrence skips/moves (items 2+4)
+    const doc = { date: ev.date || '', time: ev.time || '', title: ev.title || 'Event', where: ev.where || '', blurb: ev.blurb || '', accent: ev.accent || 'var(--clay)', image: ev.image || '', imgPub: String(ev.imgPub || ''), imgPos: _evImgPos(ev.imgPos), imgZoom: _evImgZoom(ev.imgZoom), groupId, recur: ev.recur || '', day: (typeof ev.day === 'number' ? ev.day : null), nth: (typeof ev.nth === 'number' && ((ev.nth >= 1 && ev.nth <= 5) || ev.nth === -1)) ? ev.nth : null, exceptions: _evExceptions(ev.exceptions), noRsvp: !!ev.noRsvp, ...(ev.serviceId ? { serviceId: ev.serviceId } : {}) };   // -1 = the LAST <day> of the month (app/recur.jsx NTH_LAST). imgPos/imgZoom: cover focal point + zoom (null/1 = centre, the pre-feature look); imgPub: a size-capped variant for the public copy. exceptions: per-occurrence skips/moves (items 2+4). serviceId: linked rota service (pilot-calendar-2026-12-01)
     const content = await _sealChurchDocReady(doc);
     if (content == null) return null;   // the church key never arrived: NOT saved, and never in the clear
     const tags = [['d', EVENT_D + id], ['t', NET]];
@@ -17851,13 +17968,13 @@ window.Steward = {
     // resolving with a fabricated success object. Every caller that "awaited the ACK" was awaiting nothing.
     // Resolve null when no relay accepted, so a caller can tell (existing callers ignore the value entirely).
     return publish(feChurch({ kind: 30078, created_at: now(), tags, content }, signer))   // feChurch stamps ['church',cp] in delegated mode so the relay accepts it
-      .then((ok) => (ok ? { id, ...JSON.parse(content) } : null));
+      .then((ok) => (ok ? { id, ...doc } : null));
   },
   removeEvent(id) {
     if (!sk) return Promise.resolve(null);
     return publish(feChurch({ kind: 30078, created_at: now(), tags: [['d', EVENT_D + id], ['t', NET], ['deleted', '1']], content: '' }));
   },
-  subscribeEvents(onEvents) { return this._subAddr(EVENT_D, (c) => ({ date: c.date, time: c.time, title: c.title, where: c.where, blurb: c.blurb, accent: c.accent, recur: c.recur || '', day: c.day, nth: c.nth || null, groupId: c.groupId || '', image: c.image || '', imgPub: c.imgPub || '', imgPos: _evImgPos(c.imgPos), imgZoom: _evImgZoom(c.imgZoom), exceptions: _evExceptions(c.exceptions), noRsvp: !!c.noRsvp }), onEvents); },
+  subscribeEvents(onEvents) { return this._subAddr(EVENT_D, (c) => ({ date: c.date, time: c.time, title: c.title, where: c.where, blurb: c.blurb, accent: c.accent, recur: c.recur || '', day: c.day, nth: c.nth || null, groupId: c.groupId || '', image: c.image || '', imgPub: c.imgPub || '', imgPos: _evImgPos(c.imgPos), imgZoom: _evImgZoom(c.imgZoom), exceptions: _evExceptions(c.exceptions), noRsvp: !!c.noRsvp, serviceId: c.serviceId || '' }), onEvents); },
 
   // ---- the church's website: the public calendar feed (see _webSync above the API object) ----
   // onShare({ calendar, sermons, plans, optOut, address, known }) — `known` is false until the relay has answered.
@@ -18158,6 +18275,7 @@ window.Steward = {
       const sealedName = (pk) => { const c = sealedRaw.get(pk); if (!c) return ''; try { return window.Steward.openMemberName(c, pk) || ''; } catch (x) { return ''; } };
       const ex = _exStewardSet();
       const arr = [...byPub.values()].filter(m => !reseatOld.has(m.pubkey))
+        .filter(m => m.pubkey !== cp0)   // the church's own key is not a member (pilot 2026-12-01)
         .filter(m => !isGhost(m, ex))   // a steward who only posts is not a member
         .map(m => { if (m.name) return m; const sn = sealedName(m.pubkey); return sn ? { ...m, name: sn, viaSealed: true } : m; })
         .map(m => (m.name || !reseatName.get(m.pubkey)) ? m : { ...m, name: reseatName.get(m.pubkey), viaReseat: true })
@@ -18591,6 +18709,7 @@ window.Steward = {
     // cached for the church key (null on first sight → the box stays in, the documented safe side).
     try { _loadBoxHosts(); _refreshBoxHostsUs(); } catch (e) {}
     try { _gate.refresh(relaysRaw(), pub); } catch (e) {}
+    try { const _p = adoptNetDocAddresses(); if (_p && _p.catch) _p.catch(() => {}); } catch (e) {}
     lastProfile = {}; _profileLoaded = false;   // don't carry one identity's profile fields — or its loaded-ness — into the other's edits
     // The just-published clearance cache is per-CHURCH and must not survive the switch either: it is keyed by
     // member pubkey alone, so a member who belongs to both churches could be skipped for the wrong one within

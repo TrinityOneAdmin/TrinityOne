@@ -827,7 +827,8 @@
       if (r.status === 401) { card.style.display = 'none'; return; }
       const cur = await r.json(); relayVersion = cur.version || '';
       card.style.display = 'block';
-      document.getElementById('u-current').textContent = (cur.versionShort || '—') + (cur.builtAt ? ' · ' + cur.builtAt.slice(0, 10) : '');
+      document.getElementById('u-current').textContent = (cur.relayVersion || cur.versionShort || '—') + (cur.builtAt ? ' · built ' + cur.builtAt.slice(0, 10) : '');
+      var vl = document.getElementById('u-version-line'); if (vl) { vl.textContent = 'Version ' + (cur.relayVersion || cur.versionShort || '—') + (cur.builtAt ? ' · built ' + cur.builtAt.slice(0, 10) : ''); vl.style.display = 'block'; }
       // The update-source field mirrors the file on the box, never the value somebody last typed — except
       // while the operator is typing in it, when a 60-second re-read must not wipe their edit.
       const oIn = document.getElementById('originIn');
