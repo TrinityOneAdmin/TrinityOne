@@ -22082,7 +22082,7 @@ zoo`.split("\n");
     }
   }
   async function adoptNetDocAddresses() {
-    if (!pub || pub !== churchPub) return [];
+    if (!pub || pub !== churchPub && !actingChurch) return [];
     const pub0 = pub;
     let entries = [];
     let full = false, haveDoc = false;
@@ -24829,7 +24829,8 @@ zoo`.split("\n");
                 stalled: u2.stalled === true
               };
             }
-            res = { url: u, state: "ok", version, versionShort: short, builtAt, update };
+            const relayVersion = typeof s.relayVersion === "string" && /^\d+\.\d+[\d.a-zA-Z-]*$/.test(s.relayVersion) ? s.relayVersion : null;
+            res = { url: u, state: "ok", version, versionShort: short, builtAt, relayVersion, update };
           }
         } catch {
         }
@@ -32431,6 +32432,12 @@ zoo`.split("\n");
       }
       try {
         _gate.refresh(relaysRaw(), pub);
+      } catch (e) {
+      }
+      try {
+        const _p = adoptNetDocAddresses();
+        if (_p && _p.catch) _p.catch(() => {
+        });
       } catch (e) {
       }
       lastProfile = {};
