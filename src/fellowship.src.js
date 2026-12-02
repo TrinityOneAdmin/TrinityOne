@@ -2741,6 +2741,26 @@ const PROFILES_KEY = 'trinityone.profiles'; // cache of OTHER people's resolved 
 // kind-0 fetched, and kind-0 is where the AVATAR lives. Reported 2026-07-28: display pictures missing in
 // chat while showing correctly in the steward console, which resolves profiles by another path.
 const _k0Seen = new Set();
+const _nameHubOpened = new Set();
+function _ensureCrossChurchNames(pubkeys) {
+  const active = (window.Fellowship && window.Fellowship.churchPub) || '';
+  const unnamed = pubkeys.filter(pk => pk && !(profiles[pk] && profiles[pk].name) && pk !== pub);
+  if (!unnamed.length) return;
+  for (const cp of memberChurchPubs()) {
+    if (cp === active || _nameHubOpened.has(cp)) continue;
+    _nameHubOpened.add(cp);
+    const stop = _onChurchDocs(cp, {
+      want: [NAME_D + cp],
+      onevent(e, d) {
+        if (d === NAME_D + cp) { _recoverOwnName(cp, e); _openSealedName(cp, e.pubkey, e.content); }
+      },
+      oneose() {
+        try { window.dispatchEvent(new CustomEvent('trinity-profiles', { detail: { pubkey: null } })); } catch (x) {}
+        stop();
+      }
+    });
+  }
+}
 try { const c = JSON.parse(localStorage.getItem(PROFILES_KEY) || '{}'); if (c && typeof c === 'object') Object.assign(profiles, c); } catch {}
 // DO NOT WRITE THE CHURCH TO DISK WHEN THERE IS NO KEY ON THIS PHONE.
 // AUDIT-2026-07-29, found on a device. The locked-boot wipe now runs, and the caches came straight back: a
@@ -4017,6 +4037,7 @@ async function deriveFromIdentity() {
   // launch where the hub cache was warm and the signing key derived a moment late, the ring stayed empty for the
   // whole session and every member showed as anonymous. AUDIT-2026-07-27.
   for (const hub of _docsHubs.values()) { for (const e of hub.buf.values()) { const d = _dtag(e); if (d.startsWith(GROUPKEY_D)) _ingestGroupKey(hub.cp, e); else if (d === CAREKEY_D + hub.cp) _ingestCareKey(hub.cp, e); else if (d === NAMEKEY_D + hub.cp) { _ingestNameKey(hub.cp, e); _replaySealedNames(hub.cp, hub); _replayChurchCalendar(hub.cp, hub); _replayReseats(hub.cp, hub); } } }
+  for (const cp of memberChurchPubs()) { if (!_docsHubs.has(cp)) _docsHub(cp); }
   // signal that the signing key is now ready, so listeners (e.g. the app's serving subscriptions,
   // which bail when myPubkey is null) re-run with a valid pubkey instead of needing a restart.
   try { window.dispatchEvent(new CustomEvent('trinity-profiles', { detail: { pubkey: pub } })); } catch {}
@@ -6449,6 +6470,7 @@ window.Fellowship = {
 
   // fetch kind-0 for pubkeys we haven't resolved yet; fires 'trinity-profiles' on arrival
   requestProfiles(pubkeys) {
+    _ensureCrossChurchNames(pubkeys);
     // Refetch only what we have NEVER resolved. This used to refetch anything cached without a name, which was
     // reasonable while names lived in kind-0 — but since Stage 2 no member's kind-0 has one, so every member of
     // the church qualified in every 250 ms batch window, for ever: a permanent re-subscribe churn that would

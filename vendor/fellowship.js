@@ -8916,6 +8916,32 @@
   var _profilePubBody = "";
   var PROFILES_KEY = "trinityone.profiles";
   var _k0Seen = /* @__PURE__ */ new Set();
+  var _nameHubOpened = /* @__PURE__ */ new Set();
+  function _ensureCrossChurchNames(pubkeys) {
+    const active = window.Fellowship && window.Fellowship.churchPub || "";
+    const unnamed = pubkeys.filter((pk) => pk && !(profiles[pk] && profiles[pk].name) && pk !== pub);
+    if (!unnamed.length) return;
+    for (const cp of memberChurchPubs()) {
+      if (cp === active || _nameHubOpened.has(cp)) continue;
+      _nameHubOpened.add(cp);
+      const stop = _onChurchDocs(cp, {
+        want: [NAME_D + cp],
+        onevent(e, d) {
+          if (d === NAME_D + cp) {
+            _recoverOwnName(cp, e);
+            _openSealedName(cp, e.pubkey, e.content);
+          }
+        },
+        oneose() {
+          try {
+            window.dispatchEvent(new CustomEvent("trinity-profiles", { detail: { pubkey: null } }));
+          } catch (x) {
+          }
+          stop();
+        }
+      });
+    }
+  }
   try {
     const c = JSON.parse(localStorage.getItem(PROFILES_KEY) || "{}");
     if (c && typeof c === "object") Object.assign(profiles, c);
@@ -10158,6 +10184,9 @@
           _replayReseats(hub.cp, hub);
         }
       }
+    }
+    for (const cp of memberChurchPubs()) {
+      if (!_docsHubs.has(cp)) _docsHub(cp);
     }
     try {
       window.dispatchEvent(new CustomEvent("trinity-profiles", { detail: { pubkey: pub } }));
@@ -12493,6 +12522,7 @@
     },
     // fetch kind-0 for pubkeys we haven't resolved yet; fires 'trinity-profiles' on arrival
     requestProfiles(pubkeys) {
+      _ensureCrossChurchNames(pubkeys);
       const need = [...new Set(pubkeys)].filter((pk) => pk && !pendingProfiles.has(pk) && !_k0Seen.has(pk));
       if (!need.length) return;
       need.forEach((pk) => {
