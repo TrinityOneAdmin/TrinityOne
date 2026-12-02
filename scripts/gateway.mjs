@@ -463,7 +463,9 @@ const BUILD = (() => {
     try { sha = spawnSync('git', ['-C', ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim(); } catch {}
     try { date = spawnSync('git', ['-C', ROOT, 'show', '-s', '--format=%cI', 'HEAD'], { encoding: 'utf8' }).stdout.trim(); } catch {}
   }
-  return { sha, short: sha.slice(0, 7), date };
+  let relayVersion = '';
+  try { const t = spawnSync('git', ['-C', ROOT, 'describe', '--tags', '--match', 'relay-v*', '--abbrev=0', 'HEAD'], { encoding: 'utf8' }); if (t.status === 0 && t.stdout.trim()) relayVersion = t.stdout.trim().replace(/^relay-v/, ''); } catch {}
+  return { sha, short: sha.slice(0, 7), date, relayVersion };
 })();
 
 // ── THE INSTALLER THIS BOX HANDS OUT ─────────────────────────────────────────────────────────────────────
@@ -8638,7 +8640,7 @@ function serveStatic(req, res) {
           return { freeBytes: free, totalBytes: total, usedPct: total ? Math.round((1 - free / total) * 100) : null };
         } catch (e) { return null; }
       })(),
-      version: BUILD.sha, versionShort: BUILD.short, builtAt: BUILD.date, origin: ORIGIN,   // where this box's installers come from (the dashboard reads it; the code source is on /update)
+      version: BUILD.sha, versionShort: BUILD.short, builtAt: BUILD.date, relayVersion: BUILD.relayVersion || null, origin: ORIGIN,   // where this box's installers come from (the dashboard reads it; the code source is on /update)
       // C1: on a RELEASE HOST, what this box would hand the fleet if a relay pulled right now. Absent on an
       // ordinary relay. Surfaced so "which code is being released?" is answerable without shell access —
       // a8 ran a parked branch's WIP commit for a day and nothing anywhere said so.

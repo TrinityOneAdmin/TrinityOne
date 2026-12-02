@@ -157,10 +157,12 @@ function consolePlanningClean(raw) {
   return (o.title || o.text.trim()) ? o : null;
 }
 function ConsolePlanningReader({ card, ink, church, onClose }) {
+  var [ready, setReady] = React.useState(false);
   React.useEffect(function () {
     var k = function (e) { if (e && e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', k);
-    return function () { window.removeEventListener('keydown', k); };
+    var t = requestAnimationFrame(function () { setReady(true); });
+    return function () { window.removeEventListener('keydown', k); cancelAnimationFrame(t); };
   }, []);
   var ch = church || {};
   var initials = (ch.name ? ch.name.split(/\s+/).map(function (w) { return w[0] || ''; }).join('').slice(0, 2).toUpperCase() : '');
@@ -170,7 +172,7 @@ function ConsolePlanningReader({ card, ink, church, onClose }) {
     <div onClick={function (e) { if (e && e.stopPropagation) e.stopPropagation(); onClose(); }}
       style={{ position: 'fixed', inset: 0, zIndex: 200, background: 'rgba(34,28,22,.44)',
         backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'safe center',
-        justifyContent: 'center', padding: 16 }}>
+        justifyContent: 'center', padding: 16, opacity: ready ? 1 : 0, transition: 'opacity .15s ease' }}>
       <div onClick={function (e) { e.stopPropagation(); }} role="dialog" aria-modal="true"
         aria-label={'Planning document: ' + (card.title || '')}
         style={{ width: '100%', maxWidth: 'min(1120px, 80vw)', maxHeight: '100%', display: 'flex',

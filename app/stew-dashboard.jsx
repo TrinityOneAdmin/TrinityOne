@@ -6369,7 +6369,7 @@ function DashRelaysCard() {
                   else if (u && u.available === false) { tag = 'current'; chip = <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--sage-ink)' }}>Up to date</span>; }
                   return (
                     <div data-relay-version={ver.state === 'ok' ? ver.versionShort : ver.state} data-relay-update={tag || undefined} style={{ flexBasis: '100%', display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap', fontSize: 12, color: 'var(--ink-3)' }}>
-                      {ver.state === 'ok' ? <span>Software <span style={{ fontFamily: 'var(--mono)' }}>{ver.versionShort}</span>{dateOnly ? ' · built ' + dateOnly : ''}</span> : null}
+                      {ver.state === 'ok' ? <span>Software {ver.relayVersion ? <span style={{ fontWeight: 700 }}>{ver.relayVersion}</span> : <span style={{ fontFamily: 'var(--mono)' }}>{ver.versionShort}</span>}{dateOnly ? ' · built ' + dateOnly : ''}</span> : null}
                       {chip}
                     </div>
                   );

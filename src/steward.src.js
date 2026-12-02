@@ -11302,7 +11302,8 @@ window.Steward = {
               stalled: u2.stalled === true,
             };
           }
-          res = { url: u, state: 'ok', version, versionShort: short, builtAt, update };
+          const relayVersion = (typeof s.relayVersion === 'string' && /^\d+\.\d+[\d.a-zA-Z-]*$/.test(s.relayVersion)) ? s.relayVersion : null;
+          res = { url: u, state: 'ok', version, versionShort: short, builtAt, relayVersion, update };
         }
       } catch {}
       try { if (typeof onEach === 'function') onEach(res); } catch {}
