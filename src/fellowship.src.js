@@ -3374,7 +3374,7 @@ function _noteReseat(cp, e) {
   if ((e.created_at || 0) < (_reseatAt.get(cp) || 0)) return;
   _reseatAt.set(cp, e.created_at || 0);
   const s = new Set();
-  let mine = '';
+  let mine = '', minePic = '', mineAbout = '', minePin = null;
   try {
     for (const p of ((JSON.parse(e.content) || {}).pairs || [])) {
       if (!p || !p.old || !p.new || p.old === p.new) continue;
@@ -3388,6 +3388,9 @@ function _noteReseat(cp, e) {
         if (typeof p.n === 'string' && p.n) { const o = _openChurchDoc(cp, JSON.stringify({ e: p.n })); if (o && o.name) nm = o.name; }
         if (!nm) nm = p.name || '';
         mine = String(nm).replace(/\s+/g, ' ').trim().slice(0, 40);
+        if (p.picture) minePic = String(p.picture).trim();
+        if (p.about) mineAbout = _profileAbout(p.about);
+        if (p.pinnedVerse) minePin = _profilePin(p.pinnedVerse);
       }
     }
   } catch (x) {}
@@ -3403,14 +3406,19 @@ function _noteReseat(cp, e) {
   // always — this is a bootstrap, not an override); once per key per session; and only after the transport has
   // a signing key, or setProfile would publish as nobody. The publish itself is idempotent (see setProfile),
   // so a redelivered doc costs nothing.
-  if (!mine || !pub) return;
+  if ((!mine && !minePic && !mineAbout && !minePin) || !pub) return;
   const key = cp + '|' + pub;
   if (_reseatNamed.has(key)) return;
   _reseatNamed.add(key);
   setTimeout(() => {
     const have = ((window.Fellowship.myProfile || profiles[pub] || {}).name || '').trim();
     if (have) return;                                  // they have named themselves — leave them alone
-    try { window.Fellowship.setProfile({ name: mine }); } catch (x) {}
+    const prof = {};
+    if (mine) prof.name = mine;
+    if (minePic) prof.picture = minePic;
+    if (mineAbout) prof.about = mineAbout;
+    if (minePin) prof.pinnedVerse = minePin;
+    try { window.Fellowship.setProfile(prof); } catch (x) {}
   }, 0);   // deferred: we are inside the docs hub's onevent, where a throw is logged and swallowed
 }
 function _superseded(cp, pubHex) { const s = _reseatOld.get(cp); return !!(s && s.has(pubHex)); }

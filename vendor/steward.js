@@ -28916,6 +28916,11 @@ zoo`.split("\n");
           const sealedNm = _sealChurchDoc({ name: nm });
           if (sealedNm != null) out.n = JSON.parse(sealedNm).e;
         }
+        if (p.picture) out.picture = String(p.picture).trim();
+        if (p.about) out.about = String(p.about).replace(/\s+/g, " ").trim().slice(0, 160);
+        if (p.pinnedVerse && typeof p.pinnedVerse === "object" && !Array.isArray(p.pinnedVerse) && typeof p.pinnedVerse.ref === "string" && typeof p.pinnedVerse.text === "string" && typeof p.pinnedVerse.version === "string") {
+          out.pinnedVerse = { ref: p.pinnedVerse.ref, text: p.pinnedVerse.text.slice(0, 500), version: p.pinnedVerse.version };
+        }
         return out;
       });
       return _landed("re-seat map", publish(feChurch({ kind: 30078, created_at: now(), tags: [["d", RESEAT_D + pub], ["t", NET]], content: JSON.stringify({ pairs: clean5 }) })));
@@ -29063,7 +29068,7 @@ zoo`.split("\n");
           }
         }
       }
-      const pairs = [...(o.reseats || []).filter((p) => p && p.new !== newH), { old: oldH, new: newH, name: o.name || "", at: now() }];
+      const pairs = [...(o.reseats || []).filter((p) => p && p.new !== newH), { old: oldH, new: newH, name: o.name || "", picture: o.picture || "", about: o.about || "", pinnedVerse: o.pinnedVerse || null, at: now() }];
       if (!await w(() => window.Steward.setReseats(pairs))) throw new Error("Couldn\u2019t record the reconnection, so nothing was changed. Check your connection and try again.");
       if (!await w(() => window.Steward.setAdmitted([.../* @__PURE__ */ new Set([...o.admitted || [], newH])]))) throw new Error("Recorded the reconnection, but couldn\u2019t let the new phone in. Open Members and approve them, or run this again.");
       const failed = [];

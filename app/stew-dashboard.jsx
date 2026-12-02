@@ -8489,8 +8489,10 @@ function ReseatModal({ member, memberName: memberNameNow, realName: realNameNow,
       // while the church still showed two of them; this order fails the safer way round.
       // KEEP THE RESULT. Every write in there can be refused without throwing, and this screen makes claims
       // about all of them — including the stolen-phone block, which it never mentioned at all.
+      const _oldProf = (window.Fellowship && window.Fellowship.displayFor) ? window.Fellowship.displayFor(member) : {};
       const r = await window.Steward.reseatMember(member, newPub, {
-        name: realName || '', reseats, admitted: admittedList,
+        name: realName || '', picture: _oldProf.picture || '', about: _oldProf.about || '', pinnedVerse: _oldProf.pinnedVerse || null,
+        reseats, admitted: admittedList,
         minors: sgNow.minors, approved: sgNow.approved, expiry: sgNow.expiry, guardians: guardiansNow, guardiansClosed: guardiansClosedNow,
         blocked: blockedNow, blockOld: taken,
         rosters: rostersNow, rotas: rotasNow, careTeamId: careTeamIdNow,

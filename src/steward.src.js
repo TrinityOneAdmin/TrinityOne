@@ -15323,6 +15323,11 @@ window.Steward = {
           if (sealedNm != null) out.n = JSON.parse(sealedNm).e;
 
         }
+        if (p.picture) out.picture = String(p.picture).trim();
+        if (p.about) out.about = String(p.about).replace(/\s+/g, ' ').trim().slice(0, 160);
+        if (p.pinnedVerse && typeof p.pinnedVerse === 'object' && !Array.isArray(p.pinnedVerse) && typeof p.pinnedVerse.ref === 'string' && typeof p.pinnedVerse.text === 'string' && typeof p.pinnedVerse.version === 'string') {
+          out.pinnedVerse = { ref: p.pinnedVerse.ref, text: p.pinnedVerse.text.slice(0, 500), version: p.pinnedVerse.version };
+        }
         return out;
       });
     // feChurch, NOT finalizeEvent: a DELEGATED steward signs with their own key, and only the ['church',<cp>]
@@ -15507,7 +15512,7 @@ window.Steward = {
     // (3) Record the vouch FIRST, then admit. If admitting failed on its own the member would be able to post
     // while the church still showed two of them; this order fails the safer way round. It only fails that way
     // round if the result is read, which is what the two checks below add.
-    const pairs = [...(o.reseats || []).filter(p => p && p.new !== newH), { old: oldH, new: newH, name: o.name || '', at: now() }];
+    const pairs = [...(o.reseats || []).filter(p => p && p.new !== newH), { old: oldH, new: newH, name: o.name || '', picture: o.picture || '', about: o.about || '', pinnedVerse: o.pinnedVerse || null, at: now() }];
     if (!await w(() => window.Steward.setReseats(pairs))) throw new Error('Couldn\u2019t record the reconnection, so nothing was changed. Check your connection and try again.');
     if (!await w(() => window.Steward.setAdmitted([...new Set([...(o.admitted || []), newH])]))) throw new Error('Recorded the reconnection, but couldn\u2019t let the new phone in. Open Members and approve them, or run this again.');
 

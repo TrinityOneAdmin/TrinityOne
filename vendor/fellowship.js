@@ -9421,7 +9421,7 @@
     if ((e.created_at || 0) < (_reseatAt.get(cp) || 0)) return;
     _reseatAt.set(cp, e.created_at || 0);
     const s = /* @__PURE__ */ new Set();
-    let mine = "";
+    let mine = "", minePic = "", mineAbout = "", minePin = null;
     try {
       for (const p of (JSON.parse(e.content) || {}).pairs || []) {
         if (!p || !p.old || !p.new || p.old === p.new) continue;
@@ -9434,21 +9434,29 @@
           }
           if (!nm) nm = p.name || "";
           mine = String(nm).replace(/\s+/g, " ").trim().slice(0, 40);
+          if (p.picture) minePic = String(p.picture).trim();
+          if (p.about) mineAbout = _profileAbout(p.about);
+          if (p.pinnedVerse) minePin = _profilePin(p.pinnedVerse);
         }
       }
     } catch (x) {
     }
     _reseatOld.set(cp, s);
     _dropSupersededChildren(cp, s);
-    if (!mine || !pub) return;
+    if (!mine && !minePic && !mineAbout && !minePin || !pub) return;
     const key = cp + "|" + pub;
     if (_reseatNamed.has(key)) return;
     _reseatNamed.add(key);
     setTimeout(() => {
       const have = ((window.Fellowship.myProfile || profiles[pub] || {}).name || "").trim();
       if (have) return;
+      const prof = {};
+      if (mine) prof.name = mine;
+      if (minePic) prof.picture = minePic;
+      if (mineAbout) prof.about = mineAbout;
+      if (minePin) prof.pinnedVerse = minePin;
       try {
-        window.Fellowship.setProfile({ name: mine });
+        window.Fellowship.setProfile(prof);
       } catch (x) {
       }
     }, 0);
