@@ -9863,7 +9863,7 @@ function serveStatic(req, res) {
         // DATA_DIR/suite/state.json. Read-only surface; the notify-only banner (/suite-update) is untouched.
         let suite = null;
         try { suite = suiteUpdateStatus(); } catch {}
-        res.writeHead(200, H); res.end(JSON.stringify({ ok: true, version: BUILD.sha, versionShort: BUILD.short, builtAt: BUILD.date, origin: ORIGIN, codeSource: codeSource(), releaseHost: existsSync(RELEASE_KEY), packaged: PACKAGED, pending, stalled, last, latest, suite }));
+        res.writeHead(200, H); res.end(JSON.stringify({ ok: true, version: BUILD.sha, versionShort: BUILD.short, builtAt: BUILD.date, relayVersion: BUILD.relayVersion || null, origin: ORIGIN, codeSource: codeSource(), releaseHost: existsSync(RELEASE_KEY), packaged: PACKAGED, pending, stalled, last, latest, suite }));
       })();
       return;
     }
