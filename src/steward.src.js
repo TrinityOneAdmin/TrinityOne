@@ -8394,7 +8394,7 @@ function _rememberAdoptedName(e, url, proved) {
   try { window.Steward.rememberRelayName(nm, url, proved); } catch (err) {}
 }
 async function adoptNetDocAddresses() {
-  if (!pub || pub !== churchPub) return [];
+  if (!pub || (pub !== churchPub && !actingChurch)) return [];
   const pub0 = pub;
   let entries = [];
   // READ THE DOCUMENT ITSELF, not only its entries, because the retire pass needs to know whether the read
@@ -18709,6 +18709,7 @@ window.Steward = {
     // cached for the church key (null on first sight → the box stays in, the documented safe side).
     try { _loadBoxHosts(); _refreshBoxHostsUs(); } catch (e) {}
     try { _gate.refresh(relaysRaw(), pub); } catch (e) {}
+    try { const _p = adoptNetDocAddresses(); if (_p && _p.catch) _p.catch(() => {}); } catch (e) {}
     lastProfile = {}; _profileLoaded = false;   // don't carry one identity's profile fields — or its loaded-ness — into the other's edits
     // The just-published clearance cache is per-CHURCH and must not survive the switch either: it is keyed by
     // member pubkey alone, so a member who belongs to both churches could be skipped for the wrong one within

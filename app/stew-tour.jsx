@@ -170,19 +170,7 @@ function stewTourPlan(nav, opts) {
 }
 // The tip for a section, or null. `seen(what)` answers from storage. A locked section gets the locked tip
 // (helpers only, once); an unlocked one gets its own tip once; Manna and anything unknown get nothing.
-function stewTourSectionTip(section, opts) {
-  const o = opts || {};
-  const seen = typeof o.seen === 'function' ? o.seen : () => false;
-  if (section === 'manna') return null;
-  if (o.locked) {
-    if (!o.delegate || seen('locked')) return null;
-    const t = STEW_TOUR_TIPS[section];
-    return { kind: 'locked', key: 'locked', title: t ? t.title : 'Locked', text: STEW_TOUR_LOCKED };
-  }
-  const t = STEW_TOUR_TIPS[section];
-  if (!t || seen('tip.' + section)) return null;
-  return { kind: 'section', key: 'tip.' + section, title: t.title, text: (o.delegate && t.helperText) || t.text };
-}
+function stewTourSectionTip() { return null; }
 // ── the DOM ─────────────────────────────────────────────────────────────────────────────────────────────────
 // Is something else in front of the console? Every console dialog registers in stew-modal.jsx's count; the
 // error banner and the join toast carry data-stew-overlay; an aria-modal dialog that skipped the count is
@@ -340,6 +328,7 @@ function StewTourHost({ nav, tab, narrow, delegate, isNetwork, onTab, holdTips }
     if (pending && !run && !blocked) {
       stewTourStore.pending = null;
       stewTourSeenSet(church, 'tour');
+      stewTourMarkTipsSeen(church, nav);
       setTip(null);
       if (onTab && !pending.keepTab && tab !== 'overview' && plan.some(s => s.card)) onTab('overview');
       setRun({ i: 0 });
