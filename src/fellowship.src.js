@@ -5634,6 +5634,7 @@ window.Fellowship = {
       // the next edit republishes a kind-0 with an EMPTY picture — destroying the member's photo on the
       // relay. Found by an adversarial review of my own work, 2026-07-28.
       _k0Seen.clear();
+      _nameHubOpened.clear();
       // …and what this session knew about the family: the list it showed is gone, so until the church answers
       // again the Family sheet must say "checking", not "no children linked — make one below".
       _forgetFamilySession();

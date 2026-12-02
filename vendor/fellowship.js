@@ -11753,6 +11753,7 @@
         });
         for (const k of Object.keys(profiles)) delete profiles[k];
         _k0Seen.clear();
+        _nameHubOpened.clear();
         _forgetFamilySession();
         window.Fellowship.myProfile = null;
       } catch (e) {
