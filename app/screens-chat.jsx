@@ -2108,7 +2108,7 @@ function ChatRoom({ group, open, onClose, ctx, docked }) {
   // The "UPCOMING IN THIS GROUP" card can be folded away when it lists more than one event (default OPEN, remembered
   // per room). Declared here, BEFORE the `if (!group) return null` below, so the hook count never changes.
   const evOpenKey = 'trinityone.groupEvOpen.' + (group ? group.id : '');
-  const [evOpen, setEvOpenState] = useC(() => { try { return lsGet(evOpenKey, true) !== false; } catch (e) { return true; } });
+  const [evOpen, setEvOpenState] = useC(() => { try { return lsGet(evOpenKey, false) !== false; } catch (e) { return false; } });
   const setEvOpen = (v) => { setEvOpenState(v); try { lsSet(evOpenKey, v); } catch (e) {} };
   const [pin, setPin] = useC(null);              // the group's pinned message { msgId, text, by, ts } or null
   const [flashMsgId, setFlashMsgId] = useC(null);   // a message briefly highlighted after the pinned banner scrolls to it
