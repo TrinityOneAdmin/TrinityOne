@@ -3374,7 +3374,7 @@ function _noteReseat(cp, e) {
   if ((e.created_at || 0) < (_reseatAt.get(cp) || 0)) return;
   _reseatAt.set(cp, e.created_at || 0);
   const s = new Set();
-  let mine = '', minePic = '', mineAbout = '', minePin = null;
+  let mine = '', minePic = '', mineAbout = '', minePin = null, mineAv = null;
   try {
     for (const p of ((JSON.parse(e.content) || {}).pairs || [])) {
       if (!p || !p.old || !p.new || p.old === p.new) continue;
@@ -3391,6 +3391,7 @@ function _noteReseat(cp, e) {
         if (p.picture) minePic = String(p.picture).trim();
         if (p.about) mineAbout = _profileAbout(p.about);
         if (p.pinnedVerse) minePin = _profilePin(p.pinnedVerse);
+        if (p.av && typeof p.av === 'object' && p.av.kind) mineAv = p.av;
       }
     }
   } catch (x) {}
@@ -3406,7 +3407,7 @@ function _noteReseat(cp, e) {
   // always — this is a bootstrap, not an override); once per key per session; and only after the transport has
   // a signing key, or setProfile would publish as nobody. The publish itself is idempotent (see setProfile),
   // so a redelivered doc costs nothing.
-  if ((!mine && !minePic && !mineAbout && !minePin) || !pub) return;
+  if ((!mine && !minePic && !mineAbout && !minePin && !mineAv) || !pub) return;
   const key = cp + '|' + pub;
   if (_reseatNamed.has(key)) return;
   _reseatNamed.add(key);
@@ -3418,6 +3419,7 @@ function _noteReseat(cp, e) {
     if (minePic) prof.picture = minePic;
     if (mineAbout) prof.about = mineAbout;
     if (minePin) prof.pinnedVerse = minePin;
+    if (mineAv) prof.av = mineAv;
     try { window.Fellowship.setProfile(prof); } catch (x) {}
   }, 0);   // deferred: we are inside the docs hub's onevent, where a throw is logged and swallowed
 }
