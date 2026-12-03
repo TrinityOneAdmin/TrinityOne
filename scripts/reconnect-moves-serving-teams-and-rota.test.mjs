@@ -35,6 +35,7 @@ const DIALOG = [
   sliceIn(MODAL, 'const rostersNow = ', 'the dialog reading the team rosters'),
   sliceIn(MODAL, 'const rotasNow = ', 'the dialog reading the rotas'),
   sliceIn(MODAL, 'const careTeamIdNow = ', 'the dialog reading which team is the care team'),
+  sliceIn(MODAL, 'const _oldM = ', 'member data for profile carry'),
   sliceIn(MODAL, 'const r = await window.Steward.reseatMember(member, newPub, {', "the dialog's reseatMember call"),
 ].join('\n');
 const RESEAT = (() => { const a = '    async reseatMember(oldPub, newPub, o) {'; const at = STEWARD.indexOf(a); assert.notEqual(at, -1, 'reseatMember is missing from vendor/steward.js'); return fnBody(STEWARD, at, 'reseatMember'); })();
@@ -54,6 +55,7 @@ async function reconnect({ rosters = [], rotas = [], careTeamId = '', refuse = (
   Steward.reseatMember = (...a) => engine.reseatMember(...a);
   const window = {
     Steward, StewardMeals,
+    useStewardMembers: () => [],
     useStewardRosters: () => rosters, useStewardRotas: () => rotas,
     useMealsSettings: () => ({ adminGroupId: careTeamId }),
   };

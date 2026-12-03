@@ -15323,6 +15323,12 @@ window.Steward = {
           if (sealedNm != null) out.n = JSON.parse(sealedNm).e;
 
         }
+        if (p.picture) out.picture = String(p.picture).trim();
+        if (p.about) out.about = String(p.about).replace(/\s+/g, ' ').trim().slice(0, 160);
+        if (p.pinnedVerse && typeof p.pinnedVerse === 'object' && !Array.isArray(p.pinnedVerse) && typeof p.pinnedVerse.ref === 'string' && typeof p.pinnedVerse.text === 'string' && typeof p.pinnedVerse.version === 'string') {
+          out.pinnedVerse = { ref: p.pinnedVerse.ref, text: p.pinnedVerse.text.slice(0, 500), version: p.pinnedVerse.version };
+        }
+        if (p.av && typeof p.av === 'object' && p.av.kind) out.av = p.av;
         return out;
       });
     // feChurch, NOT finalizeEvent: a DELEGATED steward signs with their own key, and only the ['church',<cp>]
@@ -15507,7 +15513,7 @@ window.Steward = {
     // (3) Record the vouch FIRST, then admit. If admitting failed on its own the member would be able to post
     // while the church still showed two of them; this order fails the safer way round. It only fails that way
     // round if the result is read, which is what the two checks below add.
-    const pairs = [...(o.reseats || []).filter(p => p && p.new !== newH), { old: oldH, new: newH, name: o.name || '', at: now() }];
+    const pairs = [...(o.reseats || []).filter(p => p && p.new !== newH), { old: oldH, new: newH, name: o.name || '', picture: o.picture || '', about: o.about || '', pinnedVerse: o.pinnedVerse || null, av: o.av || null, at: now() }];
     if (!await w(() => window.Steward.setReseats(pairs))) throw new Error('Couldn\u2019t record the reconnection, so nothing was changed. Check your connection and try again.');
     if (!await w(() => window.Steward.setAdmitted([...new Set([...(o.admitted || []), newH])]))) throw new Error('Recorded the reconnection, but couldn\u2019t let the new phone in. Open Members and approve them, or run this again.');
 
@@ -18297,7 +18303,7 @@ window.Steward = {
       profTimer = null;
       if (!profWanted.size) return;
       const next = pool.subscribeMany(relays(), [{ kinds: [0], authors: [...profWanted] }], {
-        onevent(e) { try { const meta = JSON.parse(e.content); const m = byPub.get(e.pubkey); if (m) { m.name = meta.name || meta.display_name || ''; m.picture = meta.picture || ''; m.nip05 = meta.nip05 || ''; m.av = meta.av || undefined; m.hasPhoto = !!(meta.av && meta.av.kind === 'photo' && meta.av.photo); emit(); } } catch {} },
+        onevent(e) { try { const meta = JSON.parse(e.content); const m = byPub.get(e.pubkey); if (m) { m.name = meta.name || meta.display_name || ''; m.picture = meta.picture || ''; m.nip05 = meta.nip05 || ''; m.av = meta.av || undefined; m.hasPhoto = !!(meta.av && meta.av.kind === 'photo' && meta.av.photo); m.about = (typeof meta.about === 'string' ? meta.about : '').replace(/\s+/g, ' ').trim().slice(0, 160); m.pinnedVerse = (meta.pinnedVerse && typeof meta.pinnedVerse === 'object' && !Array.isArray(meta.pinnedVerse) && typeof meta.pinnedVerse.ref === 'string' && typeof meta.pinnedVerse.text === 'string' && typeof meta.pinnedVerse.version === 'string' && meta.pinnedVerse.ref && meta.pinnedVerse.text && meta.pinnedVerse.version.length <= 40) ? { ref: meta.pinnedVerse.ref, text: meta.pinnedVerse.text.slice(0, 500), version: meta.pinnedVerse.version } : null; emit(); } } catch {} },
         oneose() {},
       });
       if (profSub) { try { profSub.close(); } catch {} }   // open the widened sub, THEN close the old one (no gap)

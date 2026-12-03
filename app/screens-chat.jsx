@@ -333,6 +333,18 @@ function ChatScreen({ ctx }) {
   // thin connections this product is built for is not a trade anyone made.
   // app.jsx already holds one permanently to drive the unread dot, so read that instead.
   const dmThreads = ctx.dmThreads || [];
+  const [, setDmDismissTick] = useC(0);
+  const isDmDismissed = (thread) => {
+    try {
+      const stored = localStorage.getItem('trinityone.dmDismiss.' + thread.peer);
+      return stored && parseInt(stored, 10) >= thread.lastTs;
+    } catch (e) { return false; }
+  };
+  const dismissDm = (thread, e) => {
+    if (e) e.stopPropagation();
+    try { localStorage.setItem('trinityone.dmDismiss.' + thread.peer, String(thread.lastTs)); } catch (e) {}
+    setDmDismissTick(t => t + 1);
+  };
   const chatParam = new URLSearchParams(location.search).get('chat'); // 'groups' | 'giving'
   const [view, setView] = useC(givingOn && chatParam === 'giving' ? 'giving' : 'groups');
   const id = useIdentity();
@@ -788,14 +800,12 @@ function ChatScreen({ ctx }) {
         <React.Fragment>
           <CatLabel label="Messages" ck="dm" />
           {!collapsed.dm ? <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 22, animation: 'trinityFade .5s ease .08s both' }}>
-            {dmThreads.slice(0, 3).map(c => {
+            {dmThreads.filter(t => !isDmDismissed(t)).slice(0, 3).map(c => {
               const F = window.Fellowship;
               const d = (F && F.displayFor) ? F.displayFor(c.peer) : { handle: '' };
               const nm = (d && (d.name || d.handle)) || 'Someone in your church';
               return (
-                <div key={c.peer} onClick={() => ctx.openDM(c.peer)} style={{ display: 'flex', alignItems: 'center', gap: 0, width: '100%', textAlign: 'left', padding: 0, borderRadius: 16, background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: 'var(--shadow)', fontFamily: 'var(--font-ui)', cursor: 'pointer' }}>
-                  {/* the avatar is a SIBLING of the row's button (a button may not contain another control). The padding the
-                      old single button had moved onto the two halves, so the row looks and measures the same */}
+                <div key={c.peer} onClick={() => ctx.openDM(c.peer)} style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 0, width: '100%', textAlign: 'left', padding: 0, borderRadius: 16, background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: 'var(--shadow)', fontFamily: 'var(--font-ui)', cursor: 'pointer' }}>
                   <div style={{ display: 'flex', flexShrink: 0, paddingLeft: 13 }}><UserAvatar av={d && d.av} name={nm} size={38} onTap={memberTapFor(ctx, c.peer)} /></div>
                   <button onClick={(e) => { if (e && e.stopPropagation) e.stopPropagation(); ctx.openDM(c.peer); }} style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 12, padding: '13px 13px 13px 12px', border: 'none', background: 'none', textAlign: 'left', cursor: 'pointer', fontFamily: 'var(--font-ui)', color: 'inherit' }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
@@ -804,6 +814,7 @@ function ChatScreen({ ctx }) {
                     </div>
                     {c.lastTs ? <span style={{ fontSize: 11.5, color: 'var(--ink-3)', flexShrink: 0 }}>{relTime(c.lastTs)}</span> : null}
                   </button>
+                  <span role="button" tabIndex={0} onClick={(e) => dismissDm(c, e)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') dismissDm(c, e); }} aria-label="Dismiss" style={{ position: 'absolute', top: 0, right: 0, width: 32, height: 32, borderRadius: 999, background: 'transparent', color: 'var(--ink-3)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, lineHeight: 1 }}>✕</span>
                 </div>
               );
             })}
@@ -2108,7 +2119,7 @@ function ChatRoom({ group, open, onClose, ctx, docked }) {
   // The "UPCOMING IN THIS GROUP" card can be folded away when it lists more than one event (default OPEN, remembered
   // per room). Declared here, BEFORE the `if (!group) return null` below, so the hook count never changes.
   const evOpenKey = 'trinityone.groupEvOpen.' + (group ? group.id : '');
-  const [evOpen, setEvOpenState] = useC(() => { try { return lsGet(evOpenKey, true) !== false; } catch (e) { return true; } });
+  const [evOpen, setEvOpenState] = useC(() => { try { return lsGet(evOpenKey, false) !== false; } catch (e) { return false; } });
   const setEvOpen = (v) => { setEvOpenState(v); try { lsSet(evOpenKey, v); } catch (e) {} };
   const [pin, setPin] = useC(null);              // the group's pinned message { msgId, text, by, ts } or null
   const [flashMsgId, setFlashMsgId] = useC(null);   // a message briefly highlighted after the pinned banner scrolls to it

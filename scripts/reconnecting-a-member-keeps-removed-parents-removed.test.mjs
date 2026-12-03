@@ -32,6 +32,7 @@ const DIALOG = [
   // the dialog now also reads the team rosters, the rotas and which team is the care team (sim item 21) and hands them to
   // the engine, so those statements have to run for the call below to have its inputs
   ...['const rostersNow = ', 'const rotasNow = ', 'const careTeamIdNow = '].filter(a => MODAL.includes(a)).map(a => sliceIn(MODAL, a, a)),
+  sliceIn(MODAL, 'const _oldM = ', 'member data for profile carry'),
   sliceIn(MODAL, 'const r = await window.Steward.reseatMember(member, newPub, {', "the dialog's reseatMember call"),
 ].join('\n');
 const RESEAT = (() => { const a = '    async reseatMember(oldPub, newPub, o) {'; const at = STEWARD.indexOf(a); assert.notEqual(at, -1, 'reseatMember is missing from vendor/steward.js'); return fnBody(STEWARD, at, 'reseatMember'); })();
@@ -43,7 +44,7 @@ async function reconnect(guardianDoc, member = P, newPub = P2, minors = [C]) {
   Steward.setGuardians = async (links, closed) => { saved.push({ links, closed }); return true; };
   const engine = new Function('toPubHex', 'now', 'window', `return { ${RESEAT} };`)((p) => p, () => 1000, { Steward });
   Steward.reseatMember = (...a) => engine.reseatMember(...a);
-  const window = { Steward, useStewardGuardians: () => guardianDoc };
+  const window = { Steward, useStewardGuardians: () => guardianDoc, useStewardMembers: () => [] };
   await new Function('window', 'member', 'newPub', 'realName', 'reseats', 'admittedList', 'sgNow', 'blockedNow', 'taken',
     `return (async () => { ${DIALOG}\n return r; })();`)(window, member, newPub, '', [], [P, C, C2, R], { minors, approved: [] }, [], false);
   return saved.at(-1);

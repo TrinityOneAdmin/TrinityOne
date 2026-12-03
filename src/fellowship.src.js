@@ -2741,6 +2741,26 @@ const PROFILES_KEY = 'trinityone.profiles'; // cache of OTHER people's resolved 
 // kind-0 fetched, and kind-0 is where the AVATAR lives. Reported 2026-07-28: display pictures missing in
 // chat while showing correctly in the steward console, which resolves profiles by another path.
 const _k0Seen = new Set();
+const _nameHubOpened = new Set();
+function _ensureCrossChurchNames(pubkeys) {
+  const active = (window.Fellowship && window.Fellowship.churchPub) || '';
+  const unnamed = pubkeys.filter(pk => pk && !(profiles[pk] && profiles[pk].name) && pk !== pub);
+  if (!unnamed.length) return;
+  for (const cp of memberChurchPubs()) {
+    if (cp === active || _nameHubOpened.has(cp)) continue;
+    _nameHubOpened.add(cp);
+    const stop = _onChurchDocs(cp, {
+      want: [NAME_D],
+      onevent(e, d) {
+        if (d !== NAME_D + cp) return; _recoverOwnName(cp, e); _openSealedName(cp, e.pubkey, e.content);
+      },
+      oneose() {
+        try { window.dispatchEvent(new CustomEvent('trinity-profiles', { detail: { pubkey: null } })); } catch (x) {}
+        stop();
+      }
+    });
+  }
+}
 try { const c = JSON.parse(localStorage.getItem(PROFILES_KEY) || '{}'); if (c && typeof c === 'object') Object.assign(profiles, c); } catch {}
 // DO NOT WRITE THE CHURCH TO DISK WHEN THERE IS NO KEY ON THIS PHONE.
 // AUDIT-2026-07-29, found on a device. The locked-boot wipe now runs, and the caches came straight back: a
@@ -3354,7 +3374,7 @@ function _noteReseat(cp, e) {
   if ((e.created_at || 0) < (_reseatAt.get(cp) || 0)) return;
   _reseatAt.set(cp, e.created_at || 0);
   const s = new Set();
-  let mine = '';
+  let mine = '', minePic = '', mineAbout = '', minePin = null, mineAv = null;
   try {
     for (const p of ((JSON.parse(e.content) || {}).pairs || [])) {
       if (!p || !p.old || !p.new || p.old === p.new) continue;
@@ -3368,6 +3388,10 @@ function _noteReseat(cp, e) {
         if (typeof p.n === 'string' && p.n) { const o = _openChurchDoc(cp, JSON.stringify({ e: p.n })); if (o && o.name) nm = o.name; }
         if (!nm) nm = p.name || '';
         mine = String(nm).replace(/\s+/g, ' ').trim().slice(0, 40);
+        if (p.picture) minePic = String(p.picture).trim();
+        if (p.about) mineAbout = _profileAbout(p.about);
+        if (p.pinnedVerse) minePin = _profilePin(p.pinnedVerse);
+        if (p.av && typeof p.av === 'object' && p.av.kind) mineAv = p.av;
       }
     }
   } catch (x) {}
@@ -3383,14 +3407,20 @@ function _noteReseat(cp, e) {
   // always — this is a bootstrap, not an override); once per key per session; and only after the transport has
   // a signing key, or setProfile would publish as nobody. The publish itself is idempotent (see setProfile),
   // so a redelivered doc costs nothing.
-  if (!mine || !pub) return;
+  if ((!mine && !minePic && !mineAbout && !minePin && !mineAv) || !pub) return;
   const key = cp + '|' + pub;
   if (_reseatNamed.has(key)) return;
   _reseatNamed.add(key);
   setTimeout(() => {
     const have = ((window.Fellowship.myProfile || profiles[pub] || {}).name || '').trim();
     if (have) return;                                  // they have named themselves — leave them alone
-    try { window.Fellowship.setProfile({ name: mine }); } catch (x) {}
+    const prof = {};
+    if (mine) prof.name = mine;
+    if (minePic) prof.picture = minePic;
+    if (mineAbout) prof.about = mineAbout;
+    if (minePin) prof.pinnedVerse = minePin;
+    if (mineAv) prof.av = mineAv;
+    try { window.Fellowship.setProfile(prof); } catch (x) {}
   }, 0);   // deferred: we are inside the docs hub's onevent, where a throw is logged and swallowed
 }
 function _superseded(cp, pubHex) { const s = _reseatOld.get(cp); return !!(s && s.has(pubHex)); }
@@ -4017,6 +4047,7 @@ async function deriveFromIdentity() {
   // launch where the hub cache was warm and the signing key derived a moment late, the ring stayed empty for the
   // whole session and every member showed as anonymous. AUDIT-2026-07-27.
   for (const hub of _docsHubs.values()) { for (const e of hub.buf.values()) { const d = _dtag(e); if (d.startsWith(GROUPKEY_D)) _ingestGroupKey(hub.cp, e); else if (d === CAREKEY_D + hub.cp) _ingestCareKey(hub.cp, e); else if (d === NAMEKEY_D + hub.cp) { _ingestNameKey(hub.cp, e); _replaySealedNames(hub.cp, hub); _replayChurchCalendar(hub.cp, hub); _replayReseats(hub.cp, hub); } } }
+  for (const cp of memberChurchPubs()) { if (!_docsHubs.has(cp)) _docsHub(cp); }
   // signal that the signing key is now ready, so listeners (e.g. the app's serving subscriptions,
   // which bail when myPubkey is null) re-run with a valid pubkey instead of needing a restart.
   try { window.dispatchEvent(new CustomEvent('trinity-profiles', { detail: { pubkey: pub } })); } catch {}
@@ -5613,6 +5644,7 @@ window.Fellowship = {
       // the next edit republishes a kind-0 with an EMPTY picture — destroying the member's photo on the
       // relay. Found by an adversarial review of my own work, 2026-07-28.
       _k0Seen.clear();
+      _nameHubOpened.clear();
       // …and what this session knew about the family: the list it showed is gone, so until the church answers
       // again the Family sheet must say "checking", not "no children linked — make one below".
       _forgetFamilySession();
@@ -6449,6 +6481,7 @@ window.Fellowship = {
 
   // fetch kind-0 for pubkeys we haven't resolved yet; fires 'trinity-profiles' on arrival
   requestProfiles(pubkeys) {
+    _ensureCrossChurchNames(pubkeys);
     // Refetch only what we have NEVER resolved. This used to refetch anything cached without a name, which was
     // reasonable while names lived in kind-0 — but since Stage 2 no member's kind-0 has one, so every member of
     // the church qualified in every 250 ms batch window, for ever: a permanent re-subscribe churn that would

@@ -8916,6 +8916,30 @@
   var _profilePubBody = "";
   var PROFILES_KEY = "trinityone.profiles";
   var _k0Seen = /* @__PURE__ */ new Set();
+  var _nameHubOpened = /* @__PURE__ */ new Set();
+  function _ensureCrossChurchNames(pubkeys) {
+    const active = window.Fellowship && window.Fellowship.churchPub || "";
+    const unnamed = pubkeys.filter((pk) => pk && !(profiles[pk] && profiles[pk].name) && pk !== pub);
+    if (!unnamed.length) return;
+    for (const cp of memberChurchPubs()) {
+      if (cp === active || _nameHubOpened.has(cp)) continue;
+      _nameHubOpened.add(cp);
+      const stop = _onChurchDocs(cp, {
+        want: [NAME_D],
+        onevent(e, d) {
+          if (d !== NAME_D + cp) return; _recoverOwnName(cp, e);
+            _openSealedName(cp, e.pubkey, e.content);
+        },
+        oneose() {
+          try {
+            window.dispatchEvent(new CustomEvent("trinity-profiles", { detail: { pubkey: null } }));
+          } catch (x) {
+          }
+          stop();
+        }
+      });
+    }
+  }
   try {
     const c = JSON.parse(localStorage.getItem(PROFILES_KEY) || "{}");
     if (c && typeof c === "object") Object.assign(profiles, c);
@@ -9395,7 +9419,7 @@
     if ((e.created_at || 0) < (_reseatAt.get(cp) || 0)) return;
     _reseatAt.set(cp, e.created_at || 0);
     const s = /* @__PURE__ */ new Set();
-    let mine = "";
+    let mine = "", minePic = "", mineAbout = "", minePin = null, mineAv = null;
     try {
       for (const p of (JSON.parse(e.content) || {}).pairs || []) {
         if (!p || !p.old || !p.new || p.old === p.new) continue;
@@ -9408,21 +9432,31 @@
           }
           if (!nm) nm = p.name || "";
           mine = String(nm).replace(/\s+/g, " ").trim().slice(0, 40);
+          if (p.picture) minePic = String(p.picture).trim();
+          if (p.about) mineAbout = _profileAbout(p.about);
+          if (p.pinnedVerse) minePin = _profilePin(p.pinnedVerse);
+          if (p.av && typeof p.av === "object" && p.av.kind) mineAv = p.av;
         }
       }
     } catch (x) {
     }
     _reseatOld.set(cp, s);
     _dropSupersededChildren(cp, s);
-    if (!mine || !pub) return;
+    if (!mine && !minePic && !mineAbout && !minePin && !mineAv || !pub) return;
     const key = cp + "|" + pub;
     if (_reseatNamed.has(key)) return;
     _reseatNamed.add(key);
     setTimeout(() => {
       const have = ((window.Fellowship.myProfile || profiles[pub] || {}).name || "").trim();
       if (have) return;
+      const prof = {};
+      if (mine) prof.name = mine;
+      if (minePic) prof.picture = minePic;
+      if (mineAbout) prof.about = mineAbout;
+      if (minePin) prof.pinnedVerse = minePin;
+      if (mineAv) prof.av = mineAv;
       try {
-        window.Fellowship.setProfile({ name: mine });
+        window.Fellowship.setProfile(prof);
       } catch (x) {
       }
     }, 0);
@@ -10158,6 +10192,9 @@
           _replayReseats(hub.cp, hub);
         }
       }
+    }
+    for (const cp of memberChurchPubs()) {
+      if (!_docsHubs.has(cp)) _docsHub(cp);
     }
     try {
       window.dispatchEvent(new CustomEvent("trinity-profiles", { detail: { pubkey: pub } }));
@@ -11724,6 +11761,7 @@
         });
         for (const k of Object.keys(profiles)) delete profiles[k];
         _k0Seen.clear();
+        _nameHubOpened.clear();
         _forgetFamilySession();
         window.Fellowship.myProfile = null;
       } catch (e) {
@@ -12493,6 +12531,7 @@
     },
     // fetch kind-0 for pubkeys we haven't resolved yet; fires 'trinity-profiles' on arrival
     requestProfiles(pubkeys) {
+      _ensureCrossChurchNames(pubkeys);
       const need = [...new Set(pubkeys)].filter((pk) => pk && !pendingProfiles.has(pk) && !_k0Seen.has(pk));
       if (!need.length) return;
       need.forEach((pk) => {

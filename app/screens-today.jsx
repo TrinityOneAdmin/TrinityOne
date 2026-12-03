@@ -1796,7 +1796,34 @@ function RecoveryNudge({ ctx }) {
 }
 window.RecoveryNudge = RecoveryNudge;
 
-// ── "something new" on the Serving & events card ────────────────────────────────────────────────────────────
+function ShareNudge({ ctx }) {
+  const SNOOZE_KEY = 'trinityone.share-nudge.snooze';
+  const [snoozed, setSnoozed] = React.useState(() => { try { return Date.now() < parseInt(localStorage.getItem(SNOOZE_KEY) || '0', 10); } catch (e) { return false; } });
+  if (!ctx.church || snoozed) return null;
+  const url = 'https://app.trinityone.church';
+  const snooze = (e) => { if (e) e.stopPropagation(); try { localStorage.setItem(SNOOZE_KEY, String(Date.now() + 30 * 24 * 3600 * 1000)); } catch (e2) {} setSnoozed(true); };
+  const share = async () => {
+    const Cap = window.Capacitor, P = Cap && Cap.Plugins;
+    try {
+      if (P && P.Share && Cap.isNativePlatform && Cap.isNativePlatform()) { await P.Share.share({ title: 'TrinityOne — a Bible for your church', text: 'A Bible app with your church built in:', url }); return; }
+      if (navigator.share) { await navigator.share({ title: 'TrinityOne', text: 'A Bible app with your church built in:', url }); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    try { if (navigator.clipboard) await navigator.clipboard.writeText(url); } catch (e) {}
+    ctx.toast && ctx.toast('Link copied');
+  };
+  return (
+    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '14px 14px', marginTop: 10, borderRadius: 15, border: '1px solid color-mix(in oklab, var(--sage) 28%, var(--line))', background: 'color-mix(in oklab, var(--sage) 8%, var(--surface))', boxShadow: 'var(--shadow)', animation: 'trinityFade .5s ease both' }}>
+      <div style={{ width: 36, height: 36, borderRadius: 10, flexShrink: 0, background: 'color-mix(in oklab, var(--sage) 18%, var(--surface))', color: 'var(--sage)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="share" size={18} /></div>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontWeight: 800, fontSize: 14, color: 'var(--ink)', fontFamily: 'var(--font-display, var(--font-ui))' }}>Pass it on</div>
+        <div style={{ fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.45, marginTop: 3 }}>{'Know someone who’d enjoy a Bible app with their church built in? Share TrinityOne with them.'}</div>
+        <button onClick={share} style={{ marginTop: 9, height: 36, padding: '0 16px', borderRadius: 10, border: 'none', background: 'var(--sage)', color: 'var(--on-sage, #fff)', fontWeight: 700, fontSize: 13, cursor: 'pointer', fontFamily: 'var(--font-ui)', display: 'inline-flex', alignItems: 'center', gap: 6 }}><Icon name="share" size={14} color="var(--on-sage, #fff)" /> Share the app</button>
+      </div>
+      <button onClick={snooze} aria-label="Not now" style={{ flexShrink: 0, width: 30, height: 30, borderRadius: 9, border: 'none', background: 'transparent', color: 'var(--ink-3)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="x" size={16} /></button>
+    </div>
+  );
+}
+
 // NEVER BADGE SOMETHING THE MEMBER CANNOT THEN OPEN. This counts `ctx.churchEvents` and nothing else, because
 // that is the EXACT list the Serving overlay's Events tab renders (app/screens-serving.jsx, `const events =
 // ctx.churchEvents || []`) — what the relay served THIS member, not what the church published. Counting from
@@ -3255,6 +3282,8 @@ function TodayScreen({ ctx }) {
           </button>
         ))}
       </div>
+
+      <ShareNudge ctx={ctx} />
 
       {/* (The "From your network" section that sat here is gone -- owner 2026-11-19: Today stays about your own church. A network gets ONE
           line on the What's happening card above, only while something is unread: NetUpdateLine.) */}

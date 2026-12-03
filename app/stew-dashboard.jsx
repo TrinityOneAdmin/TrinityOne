@@ -2236,8 +2236,6 @@ function StewQRScanner({ onResult, onCancel }) {
       try {
         if (window.ensureJsQR) { try { await window.ensureJsQR(); } catch (e) {} }   // fetch the ~251 KB decoder on demand, not on every cold start
         const hasJsQR = (typeof window.jsQR === 'function');
-        const isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
-        if (!isNative) { setStatus('unsupported'); return; }   // camera scanning is app-only; in a browser there's no good camera, so paste the code/phrase instead
         if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) || (!hasBD && !hasJsQR)) { setStatus('unsupported'); return; }
         if (hasBD) { try { detector = new window.BarcodeDetector({ formats: ['qr_code'] }); } catch (e) { detector = null; } }
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
@@ -8491,8 +8489,10 @@ function ReseatModal({ member, memberName: memberNameNow, realName: realNameNow,
       // while the church still showed two of them; this order fails the safer way round.
       // KEEP THE RESULT. Every write in there can be refused without throwing, and this screen makes claims
       // about all of them — including the stolen-phone block, which it never mentioned at all.
+      const _oldM = (window.useStewardMembers ? window.useStewardMembers() : []).find(m => m.pubkey === member) || {};
       const r = await window.Steward.reseatMember(member, newPub, {
-        name: realName || '', reseats, admitted: admittedList,
+        name: _oldM.name || realName || '', picture: _oldM.picture || '', about: _oldM.about || '', pinnedVerse: _oldM.pinnedVerse || null, av: (_oldM.av && _oldM.av.kind) ? _oldM.av : null,
+        reseats, admitted: admittedList,
         minors: sgNow.minors, approved: sgNow.approved, expiry: sgNow.expiry, guardians: guardiansNow, guardiansClosed: guardiansClosedNow,
         blocked: blockedNow, blockOld: taken,
         rosters: rostersNow, rotas: rotasNow, careTeamId: careTeamIdNow,
@@ -8580,7 +8580,7 @@ function ReseatModal({ member, memberName: memberNameNow, realName: realNameNow,
         {scan ? (
           <StewQRScanner onResult={(t) => { setText(t); setScan(false); setErr(''); }} onCancel={() => setScan(false)} />
         ) : (
-          stewOnPhoneApp() ? <button onClick={() => setScan(true)} className="sk-btn" style={{ width: '100%', padding: '9px 14px', marginBottom: 8 }}>Scan their code</button> : null
+          (stewOnPhoneApp() || (navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) ? <button onClick={() => setScan(true)} className="sk-btn" style={{ width: '100%', padding: '9px 14px', marginBottom: 8 }}>Scan their code</button> : null
         )}
         <input value={text} onChange={e => { setText(e.target.value); setErr(''); }} placeholder="…or paste their new code / npub"
           style={{ width: '100%', boxSizing: 'border-box', border: '1px solid var(--line)', borderRadius: 10, background: 'var(--surface)', padding: '9px 11px', fontSize: 13.5, fontFamily: 'var(--mono)', color: 'var(--ink)', outline: 'none', marginBottom: 8 }} />
@@ -13320,7 +13320,7 @@ function DashStewardsPanel({ church }) {
               <button onClick={() => addByCode(code)} disabled={!code.trim()} className="sk-btn sk-btn--clay" style={{ padding: '9px 13px', fontSize: 13, opacity: code.trim() ? 1 : 0.5, flexShrink: 0 }}>{'Add' + (newCaps.length === capNames.length ? ' with everything' : newCaps.length ? ' with ' + newCaps.map(c => CAP_LABEL[c] || c).join(', ') : ' with no access yet')}</button>
             </div>
             {(() => { const pv = code.trim() && window.Steward.stewardCodeToPub ? window.Steward.stewardCodeToPub(code) : null; return pv ? <div style={{ fontSize: 12.5, color: 'var(--sage-ink)', fontWeight: 700, margin: '2px 0 8px' }}>Adds: {niceName(pv)} — check this matches what they told you.</div> : null; })()}
-            {(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) ? <button onClick={() => { setAddErr(''); setScanning(true); }} className="sk-btn sk-btn--ghost" style={{ padding: '8px 12px', fontSize: 12.5 }}><Icon name="qr" size={14} color="currentColor" /> Scan their QR</button> : null}
+            {(stewOnPhoneApp() || (navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) ? <button onClick={() => { setAddErr(''); setScanning(true); }} className="sk-btn sk-btn--ghost" style={{ padding: '8px 12px', fontSize: 12.5 }}><Icon name="qr" size={14} color="currentColor" /> Scan their QR</button> : null}
             {addErr ? <div style={{ fontSize: 12.5, color: 'var(--clay-ink)', fontWeight: 600, marginTop: 7 }}>{addErr}</div> : null}
             {/* secondary convenience: promote a member who uses this SAME key in the Steward app */}
             {candidates.length ? <React.Fragment>
@@ -13396,7 +13396,7 @@ function DashBecomeStewardPanel() {
             <button onClick={() => { setNameFor(''); setReqMsg(''); }} className="sk-btn sk-btn--ghost" style={{ padding: '7px 12px', fontSize: 12.5, marginTop: 8 }}>Back</button>
           </div>
         : <div>
-            {stewOnPhoneApp() ? <button onClick={() => { setReqMsg(''); setScanInvite(true); }} className="sk-btn sk-btn--clay" style={{ padding: '10px 14px', fontSize: 13.5 }}><Icon name="qr" size={15} color="var(--on-clay)" /> Scan a church’s invite</button> : null}
+            {(stewOnPhoneApp() || (navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) ? <button onClick={() => { setReqMsg(''); setScanInvite(true); }} className="sk-btn sk-btn--clay" style={{ padding: '10px 14px', fontSize: 13.5 }}><Icon name="qr" size={15} color="var(--on-clay)" /> Scan a church’s invite</button> : null}
             <div style={{ fontSize: 12, color: 'var(--ink-3)', margin: '9px 0 6px' }}>No camera? Paste the invite the owner sent you:</div>
             <div style={{ display: 'flex', gap: 8 }}>
               <input value={inviteText} onChange={e => { setInviteText(e.target.value); setReqMsg(''); }} aria-label="Church invite code" placeholder="Paste the church invite…" style={{ flex: 1, minWidth: 0, boxSizing: 'border-box', border: '1px solid var(--line)', borderRadius: 11, background: 'var(--surface-2)', padding: '10px 12px', fontSize: 13.5, fontFamily: 'var(--mono)', color: 'var(--ink)', outline: 'none' }} />
@@ -16252,7 +16252,7 @@ function DashSettings({ onTab, initialSection, initialIntent, onSectionConsumed,
         <div style={{ marginBottom: 14 }}>
           {!scanning ? (
             <React.Fragment>
-              {stewOnPhoneApp() ? <button onClick={() => setScanning(true)} className="sk-btn sk-btn--ghost" style={{ padding: '9px 13px', fontSize: 13 }}><Icon name="qr" size={15} color="currentColor" /> Scan a handoff QR</button> : null}
+              {(stewOnPhoneApp() || (navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) ? <button onClick={() => setScanning(true)} className="sk-btn sk-btn--ghost" style={{ padding: '9px 13px', fontSize: 13 }}><Icon name="qr" size={15} color="currentColor" /> Scan a handoff QR</button> : null}
               <div style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.5, marginTop: 7 }}>Point this device at another steward’s handoff QR to take over their church here. It replaces the church key on this device, so back yours up first.</div>
             </React.Fragment>
           ) : (
