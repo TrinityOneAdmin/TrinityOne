@@ -8927,8 +8927,9 @@
       const stop = _onChurchDocs(cp, {
         want: [NAME_D],
         onevent(e, d) {
-          if (d !== NAME_D + cp) return; _recoverOwnName(cp, e);
-            _openSealedName(cp, e.pubkey, e.content);
+          if (d !== NAME_D + cp) return;
+          _recoverOwnName(cp, e);
+          _openSealedName(cp, e.pubkey, e.content);
         },
         oneose() {
           try {
