@@ -18,10 +18,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 DIR="$PWD"   # repo root (used for $DIR/relay/release-key.pem etc.)
 
-DO_WEB=1; DO_APK=1; DO_GW=1; DRY=0; SKIP_TESTS=0
+DO_WEB=1; DO_APK=1; DO_GW=1; DRY=0; SKIP_TESTS=0; SKIP_AUDIT=0
 [[ "$*" == *--no-gw* ]] && DO_GW=0
 [[ "$*" == *--dry*  ]] && DRY=1
 [[ "$*" == *--skip-tests* ]] && SKIP_TESTS=1
+[[ "$*" == *--skip-audit* ]] && SKIP_AUDIT=1
 # a lone platform flag turns the other off; with neither, do both
 if [[ "$*" == *--web* && "$*" != *--apk* ]]; then DO_APK=0; fi
 if [[ "$*" == *--apk* && "$*" != *--web* ]]; then DO_WEB=0; fi
@@ -62,6 +63,32 @@ if [[ $DRY != 1 && $SKIP_TESTS != 1 ]]; then
   fi
 elif [[ $SKIP_TESTS == 1 && $DRY != 1 ]]; then
   warn "--skip-tests: full-suite gate bypassed (caller asserts it is green bar known flakes; run vendor-freshness yourself)."
+fi
+
+# 1c. THE DEPENDENCY GATE (added 2026-12-04, sec/tier1-dep-hygiene). The Capacitor CRITICAL and the `ws` HIGH
+#     DoS both sat in SHIPPED runtime deps unnoticed because nothing in this pipeline ran `npm audit`. Bundle
+#     signing protects users from a bad PUBLISHED bundle; this protects the bundle from a bad INPUT.
+#     `--omit=dev` ON PURPOSE: a high/critical in BUILD tooling (tar, sharp, esbuild, @capacitor/cli's deps…)
+#     must not block a release — only one in code we actually ship. (This is why @capacitor/cli lives in
+#     devDependencies: it is a build tool, not shipped.) Deterministic and fast, so it runs even under
+#     --skip-tests; bypass explicitly with --skip-audit after recording the risk in AUDIT-BACKLOG.md.
+#     If the registry is unreachable we WARN, not block: an offline box must still cut a release, and this
+#     gate guards "a known-vulnerable dep shipped", not "we are offline".
+if [[ $DRY != 1 && $SKIP_AUDIT != 1 ]]; then
+  say "auditing shipped (non-dev) dependencies"
+  audit_rc=0
+  audit_out=$(npm audit --omit=dev --audit-level=high 2>&1) || audit_rc=$?
+  if [[ $audit_rc != 0 ]]; then
+    if printf '%s' "$audit_out" | grep -qiE 'vulnerabilit'; then
+      echo "✖ High/critical advisory in a SHIPPED dependency — refusing to release. Nothing deployed:" >&2
+      printf '%s\n' "$audit_out" | grep -iE 'severity|vulnerabilit|fix available|advisor|node_modules/' >&2
+      echo "  Fix it, or --skip-audit only after recording the risk acceptance in AUDIT-BACKLOG.md." >&2
+      exit 1
+    fi
+    warn "npm audit could not complete (registry unreachable?). Dependency gate SKIPPED — verify manually."
+  fi
+elif [[ $SKIP_AUDIT == 1 && $DRY != 1 ]]; then
+  warn "--skip-audit: shipped-dependency audit gate bypassed."
 fi
 
 # 2. bump the service-worker cache version so installed PWAs refresh the shell

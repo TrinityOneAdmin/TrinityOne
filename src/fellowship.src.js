@@ -21,7 +21,10 @@ import { encrypt as nip44e, decrypt as nip44d, getConversationKey as nip44ck } f
 import { NETANN_D, NETEVENT_D, NETKEYC_D, openPost as openNetPost, openHop2 as openNetHop2, netEventFields } from './network-seal.src.js';
 import { privateKeyFromSeedWords } from 'nostr-tools/nip06';
 import { decode as nip19decode, npubEncode } from 'nostr-tools/nip19';
-import { encrypt as nip04encrypt, decrypt as nip04decrypt } from 'nostr-tools/nip04';
+// NIP-04 is retired for sending (new DMs are NIP-44, see _dmEncrypt). Keep ONLY decrypt: a read-only fallback
+// in _dmDecrypt for DMs authored before the NIP-44 migration. Do NOT re-add encrypt. (Dead nip04encrypt import
+// removed 2026-12-04, sec/tier1-dep-hygiene; retiring the decrypt fallback is an owner call.)
+import { decrypt as nip04decrypt } from 'nostr-tools/nip04';
 // Rules the console has to agree with, written once. See scripts/trinity-rules.mjs — the two copies of photo
 // suppression had already drifted apart on case handling. ARCHITECTURE-2026-07-29.
 import { pubSet, suppressPhotoAv, isPhotoSuppressed } from '../scripts/trinity-rules.mjs';
