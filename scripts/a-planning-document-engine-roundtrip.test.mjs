@@ -131,7 +131,7 @@ test('postPlanningCard posts a planning card into the group, with the plain text
   assert.equal(c.calls[0].body, 'Easter plan\nSunday\n\nLine one\nLine two');
   const tag = c.calls[0].opts.tags[0];
   assert.equal(tag[0], 'card'); assert.equal(tag[1], '1');
-  assert.deepEqual(JSON.parse(tag[2]), { type: 'planning', id: 'plan1', title: 'Easter plan', subtitle: 'Sunday', text: 'Line one\nLine two' });
+  assert.deepEqual(JSON.parse(tag[2]), { type: 'planning', id: 'plan1', title: 'Easter plan', subtitle: 'Sunday', text: 'Line one\nLine two', branded: true });   // branded defaults ON (doc.branded !== false)
 });
 
 test('postPlanningCard with NO group refuses and posts nothing', async () => {

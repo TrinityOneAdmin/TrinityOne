@@ -37,7 +37,7 @@ function engine(src = STEWARD) {
 function loadCards(React) {
   const js = execFileSync(join(ROOT, 'node_modules/.bin/esbuild'), [join(ROOT, 'app/stew-cards.jsx'), '--jsx=transform', '--format=cjs', '--log-level=error'], { encoding: 'utf8', maxBuffer: 1 << 26 });
   const m = { exports: {} };
-  new Function('React', 'module', 'exports', js + '\nmodule.exports = { ConsoleCard, ConsoleFinanceCard, ConsolePlanningCard, cardRenderable, consolePlanningClean };')(React, m, m.exports);
+  new Function('React', 'ReactDOM', 'document', 'Icon', 'window', 'requestAnimationFrame', 'cancelAnimationFrame', 'module', 'exports', js + '\nmodule.exports = { ConsoleCard, ConsoleFinanceCard, ConsolePlanningCard, cardRenderable, consolePlanningClean };')(React, { createPortal: (el) => el }, { querySelector: () => null }, () => null, { addEventListener() {}, removeEventListener() {} }, () => 0, () => {}, m, m.exports);
   return m.exports;
 }
 async function screen(eng, events, quoteCalls = []) {
@@ -87,14 +87,19 @@ test('a MEMBER-authored planning card is NOT drawn on the console — its plain 
   assert.match(s.seen(), /FORGED PLANNING BODY/);
 });
 
-test('"Read full document" expands the clamped body in place, and "Show less" folds it back', async () => {
+test('"Read full document" opens the whole text in a reader sheet, and Back shuts it', async () => {
   const eng = engine(); eng.scope._careRosterKnown = true;
   const s = await screen(eng, [eng.ev('p1', CHURCH, BODY, [cardTag()])]);
   const body = (t) => find(t, n => n.props && n.props.style && n.props.style.WebkitLineClamp === 8);
+  const dialogs = (t) => find(t, n => n.props && n.props.role === 'dialog');
   assert.equal(body(s.tree()).length, 1, 'the console body is not clamped to eight lines');
+  assert.equal(dialogs(s.tree()).length, 0, 'the reader is open before anyone asked');
   button(s.tree(), 'Read full document')[0].props.onClick({ stopPropagation() {} });
-  assert.equal(body(s.tree()).length, 0, 'it did not expand');
-  assert.equal(button(s.tree(), 'Show less').length, 1);
+  const d = dialogs(s.tree());
+  assert.equal(d.length, 1, 'the link did not open the reader');
+  assert.ok(texts(d[0]).includes(LONG), 'the reader does not carry the full text');
+  find(d[0], n => n.type === 'button' && n.props['aria-label'] === 'Back')[0].props.onClick();
+  assert.equal(dialogs(s.tree()).length, 0, 'Back did not shut the reader');
 });
 
 test('a reply quoting a planning card quotes "Planning · <title>", not the document', async () => {

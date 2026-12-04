@@ -30,6 +30,7 @@ const globalsFor = (React) => ({
   UserAvatar: () => null,
   safeCssColor: (c, f) => (typeof c === 'string' && (/^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6})$/.test(c.trim()) || /^var\(--[\w-]+\)$/.test(c.trim())) ? c.trim() : (f || 'var(--clay)')),
   safeImgUrl: (v) => '',
+  ReactDOM: { createPortal: (el) => el }, document: { querySelector: () => null },
   setTimeout: () => 0, clearTimeout: () => {},
 });
 const load = (React) => loadScreen('app/screens-chat.jsx', ['Bubble', 'evtToMsg', 'chatCardKind', 'planningCardClean', 'chatActivityPreview', 'searchableText'], globalsFor(React));
@@ -64,7 +65,7 @@ test('the body is clamped to eight lines and keeps its line breaks', () => {
   assert.equal(body[0].props.style.whiteSpace, 'pre-wrap');
 });
 
-test('"Read full document" opens the whole text in a sheet, and Close shuts it', () => {
+test('"Read full document" opens the whole text in a sheet, and Back shuts it', () => {
   const { React, draw } = miniReact();
   const mod = load(React);
   const m = mod.evtToMsg(ev(CHURCH));
@@ -77,11 +78,11 @@ test('"Read full document" opens the whole text in a sheet, and Close shuts it',
   const dialog = find(tree, n => n.props && n.props.role === 'dialog');
   assert.equal(dialog.length, 1, 'the link did not open the reader');
   assert.ok(texts(dialog[0]).includes(LONG), 'the reader does not carry the full text');
-  const close = find(dialog[0], n => n.type === 'button' && n.props['aria-label'] === 'Close');
+  const close = find(dialog[0], n => n.type === 'button' && n.props['aria-label'] === 'Back');
   assert.equal(close.length, 1);
   close[0].props.onClick();
   tree = bubble(mod, draw, m);
-  assert.equal(find(tree, n => n.props && n.props.role === 'dialog').length, 0, 'Close did not shut the reader');
+  assert.equal(find(tree, n => n.props && n.props.role === 'dialog').length, 0, 'Back did not shut the reader');
 });
 
 test('a SHORT document has no "Read full document" link — nothing is cut off', () => {
