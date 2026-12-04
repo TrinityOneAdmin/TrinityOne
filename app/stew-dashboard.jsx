@@ -15943,6 +15943,7 @@ function DashSettings({ onTab, initialSection, initialIntent, onSectionConsumed,
   const [cErr, setCErr] = React.useState('');
   const [confirmRemove, setConfirmRemove] = React.useState(false);   // "remove church from this device" guard
   const [confirmRestore, setConfirmRestore] = React.useState(null);   // { type: 'qr' | 'replace-phrase' | 'replace-file', payload? } | null
+  const [restoring, setRestoring] = React.useState(false);   // full-screen "Restoring your church…" overlay while adoptChurch / applySteward runs
   const [restoreQrErr, setRestoreQrErr] = React.useState('');   // replaces window.alert for bad QR
   const [showQR, setShowQR] = React.useState(false);                 // handoff QR (new steward scans it)
   const [scanning, setScanning] = React.useState(false);             // camera open to scan ANOTHER device's handoff QR
@@ -15969,7 +15970,8 @@ function DashSettings({ onTab, initialSection, initialIntent, onSectionConsumed,
     // adoptChurch is ASYNC since 2026-11-20 (network-words refusal reads the relays first), but a malformed
     // payload still throws SYNCHRONOUSLY — both roads end at main's SkConfirm notice (restoreQrErr), which
     // replaced the window.alert; the network-words message is kept. MERGE 2026-11-23.
-    const saidBad = (e) => { setConfirmRestore(null); setRestoreQrErr((e && e.networkKey && e.message) || 'That QR isn’t a valid church handoff.'); };
+    const saidBad = (e) => { setRestoring(false); setConfirmRestore(null); setRestoreQrErr((e && e.networkKey && e.message) || 'That QR isn’t a valid church handoff.'); };
+    setRestoring(true);
     let p; try { p = window.Steward.adoptChurch(payload); } catch (e) { saidBad(e); return; }
     Promise.resolve(p).catch(saidBad);
   };
@@ -15990,9 +15992,10 @@ function DashSettings({ onTab, initialSection, initialIntent, onSectionConsumed,
       // an oversight. Audit item 13, 2026-09-14 — checked against setKey(), which touches memory only.
       // THROUGH adoptChurch since 2026-11-20, not restoreKey directly: a bare phrase passes through
       // unchanged, and the network-words refusal (async) covers this door too — sim D2's fifth door.
+      setRestoring(true);
       Promise.resolve().then(() => window.Steward.adoptChurch(restorePhrase))
-        .catch((e) => setRestoreErr((e && e.message) || 'That phrase isn’t valid.'));
-    } catch (e) { setRestoreErr(e.message || 'That phrase isn’t valid.'); }
+        .catch((e) => { setRestoring(false); setRestoreErr((e && e.message) || 'That phrase isn’t valid.'); });
+    } catch (e) { setRestoring(false); setRestoreErr(e.message || 'That phrase isn’t valid.'); }
   };
   // 1 · read and recognise the file first, so a wrong one costs the steward nothing.
   const pickChurchFile = async (e) => {
@@ -16031,8 +16034,9 @@ function DashSettings({ onTab, initialSection, initialIntent, onSectionConsumed,
     if (window.Steward.hasKey && confirmed !== true) { setConfirmRestore({ type: 'replace-file' }); return; }
     // NO reload — applySteward() calls the same restoreKey() (and removes church-key.enc itself), so the
     // restored seed is memory-only until the forced-PIN modal persists it. See doRestore above.
+    setRestoring(true);
     try { window.TrinityBackup.applySteward(obj); setCFile(null); setCPass(''); }
-    catch (err) { setCErr((err && err.message) || 'Couldn’t restore that backup.'); }
+    catch (err) { setRestoring(false); setCErr((err && err.message) || 'Couldn’t restore that backup.'); }
   };
   return (
     <div style={{ paddingBottom: 24 }}>
@@ -16041,6 +16045,7 @@ function DashSettings({ onTab, initialSection, initialIntent, onSectionConsumed,
       {picFile ? <ImageCropModal file={picFile} outW={256} outH={256} round title="Position your picture" onSave={savePicture} onClose={() => setPicFile(null)} /> : null}
       {editingWeb ? <WebAddressModal church={church} onClose={() => setEditingWeb(false)} /> : null}
       {pinAction ? <PinModal action={pinAction} onClose={(ok) => { const wasRemove = pinAction === 'remove'; setPinAction(null); if (ok) setHasPin(!wasRemove); }} /> : null}
+      {restoring ? <div style={{ position: 'fixed', inset: 0, zIndex: 210, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 14, background: 'color-mix(in oklab, var(--ink) 42%, transparent)', backdropFilter: 'blur(4px)' }}><div style={{ width: 36, height: 36, border: '3px solid var(--line)', borderTopColor: 'var(--clay)', borderRadius: '50%', animation: 'spin .7s linear infinite' }} /><div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 17, color: '#fff' }}>Restoring your church…</div><style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style></div> : null}
       {restoreQrErr ? <SkConfirm icon="x" tint="var(--clay-ink)" title="Invalid QR" body={restoreQrErr} confirmLabel="OK" onConfirm={() => setRestoreQrErr('')} onCancel={() => setRestoreQrErr('')} /> : null}
       {confirmRestore ? <SkConfirm
         icon={confirmRestore.type === 'qr' ? 'download' : 'refresh'}
