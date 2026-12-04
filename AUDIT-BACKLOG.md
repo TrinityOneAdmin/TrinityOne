@@ -7,6 +7,40 @@ through, argued with, or deliberately closed as "won't do".
 
 Nothing here loses data or breaks tenant isolation.
 
+---
+
+## Dependency security posture — reviewed 2026-12-04 (sec/tier1-dep-hygiene)
+
+A full crypto + dependency review this session (grounded in the live code, `npm audit`, and an Opus plan
+audit). Headline: the encryption itself is strong and modern; the real exposure was dependency hygiene.
+
+**Fixed on `sec/tier1-dep-hygiene-2026-12`:**
+- `ws` 8.21.0 → 8.23.1 — HIGH memory-exhaustion DoS in the relay's WebSocket engine (GHSA-37g9-w4hg-h9qr).
+  Direct dep, in-range (`^8.21.0`) same-major bump. The relay is the security boundary, so this mattered.
+- `@capacitor/core` + `@capacitor/android` + `@capacitor/ios` 6.2.1 → 6.2.4 — CRITICAL: remote content loadable at the app
+  origin via the internal CapacitorHttp proxy (GHSA-rvm3-566m-v7fv). CapacitorHttp is enabled and load-bearing
+  (`engine.js` gateway fetch), so applicable. Same-major patch; device-verify before merge.
+- Dead `nip04encrypt` import removed from fellowship + steward (NIP-04 is retired for sending; NIP-44 only).
+  The read-only `nip04decrypt` fallback is KEPT so pre-migration DMs still open — retiring it is a later owner
+  call once no live church has NIP-04 history.
+
+**Deliberately NOT done — `@noble/*` bump (risk-accepted):**
+- The 2026 `@noble/curves` advisory (AIKIDO-2026-26118) is an X25519 timing issue. TrinityOne does not use
+  X25519 anywhere (NIP-44 uses secp256k1 ECDH) — non-applicable. `npm audit` does not flag `@noble/*` at all.
+- Even `nostr-tools@latest` (2.26.1) still pins `@noble/curves 2.0.1 / hashes 2.0.1 / ciphers 2.1.1`. Reaching
+  the audited 2.4.0 line would need a forced `overrides` — running nostr-tools against an untested noble combo
+  in the signing/encryption path, for no reachable benefit. Defer until nostr-tools adopts noble 2.4 upstream.
+- Crypto-agility watch: the gateway's NIP-44 envelope floor assumes version byte `0x02` (`scripts/gateway.mjs`).
+  If NIP-44 ever ships a v3, that check and the encrypt/decrypt call sites must be revisited.
+
+**Build-box only (not shipped; tracked, not urgent):** `tar` (CRITICAL), `sharp` (HIGH), `brace-expansion`,
+`cross-spawn`, `glob`, `esbuild` — all transitive under build tooling (`@capacitor/cli`, `@capacitor/assets`,
+`esbuild`). Clear with controlled bumps; `esbuild` is the bundler, so bumping it needs a full rebuild + bundle diff.
+
+**Follow-up (defense-in-depth, not yet done):** no `server.allowNavigation` / CapacitorHttp origin allowlist
+is set anywhere. The 6.2.4 bump closes the known CVE; an origin allowlist would contain the proxy against the
+next one. Own small change.
+
 **Closed on 2026-07-25** (all device-verified where the member app was involved): NIP-09 deletion tombstones
 + boot backfill, honest `OK false` on a discarded replaceable write, the Android app-link for invites
 (manifest + `/.well-known/assetlinks.json` + a launch-URL handler + the join-page copy), the docs-hub prefix
