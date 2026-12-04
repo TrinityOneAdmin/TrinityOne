@@ -300,7 +300,7 @@ const SHARECARD_SPARKLE = ['M12 3.5c.7 4 1.8 5.1 5.8 5.8-4 .7-5.1 1.8-5.8 5.8-.7
 // A seeded PRNG (mulberry32) so the same card redrawn looks the same — the preview IS the shared image.
 function shareCardGrain(cx, W, H, color, alpha) {
   if (!alpha) return;
-  const S = 128;
+  const S = 192;
   const oc = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(S, S) : document.createElement('canvas');
   if (!oc) return;
   oc.width = S; oc.height = S;
@@ -308,15 +308,16 @@ function shareCardGrain(cx, W, H, color, alpha) {
   if (!ox) return;
   ox.fillStyle = color;
   var seed = 0x5EED | 0;
-  for (let i = 0; i < 900; i++) {
+  for (let i = 0; i < 1400; i++) {
     seed = (seed + 0x6D2B79F5) | 0; var t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; var r = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     seed = (seed + 0x6D2B79F5) | 0; t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; var r2 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     seed = (seed + 0x6D2B79F5) | 0; t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; var r3 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    ox.globalAlpha = 0.15 + r3 * 0.55;
-    ox.fillRect(r * S, r2 * S, 1.6, 1.6);
+    ox.globalAlpha = 0.25 + r3 * 0.55;
+    var sz = 2.2 + r3 * 2.0;
+    ox.beginPath(); ox.arc(r * S, r2 * S, sz, 0, Math.PI * 2); ox.fill();
   }
   cx.save();
   cx.globalAlpha = alpha;
@@ -372,7 +373,18 @@ function shareCardDrawStars(cx, W, H, color, alpha, box, soft) {
   const b = box || { x: W - 360, y: -64, size: 420 };
   cx.save(); cx.globalAlpha = alpha; cx.translate(b.x, b.y); cx.scale(b.size / 24, b.size / 24);
   cx.strokeStyle = color; cx.lineWidth = 1.3; cx.lineCap = 'round'; cx.lineJoin = 'round';
+  // original sparkle pair
   for (const d of SHARECARD_SPARKLE) cx.stroke(new Path2D(d));
+  // scattered smaller stars and dots
+  const stars = [[4, 8, 0.4], [22, 4, 0.3], [8, 18, 0.25], [16, 14, 0.5], [2, 14, 0.2], [20, 20, 0.35], [6, 22, 0.15]];
+  for (const [sx, sy, sc] of stars) {
+    cx.save(); cx.translate(sx, sy); cx.scale(sc, sc);
+    cx.stroke(new Path2D(SHARECARD_SPARKLE[0]));
+    cx.restore();
+  }
+  // fine dots between the stars
+  for (const [dx, dy] of [[3, 12], [10, 6], [17, 18], [23, 10], [7, 2], [14, 22], [1, 20], [19, 8], [11, 15]])
+    cx.stroke(new Path2D(`M${dx},${dy}m-0.4,0a0.4,0.4,0,1,0,0.8,0a0.4,0.4,0,1,0,-0.8,0`));
   cx.restore();
   if (soft) {
     cx.save(); cx.globalAlpha = alpha * 0.35; cx.translate(b.x + b.size * 0.008, b.y + b.size * 0.012);
@@ -385,77 +397,216 @@ function shareCardDrawStars(cx, W, H, color, alpha, box, soft) {
 const SHARECARD_STENCIL_BOX = { xr: 420, y: -70, size: 500 };
 function shareCardDrawCross(cx, W, H, color, alpha, box, soft) {
   shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
-    cx.stroke(shareCardPoly([[42, 8], [58, 8], [58, 30], [78, 30], [78, 46], [58, 46], [58, 92], [42, 92], [42, 46], [22, 46], [22, 30], [42, 30]], true));
+    // ornate cross with rounded ends and inner detail
+    const p = new Path2D();
+    p.moveTo(44, 6); p.quadraticCurveTo(50, 3, 56, 6); p.lineTo(56, 28); p.lineTo(76, 28);
+    p.quadraticCurveTo(79, 32, 79, 38); p.quadraticCurveTo(79, 44, 76, 48); p.lineTo(56, 48);
+    p.lineTo(56, 90); p.quadraticCurveTo(50, 94, 44, 90); p.lineTo(44, 48); p.lineTo(24, 48);
+    p.quadraticCurveTo(21, 44, 21, 38); p.quadraticCurveTo(21, 32, 24, 28); p.lineTo(44, 28); p.closePath();
+    cx.stroke(p);
+    // inner cross outline
+    const q = new Path2D();
+    q.moveTo(46, 14); q.lineTo(54, 14); q.lineTo(54, 32); q.lineTo(72, 32); q.lineTo(72, 44);
+    q.lineTo(54, 44); q.lineTo(54, 84); q.lineTo(46, 84); q.lineTo(46, 44); q.lineTo(28, 44);
+    q.lineTo(28, 32); q.lineTo(46, 32); q.closePath();
+    cx.stroke(q);
+    // decorative circles at the four ends
+    for (const [x, y] of [[50, 9], [75, 38], [50, 87], [25, 38]]) cx.stroke(shareCardCircle(x, y, 3));
+    // small diamond at centre
+    cx.stroke(shareCardPoly([[50, 34], [54, 38], [50, 42], [46, 38]], true));
   }, soft);
 }
 function shareCardDrawHolly(cx, W, H, color, alpha, box, soft) {
   shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
-    for (const deg of [-125, -55]) { cx.save(); cx.translate(50, 72); cx.rotate(deg * Math.PI / 180); cx.stroke(shareCardLeaf(52, 13, 5)); cx.restore(); }
-    for (const [x, y] of [[44, 74], [56, 74], [50, 82]]) cx.stroke(shareCardCircle(x, y, 5));
+    // two pairs of holly leaves with centre veins, plus a sprig
+    for (const [ox, oy, r1, r2] of [[50, 60, -130, -50], [50, 60, -160, -20]]) {
+      for (const deg of [r1, r2]) {
+        cx.save(); cx.translate(ox, oy); cx.rotate(deg * Math.PI / 180);
+        cx.stroke(shareCardLeaf(44, 11, 6));
+        // leaf vein
+        const v = new Path2D(); v.moveTo(2, 0); v.lineTo(38, 0); cx.stroke(v);
+        for (let j = 1; j <= 4; j++) {
+          const vx = 6 + j * 7, vl = 5;
+          for (const s of [-1, 1]) { const vn = new Path2D(); vn.moveTo(vx, 0); vn.lineTo(vx + 4, s * vl); cx.stroke(vn); }
+        }
+        cx.restore();
+      }
+    }
+    // berries cluster
+    for (const [x, y] of [[42, 64], [50, 58], [58, 64], [46, 72], [54, 72], [50, 80]])
+      cx.stroke(shareCardCircle(x, y, 4.5));
+    // small berry stems
+    for (const [x1, y1, x2, y2] of [[46, 60, 42, 64], [50, 58, 50, 58], [54, 60, 58, 64]]) {
+      const st = new Path2D(); st.moveTo(x1, y1); st.lineTo(x2, y2); cx.stroke(st);
+    }
   }, soft);
 }
 function shareCardDrawTree(cx, W, H, color, alpha, box, soft) {
   shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
-    cx.stroke(shareCardPoly([[50, 18], [70, 42], [30, 42]], true));
-    cx.stroke(shareCardPoly([[50, 32], [80, 62], [20, 62]], true));
-    cx.stroke(shareCardPoly([[50, 48], [90, 84], [10, 84]], true));
-    cx.stroke(shareCardPoly([[44, 84], [56, 84], [56, 94], [44, 94]], true));
-    cx.stroke(shareCardStar5(50, 9, 7));
-    for (const [x, y] of [[50, 36], [42, 56], [58, 62], [32, 76], [52, 74], [70, 78]]) cx.stroke(shareCardCircle(x, y, 2.6));
+    // natural tree silhouette with organic curves instead of geometric triangles
+    const t = new Path2D();
+    t.moveTo(50, 8);
+    t.bezierCurveTo(42, 16, 34, 22, 36, 30); t.bezierCurveTo(32, 30, 26, 36, 30, 42);
+    t.bezierCurveTo(24, 42, 16, 52, 22, 58); t.bezierCurveTo(14, 60, 8, 72, 16, 80);
+    t.bezierCurveTo(12, 82, 10, 88, 18, 90); t.lineTo(44, 90);
+    t.lineTo(44, 96); t.lineTo(56, 96); t.lineTo(56, 90);
+    t.lineTo(82, 90); t.bezierCurveTo(90, 88, 88, 82, 84, 80);
+    t.bezierCurveTo(92, 72, 86, 60, 78, 58); t.bezierCurveTo(84, 52, 76, 42, 70, 42);
+    t.bezierCurveTo(74, 36, 68, 30, 64, 30); t.bezierCurveTo(66, 22, 58, 16, 50, 8);
+    cx.stroke(t);
+    // inner branch structure
+    const b = new Path2D();
+    b.moveTo(50, 90); b.lineTo(50, 28);
+    b.moveTo(50, 40); b.quadraticCurveTo(38, 36, 32, 42);
+    b.moveTo(50, 40); b.quadraticCurveTo(62, 36, 68, 42);
+    b.moveTo(50, 55); b.quadraticCurveTo(34, 50, 24, 58);
+    b.moveTo(50, 55); b.quadraticCurveTo(66, 50, 76, 58);
+    b.moveTo(50, 72); b.quadraticCurveTo(32, 68, 20, 78);
+    b.moveTo(50, 72); b.quadraticCurveTo(68, 68, 80, 78);
+    cx.stroke(b);
+    // star at top
+    cx.stroke(shareCardStar5(50, 11, 6));
+    // ornament baubles
+    for (const [x, y] of [[38, 46], [62, 46], [30, 64], [50, 60], [70, 64], [22, 82], [40, 78], [60, 78], [78, 82]])
+      cx.stroke(shareCardCircle(x, y, 2.8));
   }, soft);
 }
 function shareCardDrawFish(cx, W, H, color, alpha, box, soft) {
   shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
-    const a = new Path2D(); a.moveTo(6, 50); a.quadraticCurveTo(44, 12, 82, 50); a.lineTo(96, 66); cx.stroke(a);
-    const b = new Path2D(); b.moveTo(6, 50); b.quadraticCurveTo(44, 88, 82, 50); b.lineTo(96, 34); cx.stroke(b);
-    cx.stroke(shareCardPoly([[96, 34], [92, 50], [96, 66]], false));
-    cx.stroke(shareCardCircle(24, 47, 2.6));
+    // fuller fish body with fin details and scales
+    const a = new Path2D(); a.moveTo(4, 50); a.bezierCurveTo(20, 14, 58, 10, 78, 50); cx.stroke(a);
+    const b = new Path2D(); b.moveTo(4, 50); b.bezierCurveTo(20, 86, 58, 90, 78, 50); cx.stroke(b);
+    // tail fin
+    const tf = new Path2D(); tf.moveTo(78, 50); tf.bezierCurveTo(86, 36, 94, 30, 98, 28);
+    tf.moveTo(78, 50); tf.bezierCurveTo(86, 64, 94, 70, 98, 72);
+    tf.moveTo(98, 28); tf.quadraticCurveTo(88, 50, 98, 72); cx.stroke(tf);
+    // dorsal fin
+    const df = new Path2D(); df.moveTo(42, 24); df.bezierCurveTo(48, 10, 58, 12, 60, 28); cx.stroke(df);
+    // belly fin
+    const bf = new Path2D(); bf.moveTo(44, 68); bf.bezierCurveTo(46, 78, 52, 78, 54, 70); cx.stroke(bf);
+    // gill line
+    const gl = new Path2D(); gl.moveTo(28, 36); gl.quadraticCurveTo(24, 50, 28, 64); cx.stroke(gl);
+    // eye
+    cx.stroke(shareCardCircle(18, 46, 4)); cx.stroke(shareCardCircle(18, 46, 1.6));
+    // scale arcs
+    for (const [sx, sy] of [[38, 42], [48, 38], [58, 42], [38, 54], [48, 58], [58, 54], [48, 48], [68, 48]]) {
+      const sc = new Path2D(); sc.arc(sx, sy, 5, 0.3, Math.PI - 0.3); cx.stroke(sc);
+    }
   }, soft);
 }
 function shareCardDrawCrown(cx, W, H, color, alpha, box, soft) {
   shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
-    [[28, 0, 0], [30, 2, -1.5], [32, -2, 1.5]].forEach(([r, dx, dy]) => cx.stroke(shareCardCircle(50 + dx, 50 + dy, r)));
-    for (let k = 0; k < 12; k++) {
-      const a = k * Math.PI / 6 + 0.1, len = 9 + 4 * Math.sin(k * 7), tilt = 0.35 * Math.sin(k * 7 + 1);
-      const x0 = 50 + 31 * Math.cos(a), y0 = 50 + 31 * Math.sin(a);
-      cx.stroke(shareCardPoly([[x0, y0], [x0 + len * Math.cos(a + tilt), y0 + len * Math.sin(a + tilt)]], false));
+    // ornate crown with arched band, points and jewels
+    const band = new Path2D();
+    band.moveTo(14, 62); band.quadraticCurveTo(50, 56, 86, 62);
+    band.lineTo(86, 72); band.quadraticCurveTo(50, 66, 14, 72); band.closePath(); cx.stroke(band);
+    // five pointed peaks with fleur-de-lis tips
+    const peaks = [[20, 62, 16, 22], [35, 60, 30, 14], [50, 58, 50, 6], [65, 60, 70, 14], [80, 62, 84, 22]];
+    for (const [bx, by, tx, ty] of peaks) {
+      const pk = new Path2D();
+      pk.moveTo(bx, by); pk.bezierCurveTo(bx - 3, (by + ty) / 2, tx - 4, ty + 6, tx, ty);
+      pk.bezierCurveTo(tx + 4, ty + 6, bx + 3, (by + ty) / 2, bx, by); cx.stroke(pk);
+    }
+    // ornamental balls at peak tips
+    for (const [, , tx, ty] of peaks) cx.stroke(shareCardCircle(tx, ty - 3, 3.2));
+    // jewels on the band
+    for (const x of [28, 42, 58, 72]) {
+      const j = new Path2D(); j.ellipse(x, 67, 3.5, 2.5, 0, 0, Math.PI * 2); cx.stroke(j);
+    }
+    // centre jewel (larger)
+    const cj = new Path2D(); cj.ellipse(50, 67, 5, 3.5, 0, 0, Math.PI * 2); cx.stroke(cj);
+    // cross at the top of centre peak
+    cx.stroke(shareCardPoly([[50, 0], [50, 6]], false));
+    cx.stroke(shareCardPoly([[47, 3], [53, 3]], false));
+    // velvet arches inside
+    for (const [x1, x2] of [[18, 36], [36, 50], [50, 64], [64, 82]]) {
+      const ar = new Path2D(); ar.moveTo(x1, 70); ar.quadraticCurveTo((x1 + x2) / 2, 78, x2, 70); cx.stroke(ar);
     }
   }, soft);
 }
 function shareCardDrawFlames(cx, W, H, color, alpha, box, soft) {
   shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
-    for (const [x, h] of [[24, 66], [50, 90], [76, 66]]) {
-      const top = 94 - h, w = 12, p = new Path2D(); p.moveTo(x, top);
-      p.bezierCurveTo(x + w, top + h * 0.45, x + w, 94, x, 94); p.bezierCurveTo(x - w, 94, x - w, top + h * 0.45, x, top); cx.stroke(p);
-      const q = new Path2D(); q.moveTo(x, top + h * 0.5); q.bezierCurveTo(x + 6, top + h * 0.68, x + 6, 90, x, 90); q.bezierCurveTo(x - 6, 90, x - 6, top + h * 0.68, x, top + h * 0.5); cx.stroke(q);
+    // dove descending with flame tongues (Pentecost)
+    // central large flame
+    for (const [x, h, w] of [[50, 86, 16], [30, 58, 10], [70, 58, 10], [16, 42, 8], [84, 42, 8]]) {
+      const top = 96 - h, p = new Path2D(); p.moveTo(x, top);
+      p.bezierCurveTo(x + w, top + h * 0.35, x + w * 0.9, 96, x, 96);
+      p.bezierCurveTo(x - w * 0.9, 96, x - w, top + h * 0.35, x, top); cx.stroke(p);
+      // inner flame
+      const ih = h * 0.55, iw = w * 0.5, it = top + h * 0.35;
+      const q = new Path2D(); q.moveTo(x, it);
+      q.bezierCurveTo(x + iw, it + ih * 0.4, x + iw, 94, x, 94);
+      q.bezierCurveTo(x - iw, 94, x - iw, it + ih * 0.4, x, it); cx.stroke(q);
+    }
+    // wispy tendrils between the flames
+    for (const [sx, sy, ex, ey, cx1, cy1] of [
+      [38, 76, 42, 56, 32, 64], [62, 76, 58, 56, 68, 64],
+      [22, 68, 26, 50, 16, 56], [78, 68, 74, 50, 84, 56],
+    ]) {
+      const w = new Path2D(); w.moveTo(sx, sy); w.quadraticCurveTo(cx1, cy1, ex, ey); cx.stroke(w);
     }
   }, soft);
 }
 function shareCardDrawPalm(cx, W, H, color, alpha, box, soft) {
   shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
-    const P = [[50, 96], [40, 52], [56, 8]];
+    // lush palm branch with many leaflets and a curved trunk
+    const P = [[48, 96], [38, 54], [54, 6]];
     const at = (t) => {
       const u = 1 - t;
       return [u * u * P[0][0] + 2 * u * t * P[1][0] + t * t * P[2][0], u * u * P[0][1] + 2 * u * t * P[1][1] + t * t * P[2][1],
         Math.atan2(2 * u * (P[1][1] - P[0][1]) + 2 * t * (P[2][1] - P[1][1]), 2 * u * (P[1][0] - P[0][0]) + 2 * t * (P[2][0] - P[1][0]))];
     };
+    // main stem with thickness
     const s = new Path2D(); s.moveTo(P[0][0], P[0][1]); s.quadraticCurveTo(P[1][0], P[1][1], P[2][0], P[2][1]); cx.stroke(s);
-    for (let i = 0; i < 6; i++) {
-      const [x, y, ang] = at(0.28 + i * 0.13), len = 30 - i * 3;
-      for (const side of [-1, 1]) { cx.save(); cx.translate(x, y); cx.rotate(ang + side * 0.95); cx.stroke(shareCardLeaf(len, 3.2, 0)); cx.restore(); }
+    const s2 = new Path2D(); s2.moveTo(P[0][0] + 2, P[0][1]); s2.quadraticCurveTo(P[1][0] + 1.5, P[1][1], P[2][0] + 1, P[2][1]); cx.stroke(s2);
+    // leaflets — more of them, with sub-veins
+    for (let i = 0; i < 9; i++) {
+      const [x, y, ang] = at(0.18 + i * 0.09), len = 32 - i * 2.2;
+      for (const side of [-1, 1]) {
+        cx.save(); cx.translate(x, y); cx.rotate(ang + side * 0.88);
+        cx.stroke(shareCardLeaf(len, 3.6, 0));
+        // sub-leaflets along each frond
+        for (let j = 1; j <= 3; j++) {
+          const lx = len * j / 4;
+          for (const ss of [-1, 1]) {
+            const sl = new Path2D(); sl.moveTo(lx, 0); sl.quadraticCurveTo(lx + 3, ss * 4, lx + 7, ss * 3); cx.stroke(sl);
+          }
+        }
+        cx.restore();
+      }
     }
+    // unfurling tip leaf at the top
+    cx.save(); cx.translate(P[2][0], P[2][1]); cx.rotate(-0.3);
+    const tip = new Path2D(); tip.moveTo(0, 0); tip.quadraticCurveTo(6, -12, 2, -20); cx.stroke(tip);
+    cx.restore();
   }, soft);
 }
 function shareCardDrawWheat(cx, W, H, color, alpha, box, soft) {
   shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
-    cx.stroke(shareCardPoly([[50, 96], [50, 22]], false));
-    for (let i = 0; i < 5; i++) {
-      for (const side of [-1, 1]) {
-        cx.save(); cx.translate(50, 34 + i * 11); cx.rotate(side * -30 * Math.PI / 180);
-        const q = new Path2D(); q.ellipse(side * 9, 0, 9, 3.6, 0, 0, Math.PI * 2); cx.stroke(q); cx.restore();
+    // sheaf of three wheat stalks tied together
+    for (const [ox, curve] of [[42, -6], [50, 0], [58, 6]]) {
+      // stalk
+      const st = new Path2D(); st.moveTo(ox, 96); st.quadraticCurveTo(ox + curve * 0.3, 60, ox + curve, 20); cx.stroke(st);
+      // grain head — overlapping kernels
+      const hx = ox + curve, hy0 = 20;
+      for (let j = 0; j < 6; j++) {
+        const ky = hy0 - j * 4.5;
+        for (const side of [-1, 1]) {
+          cx.save(); cx.translate(hx, ky); cx.rotate(side * 25 * Math.PI / 180);
+          const k = new Path2D(); k.ellipse(side * 4, 0, 5.5, 2.4, side * 0.2, 0, Math.PI * 2); cx.stroke(k);
+          cx.restore();
+        }
       }
+      // awn (bristle) at top
+      const aw = new Path2D(); aw.moveTo(hx, hy0 - 27); aw.quadraticCurveTo(hx + curve * 0.3, hy0 - 36, hx + curve * 0.2, hy0 - 40); cx.stroke(aw);
     }
-    const t = new Path2D(); t.ellipse(50, 14, 4, 9, 0, 0, Math.PI * 2); cx.stroke(t);
+    // tie/ribbon binding the sheaf
+    const tie = new Path2D();
+    tie.moveTo(36, 76); tie.quadraticCurveTo(50, 72, 64, 76);
+    tie.moveTo(36, 80); tie.quadraticCurveTo(50, 76, 64, 80); cx.stroke(tie);
+    // ribbon ends
+    const r1 = new Path2D(); r1.moveTo(36, 76); r1.quadraticCurveTo(32, 82, 30, 86); cx.stroke(r1);
+    const r2 = new Path2D(); r2.moveTo(64, 76); r2.quadraticCurveTo(68, 82, 70, 86); cx.stroke(r2);
   }, soft);
 }
 var SHARECARD_STENCILS = [
@@ -512,7 +663,7 @@ function shareCardCustomStyle(fromHex, toHex) {
   const comp = shareCardComplement(from);
   const grainCol = L > 0.5 ? shareCardDarker(from, 0.4) : '#ffffff';
   return { id: 'custom', bg: 'linear-gradient(155deg, ' + from + ', ' + to + ')', fg: t, serif: true, custom: { from, to },
-    cv: { from: [from, from], to: [to, to], fg: [t, t], mark: [comp, comp], ref: [t, t], grain: [grainCol, 0.035], soft: true } };
+    cv: { from: [from, from], to: [to, to], fg: [t, t], mark: [comp, comp], ref: [t, t], grain: [grainCol, 0.04], soft: true } };
 }
 
 // ── THE MEMBER'S CHOICE, REMEMBERED ──
@@ -821,11 +972,11 @@ const CARD_STYLES = [
   { id: 'night', bg: 'linear-gradient(155deg, #2a2218, #16120c)', fg: '#F3ECDC', serif: true,
     cv: { from: ['#2a2218', '#2a2218'], to: ['#16120c', '#16120c'], fg: ['#F3ECDC', '#F3ECDC'], mark: ['var(--clay)', '#C25A38'], ref: ['#F3ECDC', '#F3ECDC'] } },
   { id: 'cream', bg: 'linear-gradient(155deg, #F0E8DD, #E4D8C8)', fg: '#3D3228', serif: true,
-    cv: { from: ['#F0E8DD', '#F0E8DD'], to: ['#E4D8C8', '#E4D8C8'], fg: ['#3D3228', '#3D3228'], mark: ['#9C6B4A', '#9C6B4A'], ref: ['#6B5D4F', '#6B5D4F'], grain: ['#8B7355', 0.03], soft: true } },
+    cv: { from: ['#F0E8DD', '#F0E8DD'], to: ['#E4D8C8', '#E4D8C8'], fg: ['#3D3228', '#3D3228'], mark: ['#9C6B4A', '#9C6B4A'], ref: ['#6B5D4F', '#6B5D4F'], grain: ['#8B7355', 0.04], soft: true } },
   { id: 'lavender', bg: 'linear-gradient(155deg, #C8B8D0, #A890B8)', fg: '#2E1F3A', serif: true,
-    cv: { from: ['#C8B8D0', '#C8B8D0'], to: ['#A890B8', '#A890B8'], fg: ['#2E1F3A', '#2E1F3A'], mark: ['#8B6E5A', '#8B6E5A'], ref: ['#3D2E46', '#3D2E46'], grain: ['#5C4668', 0.03], soft: true } },
+    cv: { from: ['#C8B8D0', '#C8B8D0'], to: ['#A890B8', '#A890B8'], fg: ['#2E1F3A', '#2E1F3A'], mark: ['#8B6E5A', '#8B6E5A'], ref: ['#3D2E46', '#3D2E46'], grain: ['#5C4668', 0.04], soft: true } },
   { id: 'honey', bg: 'linear-gradient(155deg, #E8D0A0, #D4B478)', fg: '#3D2E18', serif: true,
-    cv: { from: ['#E8D0A0', '#E8D0A0'], to: ['#D4B478', '#D4B478'], fg: ['#3D2E18', '#3D2E18'], mark: ['#6B5D3A', '#6B5D3A'], ref: ['#5C4E38', '#5C4E38'], grain: ['#7A6530', 0.03], soft: true } },
+    cv: { from: ['#E8D0A0', '#E8D0A0'], to: ['#D4B478', '#D4B478'], fg: ['#3D2E18', '#3D2E18'], mark: ['#6B5D3A', '#6B5D3A'], ref: ['#5C4E38', '#5C4E38'], grain: ['#7A6530', 0.04], soft: true } },
 ];
 const shareCardNextGen = (g) => (g < 2 ? g + 1 : g);   // the font redraw counter: at most 2 per opening
 // One chip of the pattern strip: a 52px square with the motif drawn small, its name under it. The whole button is the
