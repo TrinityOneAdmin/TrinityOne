@@ -1412,7 +1412,7 @@ test('none of the three routing stores leaves in a backup, and none can be writt
 });
 
 // ── 5. ONLY THIS CONSOLE'S OWN CHURCH ───────────────────────────────────────────────────────────────────
-test('a delegated steward and a network view adopt nothing — extraRelays() is one store for the device', async () => {
+test('a network view adopts nothing, a delegated helper adopts the church\'s box — extraRelays() is one store for the device', async () => {
   // STAGED SO THE GUARD IS THE ONLY THING THAT CAN REFUSE. A second church genuinely signs the SAME real box
   // and its document is on the same relay, so with the guard deleted both views below would adopt that
   // address — `relayNetEntries(other)` answers, the box proves its key, and `other`'s signature admits it.
@@ -1423,14 +1423,23 @@ test('a delegated steward and a network view adopt nothing — extraRelays() is 
   ]);
   const con = makeConsole({ church, origin: SECOND_CONSOLE_ORIGIN, canonical: [SHARED.wsUrl] });
   try {
-    // DECIDES FIRST, and it is the first line of the function: `if (!pub || pub !== churchPub) return []`.
-    // extraRelays() is ONE store for the whole device, not per church, so an address adopted while acting for
-    // somebody else would sit on this church's dial list too.
-    con.setDelegated(other.pub);   // helping another church: pub = them, churchPub = this console's own
-    assert.deepEqual(await con.adopt(), [], 'a delegated view adopted an address into this device\'s own list');
-    con.setNetworkView(other.pub); // a network key: pub !== churchPub with no actingChurch
+    // A NETWORK VIEW (a network key: pub !== churchPub with no actingChurch) still adopts nothing. It goes FIRST:
+    // extraRelays() is ONE store for the whole device, so anything a view adopts would sit on every later one.
+    con.setNetworkView(other.pub);
     assert.deepEqual(await con.adopt(), [], 'a network view adopted an address into this device\'s own list');
-    assert.deepEqual(con.extraRelays(), [], 'the candidate store grew while acting for somebody else');
+    assert.deepEqual(con.extraRelays(), [], 'the candidate store grew while viewing a network');
+    // A DELEGATE (helper) DOES adopt — owner decision, cc3ce6ab: pub = the church being helped, churchPub = this
+    // console's own, and `actingChurch` being set lets adoptNetDocAddresses run. A helper on a packaged APK
+    // otherwise never learns the church's relays and sees only the one canonical box. FLIPPED from "adopts
+    // nothing" (the old assertion described the behaviour before cc3ce6ab).
+    // A SEPARATE console, because adopting is idempotent and the own-church control below must still have
+    // something to adopt on `con`.
+    const del = makeConsole({ church, origin: SECOND_CONSOLE_ORIGIN, canonical: [SHARED.wsUrl] });
+    try {
+      del.setDelegated(other.pub);
+      assert.deepEqual(await del.adopt(), [BOX.wsUrl], 'a delegated view did not adopt the church\'s box address');
+      assert.deepEqual(del.extraRelays(), [BOX.wsUrl], 'the delegate adopted but the candidate store did not grow');
+    } finally { del.close(); }
     // THE CONTROL, over the same document, the same box and the same console: the own church DOES adopt it.
     // Without this the two assertions above would pass over a merge that refuses everything.
     con.setChurch(church.pub);
