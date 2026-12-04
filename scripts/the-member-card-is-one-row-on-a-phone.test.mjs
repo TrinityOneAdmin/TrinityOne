@@ -283,7 +283,8 @@ test('2. a plain adult shows name, handle, Chat and ⋯ and NO tag; a child show
   assert.ok(adult.text.includes('@persephonewilde'), `the adult's row does not show their handle: "${adult.text}"`);
   assert.equal(has(adult, /^Chat with /).length, 1, `no Chat control on the adult's row: ${JSON.stringify(adult.buttons.map(b => b.label))}`);
   assert.equal(has(adult, /^More for /).length, 1, `no ⋯ ("More for") control on the adult's row: ${JSON.stringify(adult.buttons.map(b => b.label))}`);
-  assert.equal(adult.buttons.length, 2, `the adult's row carries ${adult.buttons.length} controls, not two (Chat, ⋯): ${JSON.stringify(adult.buttons.map(b => b.label))}`);
+  assert.equal(has(adult, /^Open profile of /).length, 1, `no Profile control on the adult's row: ${JSON.stringify(adult.buttons.map(b => b.label))}`);
+  assert.equal(adult.buttons.length, 3, `the adult's row carries ${adult.buttons.length} controls, not three (Profile, Chat, ⋯): ${JSON.stringify(adult.buttons.map(b => b.label))}`);
   // DOMAIN.md, "safeguarding is a mechanism, not a policy": a member the church has said nothing about
   // carries nothing. A "joined" pill, an "anonymous" pill — any tag at all — is the old card.
   assert.deepEqual(adult.tags, [], `a plain adult's row carries tags: ${JSON.stringify(adult.tags)}`);
@@ -402,9 +403,9 @@ test('4. pressing ⋯ on an adult opens their sheet with the card\'s actions; "M
 // UPDATED again 2026-10-13 (parent controls to More, owner's decision): a CHILD's row loses 'Link parent' and the 'no guardian' pill
 // and gains 'More for <name>' (the existing sheet, which holds Link parent / Parents and states the guardian). Adults are unchanged.
 const DESKTOP = {
-  [PEOPLE.adult.name]:   { tags: [], buttons: ['Copy npub', 'Block', 'Chat', 'Mark as a child: Persephone Wilde', 'Clear for youth work: Persephone Wilde — this also lets them message a child privately', 'Reconnect'] },
-  [PEOPLE.child.name]:   { tags: [], more: true, buttons: ['Copy npub', 'Block', 'Chat', 'Unmark as a child: Ivy Whitlock', 'Clear for youth work: Ivy Whitlock — this also lets them message a child privately', 'Reconnect', 'Photo: off', 'More for Ivy Whitlock'] },
-  [PEOPLE.cleared.name]: { tags: [], buttons: ['Copy npub', 'Block', 'Chat', 'Mark as a child: Ruth Whitlock', 'Remove youth clearance from Ruth Whitlock', 'Reconnect'] },
+  [PEOPLE.adult.name]:   { tags: [], buttons: ['Open profile of Persephone Wilde', 'Copy npub', 'Block', 'Chat', 'Mark as a child: Persephone Wilde', 'Clear for youth work: Persephone Wilde — this also lets them message a child privately', 'Reconnect'] },
+  [PEOPLE.child.name]:   { tags: [], more: true, buttons: ['Open profile of Ivy Whitlock', 'Copy npub', 'Block', 'Chat', 'Unmark as a child: Ivy Whitlock', 'Clear for youth work: Ivy Whitlock — this also lets them message a child privately', 'Reconnect', 'Photo: off', 'More for Ivy Whitlock'] },
+  [PEOPLE.cleared.name]: { tags: [], buttons: ['Open profile of Ruth Whitlock', 'Copy npub', 'Block', 'Chat', 'Mark as a child: Ruth Whitlock', 'Remove youth clearance from Ruth Whitlock', 'Reconnect'] },
 };
 test('5. at 1440 wide the member row is the desktop card it was: the same controls in the same order, the same pills, no ⋯', SKIP, async () => {
   await setSize(DW, DH);
