@@ -102,7 +102,7 @@ test('the registry is not empty and is internally consistent', () => {
   for (const [p, d] of Object.entries(DOC_TYPES)) {
     assert.ok(/^(trinityone|finance)\//.test(p), 'not a d-tag prefix: ' + p);
     assert.ok(['church', 'leader', 'steward', 'member', 'recipient', 'mixed'].includes(d.write), `${p}: unknown write policy ${d.write}`);
-    assert.ok(['public', 'members', 'church', 'subject', 'author', 'care-team'].includes(d.read), `${p}: unknown read policy ${d.read}`);
+    assert.ok(['public', 'members', 'church', 'cleared', 'subject', 'author', 'care-team'].includes(d.read), `${p}: unknown read policy ${d.read}`);
     assert.ok(['suffix', 'tag', 'author', 'none'].includes(d.scope), `${p}: unknown scope ${d.scope}`);
   }
 });
@@ -204,10 +204,14 @@ test('the safeguarding types are declared the way the relay actually gates them'
   // These four are where a wrong declaration would be most dangerous, so they are checked against the relay
   // source rather than taken on trust. `minors:` and `guardians:` were deliberately withdrawn from ordinary
   // members on 2026-07-27; `joinpolicy:` is the single public document.
-  assert.equal(DOC_TYPES['trinityone/minors:'].read, 'church');
+  // minors: is read by the church, its safeguarding stewards, care admins AND cleared adults (owner-confirmed
+  // 2026-12-04, relay change of 2026-12-01); guardians: stays church / safeguarding steward / care admin only.
+  assert.equal(DOC_TYPES['trinityone/minors:'].read, 'cleared');
   assert.equal(DOC_TYPES['trinityone/guardians:'].read, 'church');
-  assert.match(GATEWAY, /const cpS = d\.startsWith\(MINORS_D\)/,
-    'the relay no longer gates minors:/guardians: the way the registry claims — one of them is wrong');
+  assert.match(GATEWAY, /if \(d\.startsWith\(MINORS_D\)\) \{\s*const cpM = d\.slice\(MINORS_D\.length\);\s*if \(cpM\) return !!authed && \(authed === cpM \|\| stewardCan\(authed, cpM, 'safeguarding'\) \|\| careAdmin\(authed, cpM\) \|\| approvedIn\(authed, cpM\)\);/,
+    'the relay no longer gates minors: the way the registry claims (church, safeguarding steward, care admin, cleared adult)');
+  assert.match(GATEWAY, /const cpS = d\.startsWith\(GUARDIANS_D\) \? d\.slice\(GUARDIANS_D\.length\) : '';\s*if \(cpS\) return !!authed && \(authed === cpS \|\| stewardCan\(authed, cpS, 'safeguarding'\) \|\| careAdmin\(authed, cpS\)\);/,
+    'the relay no longer gates guardians: the way the registry claims — steward-only, with no cleared-adult clause');
   assert.equal(DOC_TYPES['trinityone/joinpolicy:'].read, 'public');
   assert.match(GATEWAY, /if \(d\.startsWith\(JOINPOLICY_D\)\) return true;/,
     'joinpolicy: is declared public and the relay no longer serves it publicly, or vice versa');

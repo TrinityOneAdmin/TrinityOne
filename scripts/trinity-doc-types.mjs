@@ -200,7 +200,7 @@ export const DOC_TYPES = Object.freeze({
   'trinityone/name:':         { write: 'member',    read: 'members', scope: 'suffix', note: 'a member\'s own name, sealed' },
 
   // ── safeguarding. The most sensitive rules in the product ────────────────────────────────────────────
-  'trinityone/minors:':       { write: 'church',    read: 'church',  scope: 'suffix', note: 'OWNER-ONLY write, NOT served to ordinary members' },
+  'trinityone/minors:':       { write: 'church',    read: 'cleared', scope: 'suffix', note: 'OWNER-ONLY write, NOT served to ordinary members. READ (pilot 2026-12-01, owner-confirmed): the church, its safeguarding stewards, care admins AND cleared adults (approvedIn — a minor is excluded), so a cleared youth worker sees which members are children in the member app\u2019s directory. guardians: below stays steward-only.' },
   'trinityone/approved:':     { write: 'church',    read: 'members', scope: 'suffix', note: 'cleared adults — a child\'s app needs this to know who is safe' },
   'trinityone/guardians:':    { write: 'church',    read: 'church',  scope: 'suffix', note: 'child->parents map, NOT served to ordinary members' },
   'trinityone/guardreq:':     { write: 'member',    read: 'subject', scope: 'tag',    note: 'the AUTHOR is the claimed parent — never trust a parent field. READ (2026-10-10, was \'members\', which let every member list parent/child pairs): the parent who wrote it, the child its d-tag names, the church and a steward with safeguarding — canRead\u2019s GUARDREQ_D branch' },
