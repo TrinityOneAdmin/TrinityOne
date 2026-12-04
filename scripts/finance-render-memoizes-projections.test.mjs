@@ -117,15 +117,21 @@ test('STALENESS GUARD: an optimistic record() (in-place mutation) updates the In
   const h = setup(FL);
   h.draw();
   h.feed(toItems(FL.bookToDocs(seedBook())));
-  assert.ok(texts(h.tree).some(t => t.includes('£850.00')), 're-anchor: the Income-this-year stat (£850.00) is not on screen before the entry');
+  // Read THE STAT, not the whole screen: the monthly chart also prints £850.00 / £900.00 as bar labels, so a
+  // whole-screen match passed even with the stat's memo sabotaged (deps [fyStart] only, no tick).
+  const incomeStat = () => { const g = h.all().find(n => n.props && n.props['aria-label'] === 'Income this year'); assert.ok(g, 're-anchor: the "Income this year" stat group is not on screen'); return texts(g); };
+  assert.ok(incomeStat().some(t => t.includes('£850.00')), 're-anchor: the Income-this-year stat (£850.00) is not on screen before the entry');
   h.click('Record a transaction');                      // mount BooksRecord
   const rec = h.node('BooksRecord');
   assert.ok(rec && rec.props.onRecord, 're-anchor: BooksRecord / its onRecord prop not found');
+  // Dated in JANUARY on purpose: the screen now also draws a per-month income chart (monthlyIE), whose January
+  // bar label is £850.00 for as long as the gift lands in another month — that is correct, not stale. A January
+  // gift moves the stat AND the bar together, so any surviving £850.00 really is the memo going stale.
   // Drive the REAL optimistic path (F.post mutates bookRef.current in place, then bump()) — no FX.
-  await rec.props.onRecord({ dir: 'in', legs: [{ account: 'giving', fund: 'general', amountMinor: 5000 }], totalMinor: 5000, date: Y + '-03-01', memo: 'spy gift', attachment: null, donor: '', fx: null });
+  await rec.props.onRecord({ dir: 'in', legs: [{ account: 'giving', fund: 'general', amountMinor: 5000 }], totalMinor: 5000, date: Y + '-01-20', memo: 'spy gift', attachment: null, donor: '', fx: null });
   h.draw();
-  assert.ok(texts(h.tree).some(t => t.includes('£900.00')), 'the Income stat did NOT update after an optimistic entry — the memo is keyed on `book` identity (stale), not on `tick`');
-  assert.ok(!texts(h.tree).some(t => t.includes('£850.00')), 'the stale £850.00 is still showing after the entry');
+  assert.ok(incomeStat().some(t => t.includes('£900.00')), 'the Income stat did NOT update after an optimistic entry — the memo is keyed on `book` identity (stale), not on `tick`');
+  assert.ok(!incomeStat().some(t => t.includes('£850.00')), 'the stale £850.00 is still showing after the entry');
 });
 
 test('Invoices tab: the BATCH invoiceStatuses runs (once), the per-row invoiceStatus does NOT, and it stays flat on an unrelated re-render', () => {
