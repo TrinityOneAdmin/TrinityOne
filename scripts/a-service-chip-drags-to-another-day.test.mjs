@@ -110,7 +110,7 @@ test('dragging a SERVICE chip to another day rewrites THE SAME service with the 
   assert.ok(!calls.some(c => c.fn === 'publishEvent'), 'a service drag published an EVENT — the kind routing is wrong');
   const pubs = calls.filter(c => c.fn === 'publishService');
   assert.equal(pubs.length, 1, 'a service drag did not call publishService exactly once');
-  assert.deepEqual(pubs[0].doc, { id: 'svc1', name: 'Sunday Gathering', date: TGT, time: '10:30' },
+  assert.deepEqual(pubs[0].doc, { id: 'svc1', name: 'Sunday Gathering', date: TGT, time: '10:30', calendarHidden: undefined, eventId: undefined },   // the drag now passes through calendarHidden/eventId (stew-schedule.jsx:2144); both unset on this service; the engine drops undefined (steward.src.js:16940)
     'the drag did not rewrite THE SAME service (same id, same name/time) with only the date changed');
 
   // THE PRE-ECHO OVERLAY: the stub subscription still serves the OLD date, yet the chip must already sit on
