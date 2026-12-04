@@ -2389,6 +2389,48 @@ function StewMemberSheet({ label, initials, av, pubkey, accent, facts, actions, 
   );
 }
 
+// A member's profile, opened from their avatar on the Members list (first scope; the console's other SkBadge
+// sites come later). Shows what the member app's MemberCard shows plus what only a steward needs: the
+// safeguarding facts, join date and activity. Bottom sheet on a phone, centred modal on the console. Actions
+// stay in StewMemberSheet, reached by "More...".
+function StewMemberProfileCard({ label, initials, av, pubkey, accent, handle, about, verse, joinedText, activityText, facts, narrow, onChat, onMore, onClose }) {
+  const dlgRef = useStewDialog(onClose);
+  const pill = { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, minHeight: 44, padding: '0 16px', borderRadius: 11, cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 14 };
+  return (
+    <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 200, display: 'flex', alignItems: narrow ? 'flex-end' : 'center', justifyContent: 'center', padding: narrow ? 0 : 26, background: 'color-mix(in oklab, var(--ink) 34%, transparent)', backdropFilter: 'blur(3px)', animation: 'lumenFade .18s ease both' }}>
+      <div ref={dlgRef} data-member-profile="" role="dialog" aria-modal="true" aria-label={'Profile of ' + label} tabIndex={-1} onClick={e => e.stopPropagation()}
+        style={{ width: '100%', maxWidth: 440, maxHeight: '88%', display: 'flex', flexDirection: 'column', overflowY: 'auto', background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: narrow ? '18px 18px 0 0' : 20, borderBottom: narrow ? 'none' : undefined, boxShadow: '0 16px 50px rgba(0,0,0,.25)', padding: '14px 18px calc(18px + env(safe-area-inset-bottom, 0px))', outline: 'none' }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <button onClick={onClose} aria-label={'Close profile of ' + label} title="Close" style={{ border: '1px solid var(--line)', background: 'var(--surface)', borderRadius: 9, minWidth: 44, minHeight: 44, boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}><Icon name="x" size={14} /></button>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 4 }}>
+          <SkBadge initials={initials} av={av} pubkey={pubkey} size={80} radius={24} accent={accent} />
+          <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 20, marginTop: 8, overflowWrap: 'anywhere' }}>{label}</div>
+          {handle ? <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--sage-ink)' }}>@{handle}</div> : null}
+          {facts && facts.length ? <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 5, marginTop: 6 }}>{facts}</div> : null}
+        </div>
+        {about ? <div data-profile-about="" style={{ marginTop: 14, fontSize: 14.5, lineHeight: 1.5, color: 'var(--ink-2)', overflowWrap: 'anywhere' }}>{about}</div> : null}
+        {verse && verse.text ? (
+          <div data-profile-verse="" style={{ marginTop: 14, padding: '10px 12px', borderRadius: 12, background: 'var(--surface-2)', border: '1px solid var(--line)', fontSize: 14, lineHeight: 1.5, fontStyle: 'italic', overflowWrap: 'anywhere' }}>
+            {verse.text}
+            {verse.ref ? <div style={{ marginTop: 4, fontSize: 12, fontWeight: 700, fontStyle: 'normal', color: 'var(--ink-3)' }}>{verse.ref}{verse.version ? ' · ' + verse.version : ''}</div> : null}
+          </div>
+        ) : null}
+        <div style={{ marginTop: 14, fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.5, textAlign: 'center' }}>
+          <div>{joinedText}</div>
+          {activityText ? <div>{activityText}</div> : null}
+        </div>
+        <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+          <button onClick={onChat} aria-label={'Chat with ' + label} title="Message privately" style={{ ...pill, flex: 1, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--clay-ink)' }}>
+            <Icon name="chat" size={17} />Chat
+          </button>
+          <button onClick={onMore} aria-label={'More for ' + label} title="Remove, block, mark as child and the rest" style={{ ...pill, border: '1px solid var(--line)', background: 'transparent', color: 'var(--ink-2)' }}>More...</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function _dmSeenKey(peer) { return 'trinityone.dm-seen.' + peer; }
 function _dmReadSeen() { var out = {}; try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k && k.startsWith('trinityone.dm-seen.')) { var v = Number(localStorage.getItem(k)); if (v > 0) out[k.slice(19)] = v; } } } catch (e) {} return out; }
 function _dmMarkSeen(peer) { try { localStorage.setItem(_dmSeenKey(peer), String(Math.floor(Date.now() / 1000))); } catch (e) {} }
@@ -9989,6 +10031,7 @@ function DashMembers({ dmConvos: dmConvosProp }) {
   // line at 1280 where the five-control member row does not. Folding it into `narrow` above put it back to
   // two rows at 1280 and turned that fix's own test red; this keeps the two decisions independent.
   const joinNarrow = useStewNarrow();                       // the two-row join card (phones only)
+  const [profileFor, setProfileFor] = React.useState(null);  // whose profile card (StewMemberProfileCard) is open, by pubkey
   const [moreFor, setMoreFor] = React.useState(null);       // whose ⋯ sheet (StewMemberSheet) is open, by pubkey
   const [bulkOpen, setBulkOpen] = React.useState(false);   // bulk-invite (print join slips) — bring a congregation across
   const [setupOpen, setSetupOpen] = React.useState(false); // Set up accounts — pre-minted keys handed over as sign-in slips
@@ -10429,6 +10472,20 @@ function DashMembers({ dmConvos: dmConvosProp }) {
     if (minor && parentSet.has(pk)) f.push(<SkPill key="still" tint="clay">child · still listed as a guardian</SkPill>);
     return f;
   };
+  // Named so a test can lift it (scripts/test-slice.mjs refuses call-shaped anchors). Same lookup as the sheet below.
+  const profileSheet = () => {
+        const m = members.find(x => x.pubkey === profileFor && !isBlocked(x.pubkey));
+        if (!m) return null;
+        const named = !!m.name;
+        const label = named ? m.name : 'Name not set yet';
+        return <StewMemberProfileCard label={label} initials={(named ? m.name.split(/\s+/).map(w => w[0]).join('').slice(0, 2) : 'AN').toUpperCase()} av={m.av} pubkey={m.pubkey} accent={SK_TINT[named ? 'gold' : 'sage'].fg}
+          handle={nameHandle(m)} about={typeof m.about === 'string' ? m.about : ''} verse={m.pinnedVerse || null} narrow={narrow}
+          joinedText={m.joined ? 'Joined ' + ago(m.joined) : ''} activityText={m.count > 0 ? `${m.count} message${m.count === 1 ? '' : 's'} · last ${ago(m.lastTs)}` : 'No messages yet'}
+          facts={memberFacts(m)}
+          onChat={() => { setProfileFor(null); window.dispatchEvent(new CustomEvent('steward-open-dm', { detail: { pubkey: m.pubkey, npub: m.npub, name: label, nip05: m.nip05 } })); }}
+          onMore={() => { setProfileFor(null); setMoreFor(m.pubkey); }}
+          onClose={() => setProfileFor(null)} />;
+  };
   const memberRow = (m, inactive) => {
     const named = !!m.name;
     const label = named ? m.name : 'Name not set yet';
@@ -10450,7 +10507,7 @@ function DashMembers({ dmConvos: dmConvosProp }) {
       return (
         <React.Fragment key={m.pubkey}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 6px 5px 10px', borderRadius: 13, background: 'var(--surface-2)', border: '1px solid var(--line)', opacity: inactive ? 0.62 : 1 }}>
-            <SkBadge initials={initials} av={m.av} pubkey={m.pubkey} size={36} radius={11} accent={SK_TINT[named ? 'gold' : 'sage'].fg} />
+            <button onClick={() => setProfileFor(m.pubkey)} aria-label={'Open profile of ' + label} title="Profile" data-open-profile="" style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', borderRadius: 11, flexShrink: 0, display: 'flex' }}><SkBadge initials={initials} av={m.av} pubkey={m.pubkey} size={36} radius={11} accent={SK_TINT[named ? 'gold' : 'sage'].fg} /></button>
             <div style={{ flex: 1, minWidth: 0 }}>
               <span style={{ display: 'block', fontWeight: 700, fontSize: 14.5, lineHeight: 1.3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
               <div style={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
@@ -10494,7 +10551,7 @@ function DashMembers({ dmConvos: dmConvosProp }) {
             + Block drop to a second line and the row is 87px. Plain flex-wrap and px values only (no var() in
             anything that carries the layout). */}
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px 10px', minWidth: 0 }}>
-          <SkBadge initials={initials} av={m.av} pubkey={m.pubkey} size={36} radius={11} accent={SK_TINT[named ? 'gold' : 'sage'].fg} />
+          <button onClick={() => setProfileFor(m.pubkey)} aria-label={'Open profile of ' + label} title="Profile" data-open-profile="" style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', borderRadius: 11, flexShrink: 0, display: 'flex' }}><SkBadge initials={initials} av={m.av} pubkey={m.pubkey} size={36} radius={11} accent={SK_TINT[named ? 'gold' : 'sage'].fg} /></button>
           <div style={{ flex: '1 1 150px', minWidth: 150 }}>
             {/* THE NAME WINS THE WIDTH FIGHT — and the floor on the block ABOVE is what wins it, not this span.
                 At 360px the name shrank to "R…" while the handle beside it showed in full (audit 2026-09-19 §E,
@@ -10909,6 +10966,7 @@ function DashMembers({ dmConvos: dmConvosProp }) {
       {/* The phone's ⋯ sheet. Looked up by pubkey on every render so its labels follow the state they act on
           ("Mark as child" becomes "No longer a child" once the list lands); it goes with the member if they are
           blocked or filtered away while it is open. */}
+      {profileFor ? profileSheet() : null}
       {moreFor ? (() => {
         const m = members.find(x => x.pubkey === moreFor && !isBlocked(x.pubkey));
         if (!m) return null;
