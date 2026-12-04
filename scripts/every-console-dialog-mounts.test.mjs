@@ -119,6 +119,7 @@ return {
   StewSectionsMenu: { nav: [{ key: 'overview', label: 'Overview', ic: 'today' }], tab: 'overview', onPick() {}, onHelp() {}, onClose },
   StewTourBubble: { step: { id: 'welcome', title: 'Welcome', text: 'x', targets: [] }, pos: 1, count: 1, first: true, last: true, onNext() {}, onBack() {}, onSkip: onClose },
   StewMemberSheet: { label: 'Ivy Whitlock', initials: 'IW', av: null, pubkey: 'ab'.repeat(32), accent: '#000', facts: [], actions: [{ key: 'child', icon: 'pray', label: 'Mark as child', onPick() {} }], onClose },
+  ConsolePlanningReader: { card: { title: 'Order of service' }, ink: '#000', church: { name: 'St Test' }, onClose },
   TaxScriptureModal: { onClose },   // the 1 Samuel 8:10–18 moment popped by DashFeaturesPanel on the Tax-tools OFF→ON flip
 };
 };

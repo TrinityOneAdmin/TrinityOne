@@ -157,6 +157,9 @@ function consolePlanningClean(raw) {
   return (o.title || o.text.trim()) ? o : null;
 }
 function ConsolePlanningReader({ card, ink, church, onClose }) {
+  // REGISTER AS A MODAL (see useStewModalOpen in app/stew-modal.jsx) so the error banner moves off this dialog's heading.
+  // Guarded: tests that compile only this file do not have the hook.
+  (typeof useStewModalOpen === 'function' ? useStewModalOpen : () => React.useEffect(() => {}, []))(true);
   var [ready, setReady] = React.useState(false);
   React.useEffect(function () {
     var k = function (e) { if (e && e.key === 'Escape') onClose(); };

@@ -2435,6 +2435,9 @@ function DashFinanceBook({ finTab, setFinTab, finMoreOpen, setFinMoreOpen } = {}
   const [bookLoading, setBookLoading] = React.useState(true);   // show a preloader until the finance subscription's first delivery (seed OR relay) lands this mount
   const [chartHov, setChartHov] = React.useState(null);
   const [showShortcuts, setShowShortcuts] = React.useState(false);
+  // REGISTER the keyboard-shortcuts overlay as a modal (see useStewModalOpen in app/stew-modal.jsx). Guarded: tests that
+  // compile only this file do not have the hook.
+  (typeof useStewModalOpen === 'function' ? useStewModalOpen : () => React.useEffect(() => {}, []))(showShortcuts);
   const [recording, setRecording] = React.useState(false);   // null|true for a fresh entry, or a {initial} prefill for a correction
   const [paying, setPaying] = React.useState(null);        // bill payment dialog: null closed · {bill, mode:'pay'|'edit', amount0, date0, reverseSeqs}
   const [removing, setRemoving] = React.useState(null);    // bill REMOVE (void) confirm dialog: null closed · {bill}

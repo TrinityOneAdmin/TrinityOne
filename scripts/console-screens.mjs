@@ -153,7 +153,7 @@ export function fakeBrowser({ Steward = fakeSteward(), TrinityBackup = {} } = {}
     FileReader: class { readAsText() {} readAsDataURL() {} readAsArrayBuffer() {} }, XMLHttpRequest: class { open() {} send() {} },
     MutationObserver: class { observe() {} disconnect() {} }, ResizeObserver: class { observe() {} disconnect() {} }, IntersectionObserver: class { observe() {} disconnect() {} },
     DOMParser: class { parseFromString() { return document; } }, Notification: { permission: 'default' },
-    ReactDOM: { createRoot: () => ({ render() {}, unmount() {} }), render() {} },   // steward-root.jsx mounts into #root; here that is a no-op
+    ReactDOM: { createRoot: () => ({ render() {}, unmount() {} }), render() {}, createPortal: (kids) => kids },   // steward-root.jsx mounts into #root; here that is a no-op
   };
   window.window = window; window.self = window; window.top = window; window.parent = window; window.globalThis = window;
   return { window, document, localStorage, listeners };
