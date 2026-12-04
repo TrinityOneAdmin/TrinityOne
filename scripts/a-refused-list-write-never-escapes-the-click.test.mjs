@@ -87,7 +87,7 @@ function membersGlobals({ steward }) {
     ...common(),
     nameHandle: () => '', shortNpub: (np) => String(np || '').slice(0, 12), ago: () => '2 days ago',
     Avatar: () => null, StewMemberSheet: () => null, ReseatModal: () => null, GuardianLinkModal: () => null, BulkInviteModal: () => null, SetupAccountsModal: () => null,
-    stewCapState: () => ({ allowed: true }),
+    stewOnPhoneApp: () => false, stewCapState: () => ({ allowed: true }),
     // DashMembers gained the clearance-expiry summary (2026-11): a benign count stub — this file measures that
     // a refused list write throws nothing at the click, not the expiry badge, so its counts do not bite here.
     clearanceExpiryCounts: () => ({ expiring: 0, expired: 0 }),
@@ -144,7 +144,7 @@ test('turning join approval on while the approved list cannot be written: nothin
   const { C, draw } = await compiled('DashFeaturesPanel', {
     ...common(), SkConfirm: () => null, DashGivingPanel: () => null, DashMealsPanel: () => null,
     // the join-approval switch now asks whether this steward holds Members (sim 4); the owner console does, and that is not what this row is about
-    stewCapState: () => ({ allowed: true, owner: true, why: '' }),
+    stewOnPhoneApp: () => false, stewCapState: () => ({ allowed: true, owner: true, why: '' }),
     window: { Steward: steward, useStewardJoinPolicy: () => false, useStewardAdmitted: () => [], useStewardMembers: () => [{ pubkey: MEMBER }],
       useStewardGroups: () => [], useStewardChurch: () => ({ name: 'St Aidan', features: {}, rules: {} }), addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true },
   });
@@ -162,7 +162,7 @@ test('the steward roster with its write refused: no click throws', async () => {
     stewardCaps: () => ({ [STEW]: ['members'] }), stewardCapNames: () => ['members', 'care'], stewardLabels: () => ({}), stewardName: () => '', stewardSince: () => ({}),
     stewardCodeToPub: () => STEW, stewardInvitePayload: () => 'x', qrSVG: () => '' };
   const { C, draw } = await compiled('DashStewardsPanel', {
-    ...common(), StewQRScanner: () => null,
+    ...common(), StewQRScanner: () => null, stewOnPhoneApp: () => false,
     window: { Steward: steward, Capacitor: null, usePendingStewards: () => [{ pubkey: 'f'.repeat(64), name: 'Fen' }], useStewardMembers: () => [], useStewardStewards: () => [STEW],
       addEventListener() {}, removeEventListener() {}, dispatchEvent: () => true },
   });

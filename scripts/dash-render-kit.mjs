@@ -122,6 +122,7 @@ export function membersGlobals({ steward, members, blocked = [], groups = [], st
     // DashMembers gained the clearance-expiry summary (2026-11): a benign count stub — these tests measure
     // block / rota / roster / join-card behaviour, never the expiry badge, so its counts do not bite here.
     clearanceExpiryCounts: () => ({ expiring: 0, expired: 0 }),
+    stewOnPhoneApp: () => false,   // the QR-scan button gate (a browser console, not the phone app); no test here drives scanning
     window: {
       Steward: steward,
       useStewardGroups: () => groups, useStewardStewards: () => stewards, useStewardChurch: () => ({ name: 'St Aidan', features: { childPhotos: false } }),

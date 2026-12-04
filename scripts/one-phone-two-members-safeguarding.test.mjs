@@ -341,7 +341,7 @@ function identity(startingFrom) {
     },
     privateKeyFromSeedWords: (m) => 'sk:' + m,
     getPublicKey: (s) => 'pub-of-' + String(s).slice(3),
-    _loadChildren: () => [],
+    _loadChildren: () => [], memberChurchPubs: () => [],
     CustomEvent: class { constructor(t, o) { this.type = t; Object.assign(this, o); } },
     setTimeout: () => 0,
     reconnectAll: () => {},

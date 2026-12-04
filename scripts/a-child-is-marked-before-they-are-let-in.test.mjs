@@ -209,7 +209,7 @@ test('CONTROL: a waiting person is filtered OUT of both member lists — why the
   const pending = { pubkey: PK, name: NAME };
   const world = {
     seen: () => 100, cutoff: 50, isBlocked: () => false, matchQ: () => true,
-    pendingSet: new Set([PK]),
+    pendingSet: new Set([PK]), _cpSelf: '',   // the church's own key, excluded from both lists (DashMembers' local const)
   };
   for (const [anchor, what] of [['const activeM = members.filter(', 'active'], ['const inactiveM = members.filter(', 'inactive']]) {
     const expr = filterPredicate(STEW, anchor);

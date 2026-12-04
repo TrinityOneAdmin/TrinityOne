@@ -69,7 +69,7 @@ async function component(file, src, name, anchor, globals) {
 
 function baseGlobals(React, win) {
   return {
-    React, window: win, setTimeout, clearTimeout, console, CustomEvent,
+    React, window: win, stewOnPhoneApp: () => false, setTimeout, clearTimeout, console, CustomEvent,
     document: { addEventListener() {}, removeEventListener() {} },
     localStorage: { getItem: () => null, setItem() {} }, location: { search: '', hostname: 'x' },
     Icon: Stub('Icon'), SkPill: Stub('SkPill'), SkToggle: Stub('SkToggle'), SkBadge: Stub('SkBadge'), CkModal: Pass('CkModal'), SchModal: Pass('SchModal'), Panel: Pass('Panel'),
