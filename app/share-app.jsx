@@ -326,23 +326,40 @@ function shareCardGrain(cx, W, H, color, alpha) {
   cx.restore();
 }
 
+function shareCardGrainFill(cx, path, fill, grainCol, grainAlpha, bounds, seed) {
+  cx.save();
+  cx.fillStyle = fill;
+  cx.fill(path);
+  if (grainAlpha > 0 && grainCol && typeof cx.clip === 'function') {
+    cx.clip(path);
+    cx.fillStyle = grainCol;
+    var s = seed | 0, count = Math.min(500, Math.max(30, Math.round(bounds.w * bounds.h * 0.003)));
+    for (var i = 0; i < count; i++) {
+      s = (s + 0x6D2B79F5) | 0; var t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; var rx = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      s = (s + 0x6D2B79F5) | 0; t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; var ry = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      s = (s + 0x6D2B79F5) | 0; t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; var rz = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      cx.globalAlpha = grainAlpha * (0.3 + rz * 0.7);
+      var dot = new Path2D(); dot.arc(bounds.x + rx * bounds.w, bounds.y + ry * bounds.h, 1.5 + rz * 2.5, 0, Math.PI * 2);
+      cx.fill(dot);
+    }
+  }
+  cx.restore();
+}
+
 // ── STENCILS (2026-11-30): the big faint motif bleeding off the top-right corner ──
 // Each draw(cx, W, H, color, alpha, box) strokes ONE motif, outline only, round caps and joins, deterministic (no
 // Math.random). `box` {x, y, size} overrides the default placement (the picker chips draw the same code small).
 // All shapes are on a 0..100 grid; the line is 1.3 units on a 24-unit grid, as the sparkle's, scaled to the box.
 // Without Path2D nothing is drawn (the card is still a valid picture).
-function shareCardStencilScope(cx, W, color, alpha, box, dflt, body, soft) {
+function shareCardStencilScope(cx, W, color, alpha, box, dflt, body) {
   if (typeof Path2D === 'undefined') return;
   const b = box || { x: W - dflt.xr, y: dflt.y, size: dflt.size };
   cx.save(); cx.globalAlpha = alpha; cx.translate(b.x, b.y); cx.scale(b.size / 100, b.size / 100);
   cx.strokeStyle = color; cx.lineWidth = 1.3 * 100 / 24; cx.lineCap = 'round'; cx.lineJoin = 'round';
   try { body(); } finally { cx.restore(); }
-  if (soft) {
-    cx.save(); cx.globalAlpha = alpha * 0.35; cx.translate(b.x + b.size * 0.008, b.y + b.size * 0.012);
-    cx.scale(b.size / 100, b.size / 100);
-    cx.strokeStyle = color; cx.lineWidth = 1.6 * 100 / 24; cx.lineCap = 'round'; cx.lineJoin = 'round';
-    try { body(); } finally { cx.restore(); }
-  }
 }
 function shareCardPoly(pts, close) {
   const p = new Path2D(); pts.forEach((q, i) => (i ? p.lineTo(q[0], q[1]) : p.moveTo(q[0], q[1]))); if (close) p.closePath(); return p;
@@ -368,250 +385,433 @@ function shareCardStar5(x0, y0, r) {
   return shareCardPoly(pts, true);
 }
 // the original sparkle, the old call exactly: sparkle(W - 360, -64, 420, fg, alpha, 1.3)
-function shareCardDrawStars(cx, W, H, color, alpha, box, soft) {
+function shareCardDrawStars(cx, W, H, color, alpha, box, k) {
   if (typeof Path2D !== 'function') return;
-  const b = box || { x: W - 360, y: -64, size: 420 };
-  cx.save(); cx.globalAlpha = alpha; cx.translate(b.x, b.y); cx.scale(b.size / 24, b.size / 24);
-  cx.strokeStyle = color; cx.lineWidth = 1.3; cx.lineCap = 'round'; cx.lineJoin = 'round';
-  // original sparkle pair
-  for (const d of SHARECARD_SPARKLE) cx.stroke(new Path2D(d));
-  // scattered smaller stars and dots
-  const stars = [[4, 8, 0.4], [22, 4, 0.3], [8, 18, 0.25], [16, 14, 0.5], [2, 14, 0.2], [20, 20, 0.35], [6, 22, 0.15]];
-  for (const [sx, sy, sc] of stars) {
-    cx.save(); cx.translate(sx, sy); cx.scale(sc, sc);
-    cx.stroke(new Path2D(SHARECARD_SPARKLE[0]));
-    cx.restore();
-  }
-  // fine dots between the stars
-  for (const [dx, dy] of [[3, 12], [10, 6], [17, 18], [23, 10], [7, 2], [14, 22], [1, 20], [19, 8], [11, 15]])
-    cx.stroke(new Path2D(`M${dx},${dy}m-0.4,0a0.4,0.4,0,1,0,0.8,0a0.4,0.4,0,1,0,-0.8,0`));
-  cx.restore();
-  if (soft) {
-    cx.save(); cx.globalAlpha = alpha * 0.35; cx.translate(b.x + b.size * 0.008, b.y + b.size * 0.012);
-    cx.scale(b.size / 24, b.size / 24);
-    cx.strokeStyle = color; cx.lineWidth = 1.6; cx.lineCap = 'round'; cx.lineJoin = 'round';
+  if (box) {
+    cx.save(); cx.globalAlpha = alpha; cx.translate(box.x, box.y); cx.scale(box.size / 24, box.size / 24);
+    cx.strokeStyle = color; cx.lineWidth = 1.3; cx.lineCap = 'round'; cx.lineJoin = 'round';
     for (const d of SHARECARD_SPARKLE) cx.stroke(new Path2D(d));
     cx.restore();
+    return;
   }
+  const from = shareCardStencilHex(k);
+  const pal = shareCardStencilPalette(from, { a: [45, 0.55], b: [50, 0.12], c: [230, 0.30] });
+  const A = Math.min(alpha * 3.2, 0.72);
+  cx.save(); cx.globalAlpha = A;
+  const X = W * 0.72, Y = H * 0.22;
+  const makestar = (x, y, r, pts) => {
+    const s = new Path2D();
+    for (let i = 0; i < pts * 2; i++) { const a = -Math.PI / 2 + i * Math.PI / pts, rr = i % 2 ? r * 0.42 : r; s[i ? 'lineTo' : 'moveTo'](x + rr * Math.cos(a), y + rr * Math.sin(a)); }
+    s.closePath(); return s;
+  };
+  const sr = H * 0.11;
+  shareCardGrainFill(cx, makestar(X, Y, sr, 8), pal.a, pal.grain, 0.12, { x: X - sr, y: Y - sr, w: sr * 2, h: sr * 2 }, 0x57A1);
+  for (let i = 0; i < 4; i++) {
+    const a = -Math.PI / 4 + i * Math.PI / 2, len = H * 0.25;
+    const beam = new Path2D();
+    beam.moveTo(X + sr * 0.5 * Math.cos(a - 0.06), Y + sr * 0.5 * Math.sin(a - 0.06));
+    beam.lineTo(X + len * Math.cos(a), Y + len * Math.sin(a));
+    beam.lineTo(X + sr * 0.5 * Math.cos(a + 0.06), Y + sr * 0.5 * Math.sin(a + 0.06));
+    beam.closePath();
+    cx.save(); cx.globalAlpha = A * 0.25; cx.fillStyle = pal.a; cx.fill(beam); cx.restore();
+  }
+  for (const [sx, sy, sz] of [[X - W * 0.14, H * 0.11, 16], [X + W * 0.08, H * 0.07, 12], [X - W * 0.20, H * 0.38, 10],
+    [X + W * 0.12, H * 0.40, 14], [X - W * 0.10, H * 0.55, 9], [X + W * 0.06, H * 0.58, 11],
+    [X - W * 0.24, H * 0.68, 7], [X + W * 0.15, H * 0.70, 10]]) {
+    cx.save(); cx.globalAlpha = A * 0.45; cx.fillStyle = pal.b; cx.fill(makestar(sx, sy, sz, 4)); cx.restore();
+  }
+  const hills = new Path2D();
+  hills.moveTo(W * 0.32, H * 1.05); hills.quadraticCurveTo(W * 0.50, H * 0.78, W * 0.65, H * 0.83);
+  hills.quadraticCurveTo(W * 0.82, H * 0.74, W * 1.0, H * 0.80); hills.lineTo(W * 1.05, H * 1.05); hills.closePath();
+  shareCardGrainFill(cx, hills, pal.c, pal.grain, 0.08, { x: W * 0.32, y: H * 0.74, w: W * 0.73, h: H * 0.31 }, 0xBE71);
+  cx.restore();
 }
 const SHARECARD_STENCIL_BOX = { xr: 420, y: -70, size: 500 };
-function shareCardDrawCross(cx, W, H, color, alpha, box, soft) {
-  shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
-    // ornate cross with rounded ends and inner detail
-    const p = new Path2D();
-    p.moveTo(44, 6); p.quadraticCurveTo(50, 3, 56, 6); p.lineTo(56, 28); p.lineTo(76, 28);
-    p.quadraticCurveTo(79, 32, 79, 38); p.quadraticCurveTo(79, 44, 76, 48); p.lineTo(56, 48);
-    p.lineTo(56, 90); p.quadraticCurveTo(50, 94, 44, 90); p.lineTo(44, 48); p.lineTo(24, 48);
-    p.quadraticCurveTo(21, 44, 21, 38); p.quadraticCurveTo(21, 32, 24, 28); p.lineTo(44, 28); p.closePath();
-    cx.stroke(p);
-    // inner cross outline
-    const q = new Path2D();
-    q.moveTo(46, 14); q.lineTo(54, 14); q.lineTo(54, 32); q.lineTo(72, 32); q.lineTo(72, 44);
-    q.lineTo(54, 44); q.lineTo(54, 84); q.lineTo(46, 84); q.lineTo(46, 44); q.lineTo(28, 44);
-    q.lineTo(28, 32); q.lineTo(46, 32); q.closePath();
-    cx.stroke(q);
-    // decorative circles at the four ends
-    for (const [x, y] of [[50, 9], [75, 38], [50, 87], [25, 38]]) cx.stroke(shareCardCircle(x, y, 3));
-    // small diamond at centre
-    cx.stroke(shareCardPoly([[50, 34], [54, 38], [50, 42], [46, 38]], true));
-  }, soft);
+function shareCardDrawCross(cx, W, H, color, alpha, box, k) {
+  if (typeof Path2D === 'undefined') return;
+  if (box) {
+    shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
+      cx.stroke(shareCardPoly([[42, 8], [58, 8], [58, 30], [78, 30], [78, 46], [58, 46], [58, 92], [42, 92], [42, 46], [22, 46], [22, 30], [42, 30]], true));
+    });
+    return;
+  }
+  const from = shareCardStencilHex(k);
+  const pal = shareCardStencilPalette(from, { a: [22, 0.38], b: [42, 0.42], c: [18, 0.28] });
+  const A = Math.min(alpha * 3.2, 0.72);
+  cx.save(); cx.globalAlpha = A;
+  const X = W * 0.72, hw = W * 0.048, R = hw * 0.6;
+  const top = H * 0.08, bot = H * 0.88, armMid = H * 0.32, armH = hw * 1.1, armT = armMid - armH, armB = armMid + armH, armL = X - W * 0.15, armR = X + W * 0.15;
+  for (let g = 3; g >= 0; g--) {
+    const gr = H * 0.12 + g * H * 0.06, glow = new Path2D();
+    glow.arc(X, (armT + armB) / 2, gr, 0, Math.PI * 2);
+    cx.save(); cx.globalAlpha = A * 0.06; cx.fillStyle = pal.b; cx.fill(glow); cx.restore();
+  }
+  const cr = new Path2D();
+  cr.moveTo(X - hw, top + R); cr.quadraticCurveTo(X - hw, top, X, top); cr.quadraticCurveTo(X + hw, top, X + hw, top + R);
+  cr.lineTo(X + hw, armT); cr.lineTo(armR - R, armT); cr.quadraticCurveTo(armR, armT, armR, armT + R);
+  cr.lineTo(armR, armB - R); cr.quadraticCurveTo(armR, armB, armR - R, armB); cr.lineTo(X + hw, armB);
+  cr.lineTo(X + hw, bot - R); cr.quadraticCurveTo(X + hw, bot, X, bot); cr.quadraticCurveTo(X - hw, bot, X - hw, bot - R);
+  cr.lineTo(X - hw, armB); cr.lineTo(armL + R, armB); cr.quadraticCurveTo(armL, armB, armL, armB - R);
+  cr.lineTo(armL, armT + R); cr.quadraticCurveTo(armL, armT, armL + R, armT); cr.lineTo(X - hw, armT);
+  cr.closePath();
+  shareCardGrainFill(cx, cr, pal.a, pal.grain, 0.10, { x: armL, y: top, w: armR - armL, h: bot - top }, 0xCB01);
+  cx.save(); cx.strokeStyle = pal.a; cx.lineWidth = 2; cx.globalAlpha = A * 0.25; cx.stroke(cr); cx.restore();
+  const vert = new Path2D(); vert.moveTo(X, top + R + 6); vert.lineTo(X, bot - R - 6);
+  const horz = new Path2D(); horz.moveTo(armL + R + 6, (armT + armB) / 2); horz.lineTo(armR - R - 6, (armT + armB) / 2);
+  cx.save(); cx.strokeStyle = pal.c; cx.lineWidth = 1.5; cx.globalAlpha = A * 0.15; cx.stroke(vert); cx.stroke(horz); cx.restore();
+  const mound = new Path2D();
+  mound.moveTo(X - W * 0.20, H * 1.02); mound.quadraticCurveTo(X, H * 0.84, X + W * 0.20, H * 1.02); mound.closePath();
+  shareCardGrainFill(cx, mound, pal.c, pal.grain, 0.08, { x: X - W * 0.20, y: H * 0.84, w: W * 0.40, h: H * 0.18 }, 0xCB0F);
+  cx.restore();
 }
-function shareCardDrawHolly(cx, W, H, color, alpha, box, soft) {
-  shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
-    // two pairs of holly leaves with centre veins, plus a sprig
-    for (const [ox, oy, r1, r2] of [[50, 60, -130, -50], [50, 60, -160, -20]]) {
-      for (const deg of [r1, r2]) {
-        cx.save(); cx.translate(ox, oy); cx.rotate(deg * Math.PI / 180);
-        cx.stroke(shareCardLeaf(44, 11, 6));
-        // leaf vein
-        const v = new Path2D(); v.moveTo(2, 0); v.lineTo(38, 0); cx.stroke(v);
-        for (let j = 1; j <= 4; j++) {
-          const vx = 6 + j * 7, vl = 5;
-          for (const s of [-1, 1]) { const vn = new Path2D(); vn.moveTo(vx, 0); vn.lineTo(vx + 4, s * vl); cx.stroke(vn); }
-        }
-        cx.restore();
-      }
-    }
-    // berries cluster
-    for (const [x, y] of [[42, 64], [50, 58], [58, 64], [46, 72], [54, 72], [50, 80]])
-      cx.stroke(shareCardCircle(x, y, 4.5));
-    // small berry stems
-    for (const [x1, y1, x2, y2] of [[46, 60, 42, 64], [50, 58, 50, 58], [54, 60, 58, 64]]) {
-      const st = new Path2D(); st.moveTo(x1, y1); st.lineTo(x2, y2); cx.stroke(st);
-    }
-  }, soft);
+function shareCardDrawBible(cx, W, H, color, alpha, box, k) {
+  if (typeof Path2D === 'undefined') return;
+  if (box) {
+    shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
+      const lp = new Path2D(); lp.moveTo(50, 28); lp.quadraticCurveTo(22, 26, 12, 38); lp.lineTo(12, 78); lp.quadraticCurveTo(22, 66, 50, 68); cx.stroke(lp);
+      const rp = new Path2D(); rp.moveTo(50, 28); rp.quadraticCurveTo(78, 26, 88, 38); rp.lineTo(88, 78); rp.quadraticCurveTo(78, 66, 50, 68); cx.stroke(rp);
+      cx.stroke(shareCardPoly([[50, 28], [50, 68]], false));
+      cx.stroke(shareCardPoly([[24, 46], [44, 46]], false));
+      cx.stroke(shareCardPoly([[24, 54], [44, 54]], false));
+      cx.stroke(shareCardPoly([[56, 46], [76, 46]], false));
+      cx.stroke(shareCardPoly([[56, 54], [76, 54]], false));
+    });
+    return;
+  }
+  const from = shareCardStencilHex(k);
+  const pal = shareCardStencilPalette(from, { a: [22, 0.38], b: [45, 0.12], c: [350, 0.42] });
+  const A = Math.min(alpha * 3.2, 0.72);
+  cx.save(); cx.globalAlpha = A;
+  const X = W * 0.70, Y = H * 0.12, bw = W * 0.19, bh = H * 0.22, spine = 10;
+  const coverL = new Path2D();
+  coverL.moveTo(X - 2, Y - bh * 0.05); coverL.quadraticCurveTo(X - bw * 0.6, Y - bh * 0.12, X - bw, Y + bh * 0.08);
+  coverL.lineTo(X - bw, Y + bh); coverL.quadraticCurveTo(X - bw * 0.6, Y + bh * 0.82, X - 2, Y + bh * 0.90); coverL.closePath();
+  shareCardGrainFill(cx, coverL, pal.a, pal.grain, 0.10, { x: X - bw - 5, y: Y - bh * 0.15, w: bw + 10, h: bh * 1.2 }, 0xB1B1);
+  const coverR = new Path2D();
+  coverR.moveTo(X + 2, Y - bh * 0.05); coverR.quadraticCurveTo(X + bw * 0.6, Y - bh * 0.12, X + bw, Y + bh * 0.08);
+  coverR.lineTo(X + bw, Y + bh); coverR.quadraticCurveTo(X + bw * 0.6, Y + bh * 0.82, X + 2, Y + bh * 0.90); coverR.closePath();
+  shareCardGrainFill(cx, coverR, pal.a, pal.grain, 0.10, { x: X - 5, y: Y - bh * 0.15, w: bw + 10, h: bh * 1.2 }, 0xB1B2);
+  const pageL = new Path2D();
+  pageL.moveTo(X - 4, Y + bh * 0.02); pageL.quadraticCurveTo(X - bw * 0.55, Y - bh * 0.04, X - bw + 12, Y + bh * 0.12);
+  pageL.lineTo(X - bw + 12, Y + bh - 10); pageL.quadraticCurveTo(X - bw * 0.55, Y + bh * 0.80, X - 4, Y + bh * 0.84); pageL.closePath();
+  shareCardGrainFill(cx, pageL, pal.b, pal.grain, 0.06, { x: X - bw + 8, y: Y - bh * 0.06, w: bw - 8, h: bh * 0.92 }, 0xB1B3);
+  const pageR = new Path2D();
+  pageR.moveTo(X + 4, Y + bh * 0.02); pageR.quadraticCurveTo(X + bw * 0.55, Y - bh * 0.04, X + bw - 12, Y + bh * 0.12);
+  pageR.lineTo(X + bw - 12, Y + bh - 10); pageR.quadraticCurveTo(X + bw * 0.55, Y + bh * 0.80, X + 4, Y + bh * 0.84); pageR.closePath();
+  shareCardGrainFill(cx, pageR, pal.b, pal.grain, 0.06, { x: X, y: Y - bh * 0.06, w: bw - 8, h: bh * 0.92 }, 0xB1B4);
+  for (let i = 0; i < 7; i++) {
+    const ly = Y + bh * (0.18 + i * 0.09), lw = bw * (0.55 - i * 0.02);
+    const ll = new Path2D(); ll.moveTo(X - bw + 24, ly); ll.quadraticCurveTo(X - bw * 0.4, ly - 3, X - 8, ly - 1);
+    const lr = new Path2D(); lr.moveTo(X + 8, ly - 1); lr.quadraticCurveTo(X + bw * 0.4, ly - 3, X + bw - 24, ly);
+    cx.save(); cx.strokeStyle = pal.a; cx.lineWidth = 1.5; cx.globalAlpha = A * 0.12; cx.stroke(ll); cx.stroke(lr); cx.restore();
+  }
+  const spn = new Path2D(); spn.moveTo(X, Y - bh * 0.02); spn.lineTo(X, Y + bh * 0.88);
+  cx.save(); cx.strokeStyle = pal.a; cx.lineWidth = 2; cx.globalAlpha = A * 0.3; cx.stroke(spn); cx.restore();
+  const ribbon = new Path2D();
+  ribbon.moveTo(X + bw * 0.25, Y + bh * 0.05); ribbon.quadraticCurveTo(X + bw * 0.3, Y + bh * 1.1, X + bw * 0.22, Y + bh * 1.25);
+  ribbon.lineTo(X + bw * 0.28, Y + bh * 1.15); ribbon.quadraticCurveTo(X + bw * 0.35, Y + bh * 1.1, X + bw * 0.32, Y + bh * 0.05);
+  ribbon.closePath();
+  shareCardGrainFill(cx, ribbon, pal.c, pal.grain, 0.10, { x: X + bw * 0.20, y: Y + bh * 0.03, w: bw * 0.18, h: bh * 1.25 }, 0xB1BF);
+  cx.restore();
 }
-function shareCardDrawTree(cx, W, H, color, alpha, box, soft) {
-  shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
-    // natural tree silhouette with organic curves instead of geometric triangles
-    const t = new Path2D();
-    t.moveTo(50, 8);
-    t.bezierCurveTo(42, 16, 34, 22, 36, 30); t.bezierCurveTo(32, 30, 26, 36, 30, 42);
-    t.bezierCurveTo(24, 42, 16, 52, 22, 58); t.bezierCurveTo(14, 60, 8, 72, 16, 80);
-    t.bezierCurveTo(12, 82, 10, 88, 18, 90); t.lineTo(44, 90);
-    t.lineTo(44, 96); t.lineTo(56, 96); t.lineTo(56, 90);
-    t.lineTo(82, 90); t.bezierCurveTo(90, 88, 88, 82, 84, 80);
-    t.bezierCurveTo(92, 72, 86, 60, 78, 58); t.bezierCurveTo(84, 52, 76, 42, 70, 42);
-    t.bezierCurveTo(74, 36, 68, 30, 64, 30); t.bezierCurveTo(66, 22, 58, 16, 50, 8);
-    cx.stroke(t);
-    // inner branch structure
-    const b = new Path2D();
-    b.moveTo(50, 90); b.lineTo(50, 28);
-    b.moveTo(50, 40); b.quadraticCurveTo(38, 36, 32, 42);
-    b.moveTo(50, 40); b.quadraticCurveTo(62, 36, 68, 42);
-    b.moveTo(50, 55); b.quadraticCurveTo(34, 50, 24, 58);
-    b.moveTo(50, 55); b.quadraticCurveTo(66, 50, 76, 58);
-    b.moveTo(50, 72); b.quadraticCurveTo(32, 68, 20, 78);
-    b.moveTo(50, 72); b.quadraticCurveTo(68, 68, 80, 78);
-    cx.stroke(b);
-    // star at top
-    cx.stroke(shareCardStar5(50, 11, 6));
-    // ornament baubles
-    for (const [x, y] of [[38, 46], [62, 46], [30, 64], [50, 60], [70, 64], [22, 82], [40, 78], [60, 78], [78, 82]])
-      cx.stroke(shareCardCircle(x, y, 2.8));
-  }, soft);
-}
-function shareCardDrawFish(cx, W, H, color, alpha, box, soft) {
-  shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
-    // fuller fish body with fin details and scales
-    const a = new Path2D(); a.moveTo(4, 50); a.bezierCurveTo(20, 14, 58, 10, 78, 50); cx.stroke(a);
-    const b = new Path2D(); b.moveTo(4, 50); b.bezierCurveTo(20, 86, 58, 90, 78, 50); cx.stroke(b);
-    // tail fin
-    const tf = new Path2D(); tf.moveTo(78, 50); tf.bezierCurveTo(86, 36, 94, 30, 98, 28);
-    tf.moveTo(78, 50); tf.bezierCurveTo(86, 64, 94, 70, 98, 72);
-    tf.moveTo(98, 28); tf.quadraticCurveTo(88, 50, 98, 72); cx.stroke(tf);
-    // dorsal fin
-    const df = new Path2D(); df.moveTo(42, 24); df.bezierCurveTo(48, 10, 58, 12, 60, 28); cx.stroke(df);
-    // belly fin
-    const bf = new Path2D(); bf.moveTo(44, 68); bf.bezierCurveTo(46, 78, 52, 78, 54, 70); cx.stroke(bf);
-    // gill line
-    const gl = new Path2D(); gl.moveTo(28, 36); gl.quadraticCurveTo(24, 50, 28, 64); cx.stroke(gl);
-    // eye
-    cx.stroke(shareCardCircle(18, 46, 4)); cx.stroke(shareCardCircle(18, 46, 1.6));
-    // scale arcs
-    for (const [sx, sy] of [[38, 42], [48, 38], [58, 42], [38, 54], [48, 58], [58, 54], [48, 48], [68, 48]]) {
-      const sc = new Path2D(); sc.arc(sx, sy, 5, 0.3, Math.PI - 0.3); cx.stroke(sc);
+function shareCardDrawHolly(cx, W, H, color, alpha, box, k) {
+  if (typeof Path2D === 'undefined') return;
+  if (box) {
+    shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
+      for (const deg of [-125, -55]) { cx.save(); cx.translate(50, 72); cx.rotate(deg * Math.PI / 180); cx.stroke(shareCardLeaf(52, 13, 5)); cx.restore(); }
+      for (const [x, y] of [[44, 74], [56, 74], [50, 82]]) cx.stroke(shareCardCircle(x, y, 5));
+    });
+    return;
+  }
+  const from = shareCardStencilHex(k);
+  const pal = shareCardStencilPalette(from, { a: [145, 0.40], b: [355, 0.50], c: [25, 0.30] });
+  const A = Math.min(alpha * 3.2, 0.72);
+  cx.save(); cx.globalAlpha = A;
+  const X = W * 0.70, Y = H * 0.42;
+  const drawLeaf = (ox, oy, ang, len, seed) => {
+    cx.save(); cx.translate(ox, oy); cx.rotate(ang);
+    const lf = new Path2D(), hw = len * 0.22;
+    lf.moveTo(0, 0);
+    for (let i = 0; i < 5; i++) {
+      const t = (i + 0.5) / 5, lx = len * t, s = Math.sin(t * Math.PI);
+      lf.lineTo(lx - len * 0.06, hw * s); lf.lineTo(lx + len * 0.04, hw * s * 0.7);
     }
-  }, soft);
-}
-function shareCardDrawCrown(cx, W, H, color, alpha, box, soft) {
-  shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
-    // ornate crown with arched band, points and jewels
-    const band = new Path2D();
-    band.moveTo(14, 62); band.quadraticCurveTo(50, 56, 86, 62);
-    band.lineTo(86, 72); band.quadraticCurveTo(50, 66, 14, 72); band.closePath(); cx.stroke(band);
-    // five pointed peaks with fleur-de-lis tips
-    const peaks = [[20, 62, 16, 22], [35, 60, 30, 14], [50, 58, 50, 6], [65, 60, 70, 14], [80, 62, 84, 22]];
-    for (const [bx, by, tx, ty] of peaks) {
-      const pk = new Path2D();
-      pk.moveTo(bx, by); pk.bezierCurveTo(bx - 3, (by + ty) / 2, tx - 4, ty + 6, tx, ty);
-      pk.bezierCurveTo(tx + 4, ty + 6, bx + 3, (by + ty) / 2, bx, by); cx.stroke(pk);
+    lf.lineTo(len, 0);
+    for (let i = 4; i >= 0; i--) {
+      const t = (i + 0.5) / 5, lx = len * t, s = Math.sin(t * Math.PI);
+      lf.lineTo(lx + len * 0.04, -hw * s * 0.7); lf.lineTo(lx - len * 0.06, -hw * s);
     }
-    // ornamental balls at peak tips
-    for (const [, , tx, ty] of peaks) cx.stroke(shareCardCircle(tx, ty - 3, 3.2));
-    // jewels on the band
-    for (const x of [28, 42, 58, 72]) {
-      const j = new Path2D(); j.ellipse(x, 67, 3.5, 2.5, 0, 0, Math.PI * 2); cx.stroke(j);
-    }
-    // centre jewel (larger)
-    const cj = new Path2D(); cj.ellipse(50, 67, 5, 3.5, 0, 0, Math.PI * 2); cx.stroke(cj);
-    // cross at the top of centre peak
-    cx.stroke(shareCardPoly([[50, 0], [50, 6]], false));
-    cx.stroke(shareCardPoly([[47, 3], [53, 3]], false));
-    // velvet arches inside
-    for (const [x1, x2] of [[18, 36], [36, 50], [50, 64], [64, 82]]) {
-      const ar = new Path2D(); ar.moveTo(x1, 70); ar.quadraticCurveTo((x1 + x2) / 2, 78, x2, 70); cx.stroke(ar);
-    }
-  }, soft);
-}
-function shareCardDrawFlames(cx, W, H, color, alpha, box, soft) {
-  shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
-    // dove descending with flame tongues (Pentecost)
-    // central large flame
-    for (const [x, h, w] of [[50, 86, 16], [30, 58, 10], [70, 58, 10], [16, 42, 8], [84, 42, 8]]) {
-      const top = 96 - h, p = new Path2D(); p.moveTo(x, top);
-      p.bezierCurveTo(x + w, top + h * 0.35, x + w * 0.9, 96, x, 96);
-      p.bezierCurveTo(x - w * 0.9, 96, x - w, top + h * 0.35, x, top); cx.stroke(p);
-      // inner flame
-      const ih = h * 0.55, iw = w * 0.5, it = top + h * 0.35;
-      const q = new Path2D(); q.moveTo(x, it);
-      q.bezierCurveTo(x + iw, it + ih * 0.4, x + iw, 94, x, 94);
-      q.bezierCurveTo(x - iw, 94, x - iw, it + ih * 0.4, x, it); cx.stroke(q);
-    }
-    // wispy tendrils between the flames
-    for (const [sx, sy, ex, ey, cx1, cy1] of [
-      [38, 76, 42, 56, 32, 64], [62, 76, 58, 56, 68, 64],
-      [22, 68, 26, 50, 16, 56], [78, 68, 74, 50, 84, 56],
-    ]) {
-      const w = new Path2D(); w.moveTo(sx, sy); w.quadraticCurveTo(cx1, cy1, ex, ey); cx.stroke(w);
-    }
-  }, soft);
-}
-function shareCardDrawPalm(cx, W, H, color, alpha, box, soft) {
-  shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
-    // lush palm branch with many leaflets and a curved trunk
-    const P = [[48, 96], [38, 54], [54, 6]];
-    const at = (t) => {
-      const u = 1 - t;
-      return [u * u * P[0][0] + 2 * u * t * P[1][0] + t * t * P[2][0], u * u * P[0][1] + 2 * u * t * P[1][1] + t * t * P[2][1],
-        Math.atan2(2 * u * (P[1][1] - P[0][1]) + 2 * t * (P[2][1] - P[1][1]), 2 * u * (P[1][0] - P[0][0]) + 2 * t * (P[2][0] - P[1][0]))];
-    };
-    // main stem with thickness
-    const s = new Path2D(); s.moveTo(P[0][0], P[0][1]); s.quadraticCurveTo(P[1][0], P[1][1], P[2][0], P[2][1]); cx.stroke(s);
-    const s2 = new Path2D(); s2.moveTo(P[0][0] + 2, P[0][1]); s2.quadraticCurveTo(P[1][0] + 1.5, P[1][1], P[2][0] + 1, P[2][1]); cx.stroke(s2);
-    // leaflets — more of them, with sub-veins
-    for (let i = 0; i < 9; i++) {
-      const [x, y, ang] = at(0.18 + i * 0.09), len = 32 - i * 2.2;
-      for (const side of [-1, 1]) {
-        cx.save(); cx.translate(x, y); cx.rotate(ang + side * 0.88);
-        cx.stroke(shareCardLeaf(len, 3.6, 0));
-        // sub-leaflets along each frond
-        for (let j = 1; j <= 3; j++) {
-          const lx = len * j / 4;
-          for (const ss of [-1, 1]) {
-            const sl = new Path2D(); sl.moveTo(lx, 0); sl.quadraticCurveTo(lx + 3, ss * 4, lx + 7, ss * 3); cx.stroke(sl);
-          }
-        }
-        cx.restore();
-      }
-    }
-    // unfurling tip leaf at the top
-    cx.save(); cx.translate(P[2][0], P[2][1]); cx.rotate(-0.3);
-    const tip = new Path2D(); tip.moveTo(0, 0); tip.quadraticCurveTo(6, -12, 2, -20); cx.stroke(tip);
+    lf.closePath();
+    shareCardGrainFill(cx, lf, pal.a, pal.grain, 0.10, { x: -10, y: -hw - 5, w: len + 20, h: hw * 2 + 10 }, seed);
+    const vein = new Path2D(); vein.moveTo(4, 0); vein.lineTo(len - 4, 0);
+    cx.save(); cx.strokeStyle = pal.c; cx.lineWidth = 2; cx.globalAlpha = A * 0.4; cx.stroke(vein); cx.restore();
     cx.restore();
-  }, soft);
+  };
+  drawLeaf(X, Y, -2.3, H * 0.28, 0xAF01);
+  drawLeaf(X, Y, -0.8, H * 0.26, 0xAF02);
+  drawLeaf(X - W * 0.05, Y + H * 0.08, -2.6, H * 0.22, 0xAF03);
+  drawLeaf(X + W * 0.02, Y + H * 0.06, -0.4, H * 0.24, 0xAF04);
+  for (const [bx, by, br] of [[X - 8, Y + H * 0.02, 22], [X + 16, Y - 6, 20], [X - 20, Y - 14, 18],
+    [X + 6, Y + H * 0.04, 24], [X - 4, Y - 20, 16]]) {
+    const berry = new Path2D(); berry.arc(bx, by, br, 0, Math.PI * 2);
+    shareCardGrainFill(cx, berry, pal.b, pal.grain, 0.10, { x: bx - br, y: by - br, w: br * 2, h: br * 2 }, 0xBE00 + bx);
+    const hi = new Path2D(); hi.arc(bx - br * 0.25, by - br * 0.25, br * 0.2, 0, Math.PI * 2);
+    cx.save(); cx.globalAlpha = A * 0.3; cx.fillStyle = '#ffffff'; cx.fill(hi); cx.restore();
+  }
+  cx.restore();
 }
-function shareCardDrawWheat(cx, W, H, color, alpha, box, soft) {
-  shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
-    // sheaf of three wheat stalks tied together
-    for (const [ox, curve] of [[42, -6], [50, 0], [58, 6]]) {
-      // stalk
-      const st = new Path2D(); st.moveTo(ox, 96); st.quadraticCurveTo(ox + curve * 0.3, 60, ox + curve, 20); cx.stroke(st);
-      // grain head — overlapping kernels
-      const hx = ox + curve, hy0 = 20;
-      for (let j = 0; j < 6; j++) {
-        const ky = hy0 - j * 4.5;
-        for (const side of [-1, 1]) {
-          cx.save(); cx.translate(hx, ky); cx.rotate(side * 25 * Math.PI / 180);
-          const k = new Path2D(); k.ellipse(side * 4, 0, 5.5, 2.4, side * 0.2, 0, Math.PI * 2); cx.stroke(k);
-          cx.restore();
-        }
+function shareCardDrawTree(cx, W, H, color, alpha, box, k) {
+  if (typeof Path2D === 'undefined') return;
+  if (box) {
+    shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
+      cx.stroke(shareCardPoly([[50, 18], [70, 42], [30, 42]], true));
+      cx.stroke(shareCardPoly([[50, 32], [80, 62], [20, 62]], true));
+      cx.stroke(shareCardPoly([[50, 48], [90, 84], [10, 84]], true));
+      cx.stroke(shareCardPoly([[44, 84], [56, 84], [56, 94], [44, 94]], true));
+      cx.stroke(shareCardStar5(50, 9, 7));
+      for (const [x, y] of [[50, 36], [42, 56], [58, 62], [32, 76], [52, 74], [70, 78]]) cx.stroke(shareCardCircle(x, y, 2.6));
+    });
+    return;
+  }
+  const from = shareCardStencilHex(k);
+  const pal = shareCardStencilPalette(from, { a: [135, 0.38], b: [25, 0.35], c: [5, 0.45] });
+  const A = Math.min(alpha * 3.2, 0.72);
+  cx.save(); cx.globalAlpha = A;
+  const X = W * 0.72, tw = W * 0.18;
+  const tiers = [[H * 0.16, H * 0.38, tw * 0.55], [H * 0.30, H * 0.56, tw * 0.78], [H * 0.44, H * 0.76, tw]];
+  for (let i = 0; i < tiers.length; i++) {
+    const [top, bot, hw] = tiers[i];
+    const tri = new Path2D(); tri.moveTo(X, top); tri.lineTo(X + hw, bot); tri.lineTo(X - hw, bot); tri.closePath();
+    shareCardGrainFill(cx, tri, pal.a, pal.grain, 0.10, { x: X - hw, y: top, w: hw * 2, h: bot - top }, 0x7EE0 + i);
+  }
+  const trunk = new Path2D();
+  trunk.moveTo(X - tw * 0.15, H * 0.76); trunk.lineTo(X - tw * 0.18, H * 0.90);
+  trunk.lineTo(X + tw * 0.18, H * 0.90); trunk.lineTo(X + tw * 0.15, H * 0.76); trunk.closePath();
+  shareCardGrainFill(cx, trunk, pal.b, pal.grain, 0.10, { x: X - tw * 0.18, y: H * 0.76, w: tw * 0.36, h: H * 0.14 }, 0x7FFF);
+  const star = shareCardStar5(X, H * 0.13, H * 0.04);
+  cx.save(); cx.fillStyle = pal.c; cx.fill(star); cx.restore();
+  for (const [ox, oy, r] of [[X - tw * 0.18, H * 0.34, 10], [X + tw * 0.25, H * 0.36, 12], [X - tw * 0.35, H * 0.50, 11],
+    [X + tw * 0.10, H * 0.48, 13], [X - tw * 0.50, H * 0.66, 10], [X + tw * 0.40, H * 0.64, 12],
+    [X, H * 0.55, 9], [X - tw * 0.15, H * 0.70, 11], [X + tw * 0.55, H * 0.72, 10]]) {
+    const orb = new Path2D(); orb.arc(ox, oy, r, 0, Math.PI * 2);
+    cx.save(); cx.fillStyle = pal.c; cx.globalAlpha = A * 0.6; cx.fill(orb); cx.restore();
+  }
+  cx.restore();
+}
+function shareCardDrawFish(cx, W, H, color, alpha, box, k) {
+  if (typeof Path2D === 'undefined') return;
+  if (box) {
+    shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
+      const a = new Path2D(); a.moveTo(6, 50); a.quadraticCurveTo(44, 12, 82, 50); a.lineTo(96, 66); cx.stroke(a);
+      const b = new Path2D(); b.moveTo(6, 50); b.quadraticCurveTo(44, 88, 82, 50); b.lineTo(96, 34); cx.stroke(b);
+      cx.stroke(shareCardPoly([[96, 34], [92, 50], [96, 66]], false));
+      cx.stroke(shareCardCircle(24, 47, 2.6));
+    });
+    return;
+  }
+  const from = shareCardStencilHex(k);
+  const pal = shareCardStencilPalette(from, { a: [195, 0.35], b: [210, 0.25], c: [220, 0.30] });
+  const A = Math.min(alpha * 3.2, 0.72);
+  cx.save(); cx.globalAlpha = A;
+  const X = W * 0.62, Y = H * 0.38, fw = W * 0.30, fh = H * 0.16;
+  const bod = new Path2D();
+  bod.moveTo(X - fw * 0.42, Y);
+  bod.bezierCurveTo(X - fw * 0.15, Y - fh, X + fw * 0.30, Y - fh * 0.95, X + fw * 0.42, Y);
+  bod.bezierCurveTo(X + fw * 0.30, Y + fh * 0.95, X - fw * 0.15, Y + fh, X - fw * 0.42, Y);
+  shareCardGrainFill(cx, bod, pal.a, pal.grain, 0.10, { x: X - fw * 0.45, y: Y - fh - 5, w: fw * 0.9, h: fh * 2 + 10 }, 0xF15A);
+  const tail = new Path2D();
+  tail.moveTo(X + fw * 0.38, Y); tail.lineTo(X + fw * 0.58, Y - fh * 0.7);
+  tail.quadraticCurveTo(X + fw * 0.46, Y, X + fw * 0.58, Y + fh * 0.7); tail.closePath();
+  shareCardGrainFill(cx, tail, pal.b, pal.grain, 0.10, { x: X + fw * 0.36, y: Y - fh * 0.75, w: fw * 0.24, h: fh * 1.5 }, 0xF15B);
+  const dfin = new Path2D();
+  dfin.moveTo(X - fw * 0.05, Y - fh * 0.85); dfin.bezierCurveTo(X + fw * 0.08, Y - fh * 1.3, X + fw * 0.18, Y - fh * 1.2, X + fw * 0.12, Y - fh * 0.75);
+  dfin.closePath();
+  cx.save(); cx.fillStyle = pal.b; cx.globalAlpha = A * 0.6; cx.fill(dfin); cx.restore();
+  const eye = new Path2D(); eye.arc(X - fw * 0.22, Y - fh * 0.15, fh * 0.14, 0, Math.PI * 2);
+  cx.save(); cx.fillStyle = pal.c; cx.fill(eye); cx.restore();
+  const pupil = new Path2D(); pupil.arc(X - fw * 0.22, Y - fh * 0.15, fh * 0.06, 0, Math.PI * 2);
+  cx.save(); cx.globalAlpha = A * 0.3; cx.fillStyle = '#ffffff'; cx.fill(pupil); cx.restore();
+  for (const [sx, sy] of [[X - fw * 0.05, Y - fh * 0.3], [X + fw * 0.08, Y - fh * 0.15], [X + fw * 0.20, Y - fh * 0.1],
+    [X - fw * 0.05, Y + fh * 0.2], [X + fw * 0.10, Y + fh * 0.25], [X + fw * 0.22, Y + fh * 0.1]]) {
+    const sc = new Path2D(); sc.arc(sx, sy, fh * 0.18, 0.4, Math.PI - 0.4);
+    cx.save(); cx.strokeStyle = pal.b; cx.lineWidth = 2; cx.globalAlpha = A * 0.35; cx.stroke(sc); cx.restore();
+  }
+  for (let w = 0; w < 3; w++) {
+    const wy = H * 0.62 + w * H * 0.08;
+    const wave = new Path2D(); wave.moveTo(W * 0.35, wy);
+    for (let i = 0; i < 6; i++) wave.quadraticCurveTo(W * 0.35 + (i * 2 + 1) * W * 0.055, wy + (i % 2 ? -12 : 12), W * 0.35 + (i * 2 + 2) * W * 0.055, wy);
+    cx.save(); cx.strokeStyle = pal.c; cx.lineWidth = 3; cx.globalAlpha = A * (0.3 - w * 0.08); cx.stroke(wave); cx.restore();
+  }
+  cx.restore();
+}
+function shareCardDrawCrown(cx, W, H, color, alpha, box, k) {
+  if (typeof Path2D === 'undefined') return;
+  if (box) {
+    shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
+      [[28, 0, 0], [30, 2, -1.5], [32, -2, 1.5]].forEach(([r, dx, dy]) => cx.stroke(shareCardCircle(50 + dx, 50 + dy, r)));
+      for (let j = 0; j < 12; j++) {
+        const a = j * Math.PI / 6 + 0.1, len = 9 + 4 * Math.sin(j * 7), tilt = 0.35 * Math.sin(j * 7 + 1);
+        const x0 = 50 + 31 * Math.cos(a), y0 = 50 + 31 * Math.sin(a);
+        cx.stroke(shareCardPoly([[x0, y0], [x0 + len * Math.cos(a + tilt), y0 + len * Math.sin(a + tilt)]], false));
       }
-      // awn (bristle) at top
-      const aw = new Path2D(); aw.moveTo(hx, hy0 - 27); aw.quadraticCurveTo(hx + curve * 0.3, hy0 - 36, hx + curve * 0.2, hy0 - 40); cx.stroke(aw);
+    });
+    return;
+  }
+  const from = shareCardStencilHex(k);
+  const pal = shareCardStencilPalette(from, { a: [42, 0.50], b: [350, 0.45], c: [270, 0.30] });
+  const A = Math.min(alpha * 3.2, 0.72);
+  cx.save(); cx.globalAlpha = A;
+  const X = W * 0.72, cw = W * 0.14, bandT = H * 0.42, bandB = H * 0.52;
+  const band = new Path2D();
+  band.moveTo(X - cw, bandT); band.quadraticCurveTo(X, bandT - 8, X + cw, bandT);
+  band.lineTo(X + cw, bandB); band.quadraticCurveTo(X, bandB - 8, X - cw, bandB); band.closePath();
+  shareCardGrainFill(cx, band, pal.a, pal.grain, 0.10, { x: X - cw, y: bandT - 10, w: cw * 2, h: bandB - bandT + 20 }, 0xC701);
+  const peaks = [[X - cw * 0.8, bandT, X - cw * 0.65, H * 0.22], [X - cw * 0.3, bandT - 4, X - cw * 0.2, H * 0.14],
+    [X, bandT - 6, X, H * 0.08], [X + cw * 0.3, bandT - 4, X + cw * 0.2, H * 0.14], [X + cw * 0.8, bandT, X + cw * 0.65, H * 0.22]];
+  for (let i = 0; i < peaks.length; i++) {
+    const [bx, by, tx, ty] = peaks[i], pw = cw * 0.12;
+    const pk = new Path2D();
+    pk.moveTo(bx - pw, by); pk.bezierCurveTo(bx - pw * 0.5, (by + ty) / 2, tx - pw * 0.8, ty + 8, tx, ty);
+    pk.bezierCurveTo(tx + pw * 0.8, ty + 8, bx + pw * 0.5, (by + ty) / 2, bx + pw, by); pk.closePath();
+    shareCardGrainFill(cx, pk, pal.a, pal.grain, 0.10, { x: tx - pw * 2, y: ty - 2, w: pw * 4 + Math.abs(bx - tx), h: by - ty + 4 }, 0xC710 + i);
+    const ball = new Path2D(); ball.arc(tx, ty - 6, 8, 0, Math.PI * 2);
+    shareCardGrainFill(cx, ball, pal.a, pal.grain, 0.10, { x: tx - 8, y: ty - 14, w: 16, h: 16 }, 0xC720 + i);
+  }
+  for (const jx of [X - cw * 0.5, X - cw * 0.15, X + cw * 0.15, X + cw * 0.5]) {
+    const jw = new Path2D(); jw.ellipse(jx, (bandT + bandB) / 2, 10, 7, 0, 0, Math.PI * 2);
+    cx.save(); cx.fillStyle = pal.b; cx.globalAlpha = A * 0.6; cx.fill(jw); cx.restore();
+  }
+  const cjw = new Path2D(); cjw.ellipse(X, (bandT + bandB) / 2, 14, 10, 0, 0, Math.PI * 2);
+  cx.save(); cx.fillStyle = pal.b; cx.globalAlpha = A * 0.7; cx.fill(cjw); cx.restore();
+  const cr = new Path2D(); cr.moveTo(X, H * 0.04); cr.lineTo(X, H * 0.08);
+  cr.moveTo(X - 10, H * 0.055); cr.lineTo(X + 10, H * 0.055);
+  cx.save(); cx.strokeStyle = pal.a; cx.lineWidth = 3; cx.stroke(cr); cx.restore();
+  for (let i = 0; i < 4; i++) {
+    const ax = X - cw * 0.6 + i * cw * 0.4, aw = cw * 0.35;
+    const ar = new Path2D(); ar.moveTo(ax, bandB - 4); ar.quadraticCurveTo(ax + aw / 2, bandB + 20, ax + aw, bandB - 4);
+    cx.save(); cx.fillStyle = pal.c; cx.globalAlpha = A * 0.3; cx.fill(ar); cx.restore();
+  }
+  cx.restore();
+}
+function shareCardDrawFlames(cx, W, H, color, alpha, box, k) {
+  if (typeof Path2D === 'undefined') return;
+  if (box) {
+    shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
+      for (const [x, h] of [[24, 66], [50, 90], [76, 66]]) {
+        const top = 94 - h, w = 12, p = new Path2D(); p.moveTo(x, top);
+        p.bezierCurveTo(x + w, top + h * 0.45, x + w, 94, x, 94); p.bezierCurveTo(x - w, 94, x - w, top + h * 0.45, x, top); cx.stroke(p);
+        const q = new Path2D(); q.moveTo(x, top + h * 0.5); q.bezierCurveTo(x + 6, top + h * 0.68, x + 6, 90, x, 90); q.bezierCurveTo(x - 6, 90, x - 6, top + h * 0.68, x, top + h * 0.5); cx.stroke(q);
+      }
+    });
+    return;
+  }
+  const from = shareCardStencilHex(k);
+  const pal = shareCardStencilPalette(from, { a: [25, 0.55], b: [5, 0.50], c: [50, 0.48] });
+  const A = Math.min(alpha * 3.2, 0.72);
+  cx.save(); cx.globalAlpha = A;
+  const X = W * 0.72;
+  const drawFlame = (fx, fbot, fh, fw, seed) => {
+    const ftop = fbot - fh;
+    const outer = new Path2D(); outer.moveTo(fx, ftop);
+    outer.bezierCurveTo(fx + fw, ftop + fh * 0.4, fx + fw * 0.9, fbot, fx, fbot);
+    outer.bezierCurveTo(fx - fw * 0.9, fbot, fx - fw, ftop + fh * 0.4, fx, ftop);
+    shareCardGrainFill(cx, outer, pal.a, pal.grain, 0.10, { x: fx - fw, y: ftop - 5, w: fw * 2, h: fh + 10 }, seed);
+    const ih = fh * 0.55, iw = fw * 0.5, it = ftop + fh * 0.35;
+    const inner = new Path2D(); inner.moveTo(fx, it);
+    inner.bezierCurveTo(fx + iw, it + ih * 0.4, fx + iw, fbot - 4, fx, fbot - 4);
+    inner.bezierCurveTo(fx - iw, fbot - 4, fx - iw, it + ih * 0.4, fx, it);
+    shareCardGrainFill(cx, inner, pal.c, pal.grain, 0.08, { x: fx - iw, y: it - 3, w: iw * 2, h: fbot - it + 6 }, seed + 1);
+  };
+  drawFlame(X, H * 0.88, H * 0.62, W * 0.072, 0xF1A1);
+  drawFlame(X - W * 0.11, H * 0.88, H * 0.42, W * 0.052, 0xF1A3);
+  drawFlame(X + W * 0.11, H * 0.88, H * 0.42, W * 0.052, 0xF1A5);
+  drawFlame(X - W * 0.19, H * 0.88, H * 0.28, W * 0.038, 0xF1A7);
+  drawFlame(X + W * 0.19, H * 0.88, H * 0.28, W * 0.038, 0xF1A9);
+  cx.restore();
+}
+function shareCardDrawPalm(cx, W, H, color, alpha, box, k) {
+  if (typeof Path2D === 'undefined') return;
+  if (box) {
+    shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
+      const P = [[50, 96], [40, 52], [56, 8]];
+      const at = (t) => { const u = 1 - t; return [u * u * P[0][0] + 2 * u * t * P[1][0] + t * t * P[2][0], u * u * P[0][1] + 2 * u * t * P[1][1] + t * t * P[2][1],
+        Math.atan2(2 * u * (P[1][1] - P[0][1]) + 2 * t * (P[2][1] - P[1][1]), 2 * u * (P[1][0] - P[0][0]) + 2 * t * (P[2][0] - P[1][0]))]; };
+      const s = new Path2D(); s.moveTo(P[0][0], P[0][1]); s.quadraticCurveTo(P[1][0], P[1][1], P[2][0], P[2][1]); cx.stroke(s);
+      for (let i = 0; i < 6; i++) { const [x, y, ang] = at(0.28 + i * 0.13), len = 30 - i * 3;
+        for (const side of [-1, 1]) { cx.save(); cx.translate(x, y); cx.rotate(ang + side * 0.95); cx.stroke(shareCardLeaf(len, 3.2, 0)); cx.restore(); } }
+    });
+    return;
+  }
+  const from = shareCardStencilHex(k);
+  const pal = shareCardStencilPalette(from, { a: [140, 0.38], b: [30, 0.35], c: [155, 0.35] });
+  const A = Math.min(alpha * 3.2, 0.72);
+  cx.save(); cx.globalAlpha = A;
+  const P = [[W * 0.68, H * 1.02], [W * 0.58, H * 0.50], [W * 0.78, H * 0.06]];
+  const at = (t) => { const u = 1 - t; return [u * u * P[0][0] + 2 * u * t * P[1][0] + t * t * P[2][0], u * u * P[0][1] + 2 * u * t * P[1][1] + t * t * P[2][1],
+    Math.atan2(2 * u * (P[1][1] - P[0][1]) + 2 * t * (P[2][1] - P[1][1]), 2 * u * (P[1][0] - P[0][0]) + 2 * t * (P[2][0] - P[1][0]))]; };
+  const stemP = new Path2D();
+  stemP.moveTo(P[0][0] - 6, P[0][1]); stemP.quadraticCurveTo(P[1][0] - 6, P[1][1], P[2][0] - 3, P[2][1]);
+  stemP.lineTo(P[2][0] + 3, P[2][1]); stemP.quadraticCurveTo(P[1][0] + 6, P[1][1], P[0][0] + 6, P[0][1]); stemP.closePath();
+  shareCardGrainFill(cx, stemP, pal.b, pal.grain, 0.10, { x: P[1][0] - 10, y: P[2][1], w: P[0][0] - P[1][0] + 20, h: P[0][1] - P[2][1] }, 0xDA01);
+  for (let i = 0; i < 8; i++) {
+    const [lx, ly, ang] = at(0.15 + i * 0.10), len = H * 0.14 * (1 - i * 0.06);
+    for (const side of [-1, 1]) {
+      cx.save(); cx.translate(lx, ly); cx.rotate(ang + side * 0.75);
+      const lf = new Path2D(); lf.moveTo(0, 0);
+      lf.quadraticCurveTo(len * 0.4, side * 10, len, side * 2); lf.quadraticCurveTo(len * 0.4, side * -4, 0, 0);
+      shareCardGrainFill(cx, lf, pal.a, pal.grain, 0.08, { x: -5, y: -15, w: len + 10, h: 30 }, 0xDA10 + i * 2 + (side > 0 ? 1 : 0));
+      cx.restore();
     }
-    // tie/ribbon binding the sheaf
-    const tie = new Path2D();
-    tie.moveTo(36, 76); tie.quadraticCurveTo(50, 72, 64, 76);
-    tie.moveTo(36, 80); tie.quadraticCurveTo(50, 76, 64, 80); cx.stroke(tie);
-    // ribbon ends
-    const r1 = new Path2D(); r1.moveTo(36, 76); r1.quadraticCurveTo(32, 82, 30, 86); cx.stroke(r1);
-    const r2 = new Path2D(); r2.moveTo(64, 76); r2.quadraticCurveTo(68, 82, 70, 86); cx.stroke(r2);
-  }, soft);
+  }
+  cx.restore();
+}
+function shareCardDrawWheat(cx, W, H, color, alpha, box, k) {
+  if (typeof Path2D === 'undefined') return;
+  if (box) {
+    shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
+      cx.stroke(shareCardPoly([[50, 96], [50, 22]], false));
+      for (let i = 0; i < 5; i++) { for (const side of [-1, 1]) {
+        cx.save(); cx.translate(50, 34 + i * 11); cx.rotate(side * -30 * Math.PI / 180);
+        const q = new Path2D(); q.ellipse(side * 9, 0, 9, 3.6, 0, 0, Math.PI * 2); cx.stroke(q); cx.restore(); } }
+      const t = new Path2D(); t.ellipse(50, 14, 4, 9, 0, 0, Math.PI * 2); cx.stroke(t);
+    });
+    return;
+  }
+  const from = shareCardStencilHex(k);
+  const pal = shareCardStencilPalette(from, { a: [45, 0.50], b: [35, 0.40], c: [20, 0.35] });
+  const A = Math.min(alpha * 3.2, 0.72);
+  cx.save(); cx.globalAlpha = A;
+  const X = W * 0.72;
+  for (let si = 0; si < 3; si++) {
+    const ox = X + (si - 1) * W * 0.055, curve = (si - 1) * W * 0.035;
+    const sbot = H * 0.92, stop = H * 0.15;
+    const stalk = new Path2D();
+    stalk.moveTo(ox - 3, sbot); stalk.quadraticCurveTo(ox + curve * 0.3 - 3, (sbot + stop) / 2, ox + curve - 2, stop + H * 0.15);
+    stalk.lineTo(ox + curve + 2, stop + H * 0.15); stalk.quadraticCurveTo(ox + curve * 0.3 + 3, (sbot + stop) / 2, ox + 3, sbot); stalk.closePath();
+    shareCardGrainFill(cx, stalk, pal.b, pal.grain, 0.08, { x: ox + Math.min(0, curve) - 5, y: stop + H * 0.14, w: Math.abs(curve) + 12, h: sbot - stop - H * 0.13 }, 0xEA01 + si);
+    const hx = ox + curve, hy0 = stop + H * 0.12;
+    for (let j = 0; j < 6; j++) {
+      const ky = hy0 - j * H * 0.028;
+      for (const side of [-1, 1]) {
+        cx.save(); cx.translate(hx, ky); cx.rotate(side * 25 * Math.PI / 180);
+        const kern = new Path2D(); kern.ellipse(side * H * 0.022, 0, H * 0.025, H * 0.010, side * 0.2, 0, Math.PI * 2);
+        shareCardGrainFill(cx, kern, pal.a, pal.grain, 0.10, { x: -H * 0.05, y: -H * 0.015, w: H * 0.10, h: H * 0.03 }, 0xEA20 + si * 20 + j * 2 + (side > 0 ? 1 : 0));
+        cx.restore();
+      }
+    }
+    const awn = new Path2D(); awn.moveTo(hx, hy0 - H * 0.17); awn.quadraticCurveTo(hx + curve * 0.3, hy0 - H * 0.22, hx + curve * 0.2, hy0 - H * 0.25);
+    cx.save(); cx.strokeStyle = pal.b; cx.lineWidth = 2; cx.stroke(awn); cx.restore();
+  }
+  const tie = new Path2D();
+  tie.moveTo(X - W * 0.06, H * 0.74); tie.quadraticCurveTo(X, H * 0.72, X + W * 0.06, H * 0.74);
+  tie.lineTo(X + W * 0.06, H * 0.77); tie.quadraticCurveTo(X, H * 0.75, X - W * 0.06, H * 0.77); tie.closePath();
+  shareCardGrainFill(cx, tie, pal.c, pal.grain, 0.10, { x: X - W * 0.06, y: H * 0.72, w: W * 0.12, h: H * 0.06 }, 0xEAFF);
+  cx.restore();
 }
 var SHARECARD_STENCILS = [
   { id: 'stars', label: 'Stars', draw: shareCardDrawStars },
   { id: 'cross', label: 'Cross', draw: shareCardDrawCross },
+  { id: 'bible', label: 'Bible', draw: shareCardDrawBible },
   { id: 'holly', label: 'Holly', draw: shareCardDrawHolly },
   { id: 'tree', label: 'Tree', draw: shareCardDrawTree },
   { id: 'fish', label: 'Fish', draw: shareCardDrawFish },
@@ -651,6 +851,26 @@ function shareCardComplement(hex) {
   const [h, s, l] = shareCardHexToHsl(hex);
   return shareCardHslToHex((h + 150) % 360, Math.min(s * 0.7, 0.45), Math.max(0.35, Math.min(0.65, l)));
 }
+function shareCardStencilHex(k) {
+  if (k && k.cv && k.cv.from) {
+    var f = k.cv.from;
+    if (f[0] && /^#[0-9a-f]{6}$/i.test(f[0])) return f[0];
+    if (f[1] && /^#[0-9a-f]{6}$/i.test(f[1])) return f[1];
+  }
+  return '#C25A38';
+}
+function shareCardStencilPalette(hex, theme) {
+  const [h, , l] = shareCardHexToHsl(hex);
+  const dark = l < 0.35;
+  const adj = ((h / 360) - 0.5) * 8;
+  const t = theme || { a: [272, 0.32], b: [42, 0.50], c: [158, 0.35] };
+  return {
+    a: shareCardHslToHex(t.a[0] + adj, t.a[1], dark ? 0.60 : l > 0.65 ? 0.42 : 0.48),
+    b: shareCardHslToHex(t.b[0] + adj, t.b[1], dark ? 0.58 : l > 0.65 ? 0.48 : 0.50),
+    c: shareCardHslToHex(t.c[0] + adj, t.c[1], dark ? 0.32 : 0.18),
+    grain: dark ? '#ffffff' : '#000000',
+  };
+}
 // A CARD_STYLES-shaped style from one or two hex colours. The words are white or dark, whichever has the better
 // contrast against the (average) background. A bad `fromHex` gives the first preset (clay); a bad `toHex` is 18% darker.
 function shareCardCustomStyle(fromHex, toHex) {
@@ -663,7 +883,7 @@ function shareCardCustomStyle(fromHex, toHex) {
   const comp = shareCardComplement(from);
   const grainCol = L > 0.5 ? shareCardDarker(from, 0.4) : '#ffffff';
   return { id: 'custom', bg: 'linear-gradient(155deg, ' + from + ', ' + to + ')', fg: t, serif: true, custom: { from, to },
-    cv: { from: [from, from], to: [to, to], fg: [t, t], mark: [comp, comp], ref: [t, t], grain: [grainCol, 0.04], soft: true } };
+    cv: { from: [from, from], to: [to, to], fg: [t, t], mark: [comp, comp], ref: [t, t], grain: [grainCol, 0.04] } };
 }
 
 // ── THE MEMBER'S CHOICE, REMEMBERED ──
@@ -894,7 +1114,7 @@ async function shareCardRender(verse, st, probe, comment, opts) {
     cx.restore();
   };
   const stn = opts && opts.stencil ? (typeof opts.stencil === 'string' ? shareCardStencilById(opts.stencil) : opts.stencil) : SHARECARD_STENCILS[0];
-  if (stn && typeof stn.draw === 'function') stn.draw(cx, W, H, (opts && opts.color) || fg, k.border ? 0.06 : 0.14, null, !!k.soft);
+  if (stn && typeof stn.draw === 'function') stn.draw(cx, W, H, (opts && opts.color) || mark, k.border ? 0.10 : 0.22, null, k);
 
   const vlh = L.size * G.VLH, clh = L.cSize * G.CLH;
   const block = G.MARK + G.GAP1 + L.lines.length * vlh + G.GAP2 + G.REF + (L.cLines.length ? G.GAP3 + L.cLines.length * clh : 0);
@@ -972,11 +1192,11 @@ const CARD_STYLES = [
   { id: 'night', bg: 'linear-gradient(155deg, #2a2218, #16120c)', fg: '#F3ECDC', serif: true,
     cv: { from: ['#2a2218', '#2a2218'], to: ['#16120c', '#16120c'], fg: ['#F3ECDC', '#F3ECDC'], mark: ['var(--clay)', '#C25A38'], ref: ['#F3ECDC', '#F3ECDC'] } },
   { id: 'cream', bg: 'linear-gradient(155deg, #F0E8DD, #E4D8C8)', fg: '#3D3228', serif: true,
-    cv: { from: ['#F0E8DD', '#F0E8DD'], to: ['#E4D8C8', '#E4D8C8'], fg: ['#3D3228', '#3D3228'], mark: ['#9C6B4A', '#9C6B4A'], ref: ['#6B5D4F', '#6B5D4F'], grain: ['#8B7355', 0.04], soft: true } },
+    cv: { from: ['#F0E8DD', '#F0E8DD'], to: ['#E4D8C8', '#E4D8C8'], fg: ['#3D3228', '#3D3228'], mark: ['#9C6B4A', '#9C6B4A'], ref: ['#6B5D4F', '#6B5D4F'], grain: ['#8B7355', 0.04] } },
   { id: 'lavender', bg: 'linear-gradient(155deg, #C8B8D0, #A890B8)', fg: '#2E1F3A', serif: true,
-    cv: { from: ['#C8B8D0', '#C8B8D0'], to: ['#A890B8', '#A890B8'], fg: ['#2E1F3A', '#2E1F3A'], mark: ['#8B6E5A', '#8B6E5A'], ref: ['#3D2E46', '#3D2E46'], grain: ['#5C4668', 0.04], soft: true } },
+    cv: { from: ['#C8B8D0', '#C8B8D0'], to: ['#A890B8', '#A890B8'], fg: ['#2E1F3A', '#2E1F3A'], mark: ['#8B6E5A', '#8B6E5A'], ref: ['#3D2E46', '#3D2E46'], grain: ['#5C4668', 0.04] } },
   { id: 'honey', bg: 'linear-gradient(155deg, #E8D0A0, #D4B478)', fg: '#3D2E18', serif: true,
-    cv: { from: ['#E8D0A0', '#E8D0A0'], to: ['#D4B478', '#D4B478'], fg: ['#3D2E18', '#3D2E18'], mark: ['#6B5D3A', '#6B5D3A'], ref: ['#5C4E38', '#5C4E38'], grain: ['#7A6530', 0.04], soft: true } },
+    cv: { from: ['#E8D0A0', '#E8D0A0'], to: ['#D4B478', '#D4B478'], fg: ['#3D2E18', '#3D2E18'], mark: ['#6B5D3A', '#6B5D3A'], ref: ['#5C4E38', '#5C4E38'], grain: ['#7A6530', 0.04] } },
 ];
 const shareCardNextGen = (g) => (g < 2 ? g + 1 : g);   // the font redraw counter: at most 2 per opening
 // One chip of the pattern strip: a 52px square with the motif drawn small, its name under it. The whole button is the

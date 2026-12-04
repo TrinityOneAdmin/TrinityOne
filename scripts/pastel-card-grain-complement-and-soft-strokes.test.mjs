@@ -1,7 +1,7 @@
-// PASTEL SHARE CARDS: GRAIN, COMPLEMENTARY STENCIL COLOUR, AND SOFT STROKES.
+// PASTEL SHARE CARDS: GRAIN AND COMPLEMENTARY STENCIL COLOUR.
 // Run: node --test scripts/pastel-card-grain-complement-and-soft-strokes.test.mjs
 //
-// Tests at the POINT OF USE (CLAUDE.md rule 1): if the grain, the complement colour, or the soft double-stroke
+// Tests at the POINT OF USE (CLAUDE.md rule 1): if the grain or the complement colour
 // is deleted from app/share-app.jsx, these tests fail — they do not match text; they run the code.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -65,10 +65,9 @@ test('shareCardCustomStyle: the stencil mark is the complement of the chosen col
   assert.equal(st.cv.mark[0], comp, 'the mark (stencil) colour is the complement');
   assert.notEqual(st.cv.mark[0], st.cv.fg[0], 'the mark is NOT the same as the text colour');
   assert.ok(st.cv.grain, 'custom style has grain');
-  assert.equal(st.cv.soft, true, 'custom style has soft strokes');
 });
 
-test('the three new pastel presets exist and each has grain and soft strokes', () => {
+test('the three new pastel presets exist and each has grain', () => {
   const lib = makeLib();
   for (const id of ['cream', 'lavender', 'honey']) {
     const st = lib.CARD_STYLES.find(s => s.id === id);
@@ -76,7 +75,6 @@ test('the three new pastel presets exist and each has grain and soft strokes', (
     assert.ok(st.cv.grain, `${id} has a grain config`);
     assert.equal(st.cv.grain.length, 2, `${id} grain is [color, alpha]`);
     assert.ok(st.cv.grain[1] > 0 && st.cv.grain[1] < 0.1, `${id} grain alpha is subtle (${st.cv.grain[1]})`);
-    assert.equal(st.cv.soft, true, `${id} has soft strokes`);
   }
 });
 
@@ -104,19 +102,3 @@ test('shareCardGrain: draws nothing when alpha is 0 or falsy; does not throw wit
   assert.equal(fillRectCalls, 0, 'alpha=null: nothing drawn');
 });
 
-test('soft strokes: a stencil draws MORE strokes when soft=true (the double-stroke offset)', () => {
-  const lib = makeLib();
-  let strokeCalls = 0;
-  const fakeCx = {
-    save() {}, restore() {}, stroke() { strokeCalls++; },
-    globalAlpha: 1, strokeStyle: '', lineWidth: 1, lineCap: '', lineJoin: '',
-    translate() {}, scale() {}, rotate() {},
-  };
-  strokeCalls = 0;
-  lib.shareCardDrawCross(fakeCx, 1080, 1350, '#fff', 0.14, null, false);
-  const withoutSoft = strokeCalls;
-  strokeCalls = 0;
-  lib.shareCardDrawCross(fakeCx, 1080, 1350, '#fff', 0.14, null, true);
-  const withSoft = strokeCalls;
-  assert.ok(withSoft > withoutSoft, `soft=true draws more strokes (${withSoft} vs ${withoutSoft})`);
-});
