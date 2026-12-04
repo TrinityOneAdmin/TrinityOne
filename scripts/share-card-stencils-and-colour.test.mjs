@@ -237,11 +237,11 @@ test('the pattern strip is on the screen, and tapping a chip changes the picture
   assert.ok(fresh.shapes().includes('MLLLLLLLLLLLZ'), 'and draws it');
 });
 
-test('a colour of your own reaches the card and is remembered; the four presets are still there', async () => {
+test('a colour of your own reaches the card and is remembered; the seven presets are still there', async () => {
   const store = fakeLocal();
   const card = await shareCardUnderTest(store);
   let tree = await card.show();
-  assert.equal(find(tree, (n) => n.type === 'button' && /^Card style \d$/.test(String(n.props['aria-label']))).length, 4);
+  assert.equal(find(tree, (n) => n.type === 'button' && /^Card style \d$/.test(String(n.props['aria-label']))).length, 7);
   const input = find(tree, (n) => n.type === 'input' && n.props.type === 'color')[0];
   assert.ok(input, 'no colour input on the screen');
   input.props.onChange({ target: { value: '#112233' } });
