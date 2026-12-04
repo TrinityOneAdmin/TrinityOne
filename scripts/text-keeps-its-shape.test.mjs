@@ -18,7 +18,7 @@ const CHAT = stripComments(readFileSync(new URL('../app/screens-chat.jsx', impor
 // ordinary message and a broadcast — and a first draft of this test read `indexOf('{m.text}')`, fixed the
 // ordinary one, passed, and left ANNOUNCEMENTS (the exact surface that was reported) still collapsing. That
 // is the recurring shape here: fix the caller you found, ship the sibling you didn't.
-const BODY_RENDERERS = /<p style=\{\{[^\n]*\}\}>\{(?:m\.text|m\.content|c\.note|p\.note|TrinityLinkify\.render\((?:m\.text|c\.note)\))\}<\/p>/g;
+const BODY_RENDERERS = /<p style=\{\{[^\n]*\}\}>\{(?:m\.text|m\.content|c\.note|p\.note|TrinityLinkify\.render\((?:m\.text|m\.content|c\.note)\))\}<\/p>/g;
 
 test('C6 — every message body keeps the line breaks its author typed', () => {
   const all = CHAT.match(BODY_RENDERERS) || [];
@@ -33,8 +33,8 @@ test('C6 — the private-message sibling is covered by name', () => {
   // The SAME defect, in a sibling nobody filed: DMThread renders {m.content} with the same style minus the
   // same property. Fixing only the one that was reported is how half a defect ships.
   const dm = fnBody(CHAT, 'function DMThread');
-  const i = dm.indexOf('{m.content}');
-  assert.ok(i > 0, 'the DM thread no longer renders m.content — re-anchor this test');
+  const i = dm.indexOf('{TrinityLinkify.render(m.content)}');
+  assert.ok(i > 0, 'the DM thread no longer renders TrinityLinkify.render(m.content) — re-anchor this test');
   const el = dm.slice(dm.lastIndexOf('<p ', i), i);
   assert.match(el, /whiteSpace: 'pre-wrap'/, 'a private message still arrives with its line breaks collapsed');
 });

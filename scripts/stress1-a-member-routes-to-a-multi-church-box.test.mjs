@@ -109,7 +109,7 @@ function phone({ relays, activeChurch, followed, netdoc, who, roster, store: giv
   if (netdoc) store.setItem('trinityone.relays.netdoc', JSON.stringify(netdoc));
   if (followed) store.setItem('trinityone.followedChurches', JSON.stringify(followed.map(c => ({ id: c.npub }))));
   if (churchboxes) store.setItem('trinityone.churchboxes', JSON.stringify(churchboxes));
-  for (const [cp, people] of Object.entries(roster || {})) store.setItem('trinityone.memhub.' + cp, JSON.stringify({ since: 0, fullAt: 0, members: people.map(p => ({ pubkey: p, joined: 1700000000, msgs: 0 })) }));
+  for (const [cp, people] of Object.entries(roster || {})) store.setItem('trinityone.memhub.' + cp, JSON.stringify({ v: 3, since: 0, fullAt: 0, members: people.map(p => ({ pubkey: p, joined: 1700000000, msgs: 0 })) }));
   const body = [
     gateSource(src),
     fnBody(src, 'function toPub', 'toPub'),
@@ -136,6 +136,8 @@ function phone({ relays, activeChurch, followed, netdoc, who, roster, store: giv
     stmt(src, 'var _memHubs = ', '_memHubs'),
     fnBody(src, 'function _memHub(', '_memHub'),
     fnBody(src, 'function memberChurchPubs', 'memberChurchPubs'),
+    fnBody(src, 'function _isMember', '_isMember'),
+    fnBody(src, 'function _memHubClean', '_memHubClean'),
     fnBody(src, 'function _peerInChurch', '_peerInChurch'),
     fnBody(src, 'function dmSendRelays', 'dmSendRelays'),
     // G3 3.1: the REAL leave path's cleanup and the revoke helper it shares (lifted, not re-implemented)
