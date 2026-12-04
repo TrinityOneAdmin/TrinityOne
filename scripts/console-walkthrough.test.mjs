@@ -377,42 +377,18 @@ test('a step whose anchor is not on screen is skipped, never pointed at', () => 
 });
 
 // ── section tips ───────────────────────────────────────────────────────────────────────────────────────────
-test('POINT OF USE (L1): a wizard abandoned after its name step does not hold the section tips back for ever', () => {
-  // The owner named the church (the wizard publishes the name at its first step), then reloaded before Done: on
-  // this boot `newchurch` is still '1' and `wizard.done` is unset, and the wizard will not open over a named church.
-  const h = boot({ church: { name: 'Grace Church' } });
-  h.store.set('trinityone.steward.newchurch', '1');
-  assert.equal(tipOf(h.show()), null, 'a section tip showed in the moment before the wizard could open');
-  const t = h.timers.find(x => x.ms === 1800);
-  assert.ok(t, 'the dashboard no longer schedules the wizard decision — re-anchor this test');
-  t.fn();                                              // the decision: the church has a name, so no wizard
-  const tree = h.show();
-  assert.equal(find(tree, n => n.type === h.mod.StewSetupWizard).length, 0, 'premise: the wizard opened over a named church');
-  const tip = tipOf(tree);
-  assert.ok(tip, 'with no wizard coming, the Overview tip is still held back');
-  assert.ok(texts(tip).join(' ').includes(h.mod.STEW_TOUR_TIPS.overview.text));
-  assert.equal(bubble(tree), null, 'the tour auto-started for an abandoned wizard (owner, 2026-11-19: Help is enough)');
-});
+// DISABLED (cc3ce6ab): stewTourSectionTip() returns null, so the step-by-step tour is the only first-run guide.
+// The per-section tip tests were removed with it; this is the point-of-use check that none comes back.
 
-test('POINT OF USE: the first visit to a section shows its tip once; Got it dismisses it; a second boot shows nothing', () => {
+test('POINT OF USE: no section tip is drawn on a first visit to any section, for an owner or a helper', () => {
   const h = boot();
-  let tree = h.show();
-  const tip = tipOf(tree);
-  assert.ok(tip, 'Overview opened for the first time with no tip');
-  assert.ok(texts(tip).join(' ').includes(h.mod.STEW_TOUR_TIPS.overview.text));
-  press(tip, 'Got it');
-  assert.equal(tipOf(h.show()), null, 'Got it did not dismiss the tip');
-  const again = boot({ store: h.store });
-  assert.equal(tipOf(again.show()), null, 'the Overview tip came back on a second boot of the same device');
-});
-
-test('POINT OF USE: a section tip that was drawn but never dismissed comes back next time (seen = Got it, not shown)', () => {
-  // The tip is in-flow at the top of <main>, and <main> keeps its scroll across sections, so a steward scrolled
-  // down can open a section with its tip above the fold. Marking it seen when DRAWN would lose it unread.
-  const h = boot();
-  assert.ok(tipOf(h.show()), 'premise: Overview opened for the first time with no tip');
-  const again = boot({ store: h.store });
-  assert.ok(tipOf(again.show()), 'a tip drawn but never dismissed was spent: it did not come back');
+  assert.equal(tipOf(h.show()), null, 'the Overview showed a tip on first open');
+  for (const k of ['groups', 'rota']) {   // the sections this harness can draw without further stubs
+    assert.equal(tipOf(openSection(h, k)), null, 'the ' + k + ' section showed a tip on first open');
+  }
+  const d = helperBoot(['members']);
+  assert.equal(tipOf(d.show({ initial: 'groups' })), null, 'a helper opening a locked section got a tip');
+  assert.equal(tipOf(d.show({ initial: 'members' })), null, 'a helper opening Members got a tip');
 });
 
 test('no section tip while the tour is up, nor while a dialog is open', () => {
@@ -441,36 +417,7 @@ test('POINT OF USE: a section the church switched off gets no tip (the console s
   assert.ok(!h.mod.stewTourPlan(noGroups, {}).some(s => s.id === 'nav.groups'), 'a section missing from the nav kept its tour step');
 });
 
-test('POINT OF USE: a helper opening a locked section gets the locked tip, once', () => {
-  const h = boot({ delegate: true });
-  h.store.set('trinityone.steward.delegatebrief.helperpub', '1');   // welcome already seen
-  let tree = h.show({ initial: 'groups' });
-  const tip = tipOf(tree);
-  assert.ok(tip, 'a helper opened a locked section with no tip');
-  assert.ok(texts(tip).join(' ').includes('This part hasn’t been given to you.'), 'the locked tip is not the approved wording');
-  press(tip, 'Got it');
-  // a second locked section: the locked tip is spent
-  const rota = find(h.show({ initial: 'groups' }), n => n.type === 'button' && n.props['data-tour'] === 'nav-rota');
-  assert.equal(rota.length, 1, 'the wide nav has no data-tour anchor for Rota');
-  rota[0].props.onClick();
-  tree = h.show({ initial: 'groups' });
-  assert.equal(tipOf(tree), null, 'the locked tip showed a second time');
-});
 
-test('an owner never gets the locked tip; Manna never gets a tip; every named section has one', () => {
-  const h = boot();
-  const tip = h.mod.stewTourSectionTip;
-  assert.equal(tip('groups', { locked: true, delegate: false }), null);
-  assert.equal(tip('groups', { locked: true, delegate: true }).kind, 'locked');
-  assert.equal(tip('groups', { locked: true, delegate: true, seen: (k) => k === 'locked' }), null);
-  assert.equal(tip('manna', {}), null, 'Manna has a tip');
-  assert.equal(tip('manna', { locked: true, delegate: true }), null, 'Manna has a locked tip');
-  assert.deepEqual(Object.keys(h.mod.STEW_TOUR_TIPS).sort(),
-    ['calendar', 'checkin', 'finance', 'groups', 'meals', 'members', 'overview', 'resources', 'rooms', 'rota', 'settings']);
-  assert.equal(h.mod.STEW_TOUR_TIPS.meals.title, 'Care');
-  assert.equal(tip('rota', { seen: (k) => k === 'tip.rota' }), null, 'a seen tip showed again');
-  assert.equal(tip('rota', {}).kind, 'section');
-});
 
 test('the bubble stays inside a 16px gutter at phone width', () => {
   const h = boot();
@@ -483,40 +430,12 @@ test('the bubble stays inside a 16px gutter at phone width', () => {
 });
 
 // ── 2026-11-19 audit fixes ─────────────────────────────────────────────────────────────────────────────────
-test('POINT OF USE: with a store that refuses writes, "Got it" still dismisses a section tip for good', () => {
-  const h = boot({ failWrites: true });
-  let tip = tipOf(h.show());
-  assert.ok(tip, 'premise: Overview opened for the first time with no tip');
-  assert.equal(h.store.size, 0, 'premise: the store took a write it was meant to refuse');
-  press(tip, 'Got it');
-  for (let i = 0; i < 3; i++) assert.equal(tipOf(h.show()), null, 'the tip came back after Got it because its seen-flag could not be stored');
-});
 
 // The Members panel itself is not under test here (only the tip drawn above it): its own components are stubbed.
 const MEMBERS_STUBS = Object.fromEntries(['SkPill'].map(n => [n, Object.defineProperty(function () { return null; }, 'name', { value: n })]));
 const helperBoot = (caps) => { const h = boot({ delegate: true, helperCaps: caps, globals: MEMBERS_STUBS }); h.store.set('trinityone.steward.delegatebrief.helperpub', '1'); return h; };
 const tipText = (tree) => { const t = tipOf(tree); return t ? texts(t.kids || []).join(' ') : null; };
-test('POINT OF USE: a helper is told the helper words on the Settings tip; an owner the owner words', () => {
-  const T = boot().mod.STEW_TOUR_TIPS.settings;
-  assert.ok(T.helperText && T.helperText !== T.text, 'premise: Settings has no separate helper words');
-  const helper = tipText(helperBoot([]).show({ initial: 'settings' }));
-  assert.ok(helper, 'a helper opening Settings got no tip');
-  assert.ok(helper.includes('Some settings here belong to whoever holds the church key.'), 'the helper was not given the helper words: ' + helper);
-  assert.ok(!helper.includes(T.text), 'the helper was told the owner-only words');
-  const owner = tipText(boot().show({ initial: 'settings' }));
-  assert.ok(owner && owner.includes(T.text), 'the owner was not told the owner words');
-  assert.ok(!owner.includes(T.helperText), 'the owner was given the helper words');
-});
 
-test('POINT OF USE: a helper holding Members is told only what they can do on the Members tip', () => {
-  const T = boot().mod.STEW_TOUR_TIPS.members;
-  const helper = tipText(helperBoot(['members']).show({ initial: 'members' }));
-  assert.ok(helper, 'a helper with the members capability opened Members with no tip');
-  assert.ok(helper.includes('Approve new people.'), 'the helper was not given the helper words: ' + helper);
-  assert.ok(!/children|helpers/.test(helper), 'a helper was told they can mark children or add helpers (the relay refuses both)');
-  const owner = tipText(boot({ globals: MEMBERS_STUBS }).show({ initial: 'members' }));
-  assert.ok(owner && owner.includes(T.text), 'the owner was not told the owner words');
-});
 
 test('POINT OF USE: the tour\'s Settings and Help step tells a helper the helper words, an owner the owner words', () => {
   const stepText = (h) => {
@@ -581,77 +500,8 @@ test('the running tour does not hide behind ITSELF (stew-modal.jsx\'s real count
 
 // In the flow when <main> is at its top (the usual case): it pushes the section down and covers nothing in it. The
 // one exception — a section opened already scrolled, where it floats until <main> is back at its top — is the next test.
-test('the section tip is drawn in the flow of <main>, ahead of the section, when <main> is at its top — it does not sit over sign-ups or Approve', () => {
-  const h = boot();
-  const tree = h.show();
-  const main = find(tree, n => n.type === 'main' && n.props['data-tour'] === 'main')[0];
-  assert.ok(main, 'premise: no <main data-tour="main">');
-  const tip = tipOf(main);
-  assert.ok(tip, 'the Overview tip is not inside <main>');
-  const pos = (tip.props.style || {}).position;
-  assert.ok(pos !== 'fixed' && pos !== 'absolute', 'the tip is positioned over the page (' + pos + '), so it can cover what the section puts at its top');
-  // and it comes before the section in <main>: the Overview is drawn after it, so it is pushed down, not covered
-  const order = find(main, n => n === tip || (n.props && n.type && n.type.name === 'DashOverview'));
-  assert.equal(order[0], tip, 'the tip is not ahead of the Overview in <main>');
-  assert.equal(order.length, 2, 'premise: the Overview is not drawn in <main>');
-});
 
-test('POINT OF USE (P2): a section opened with <main> already scrolled gets a FLOATING tip; back at the top, it drops into the flow', () => {
-  const h = boot();
-  h.store.set('trinityone.steward.tour.churchpub.tip.overview', '1');   // Overview's tip already read
-  h.show();
-  h.state.mainTop = 300;                                // the steward has scrolled down Overview
-  const navBtn = (tree, label) => find(tree, n => n.type === 'button' && n.props['data-tour'] === 'nav-' + label)[0];
-  navBtn(h.state.tree, 'groups').props.onClick();       // and opens Groups: <main> keeps its scroll
-  let tree = h.show();
-  const floatHolder = find(tree, n => n.props && n.props['data-stew-tour-float'] === '1')[0];
-  assert.ok(floatHolder, 'a section opened scrolled drew its tip in the flow, above what is in view (out of sight; Chromium also moves the view by its height)');
-  assert.equal(floatHolder.props.style.position, 'sticky');
-  assert.equal(floatHolder.props.style.height, 0, 'the floating holder takes up height, so the page under it moves');
-  assert.ok(tipOf(floatHolder), 'the tip card is not inside the floating holder');
-  assert.equal(h.mainListeners.length, 1, 'a floating tip does not watch <main> for the return to the top');
-  // the steward scrolls back to the top: the tip goes into the flow, so it no longer covers the section's top
-  h.scrollMain(0);
-  tree = h.show();
-  assert.equal(find(tree, n => n.props && n.props['data-stew-tour-float'] === '1').length, 0, 'back at the top of <main>, the tip still floats over the section');
-  assert.ok(tipOf(tree), 'the tip went away instead of dropping into the flow');
-  // (the listener's removal is an effect cleanup, which the miniature React never runs — not provable here)
-  // CONTROL: at the top of <main> a section's tip is in the flow from the start
-  const g = boot();
-  const t0 = g.show();
-  assert.ok(tipOf(t0), 'premise: no Overview tip');
-  assert.equal(find(t0, n => n.props && n.props['data-stew-tour-float'] === '1').length, 0, 'a tip floated with <main> at its top');
-});
 
-test('POINT OF USE (P2, stage-4 audit): a tip never floats over the section\'s own top — a small offset docks it and puts <main> at its top', () => {
-  // The card cannot be measured here (no layout), so the room is STEW_TOUR_TIP_ROOM (160px); in a browser it is the
-  // card's measured height + 22px. The miniature React runs layout effects as ordinary effects, so ONE draw shows
-  // the float before it docks; a browser docks before it paints (a-settings-page-opens-at-its-top proves that).
-  const h = boot();
-  h.store.set('trinityone.steward.tour.churchpub.tip.overview', '1');
-  h.show();
-  h.state.mainTop = 20;                                   // a section opened just below its top
-  find(h.state.tree, n => n.type === 'button' && n.props['data-tour'] === 'nav-groups')[0].props.onClick();
-  h.show();
-  let tree = h.show();
-  assert.ok(tipOf(tree), 'premise: no Groups tip');
-  assert.equal(find(tree, n => n.props && n.props['data-stew-tour-float'] === '1').length, 0, 'at a 20px offset the tip floats over the top of the section');
-  assert.equal(h.state.mainTop, 0, 'docking at a small offset did not put <main> at its top');
-  // floating at 300, then a scroll back up that stops short of 0 (touch momentum) — still within the card's room
-  const g = boot();
-  g.store.set('trinityone.steward.tour.churchpub.tip.overview', '1');
-  g.show();
-  g.state.mainTop = 300;
-  find(g.state.tree, n => n.type === 'button' && n.props['data-tour'] === 'nav-groups')[0].props.onClick();
-  tree = g.show();
-  assert.ok(find(tree, n => n.props && n.props['data-stew-tour-float'] === '1').length, 'premise: at 300px the tip does not float');
-  g.scrollMain(200);                                      // still well down: stays floating
-  assert.ok(find(g.show(), n => n.props && n.props['data-stew-tour-float'] === '1').length, 'a scroll that stayed well down docked the tip');
-  g.scrollMain(50);                                       // stopped 50px short of the top
-  tree = g.show();
-  assert.equal(find(tree, n => n.props && n.props['data-stew-tour-float'] === '1').length, 0, 'stopping 50px from the top left the tip floating over the section\'s first cards');
-  assert.equal(g.state.mainTop, 0, 'docking did not put <main> at its top');
-});
 
 // ── 2026-11-22: the detailed tour — Overview card by card, then every section ───────────────────────────────
 // A nav with every optional section on (Check-in, Finance, Manna, Care), built by the console's own stewNav.
@@ -789,38 +639,14 @@ test('POINT OF USE: finishing the tour (Next to the end, then Done) spends every
   const h = boot();
   h.mod.stewTourStart('replay');
   h.show();
-  assert.equal(flagOf(h, 'tip.overview'), false, 'premise: a tip was spent before the tour finished');
   assert.equal(walk(h).length, 12, 'premise: the tour did not run to its end');
   for (const k of ['overview', 'groups', 'rota', 'calendar', 'rooms', 'resources', 'members', 'settings']) assert.ok(flagOf(h, 'tip.' + k), 'finishing the tour left the ' + k + ' tip unspent');
   assert.ok(flagOf(h, 'locked'), 'finishing the tour left the locked-section tip unspent');
   assert.equal(tipOf(h.show()), null, 'the Overview tip showed after the tour was finished');
   assert.equal(tipOf(openSection(h, 'groups')), null, 'the Groups tip showed after the tour was finished');
   assert.equal(tipOf(openSection(h, 'rota')), null, 'the Rota tip showed after the tour was finished');
-  // CONTROL, same route with no tour: opening Groups for the first time does show its tip
-  const c = boot();
-  c.store.set('trinityone.steward.tour.churchpub.tip.overview', '1');
-  c.show();
-  assert.ok(tipOf(openSection(c, 'groups')), 'premise: with no tour taken, Groups opened with no tip');
 });
 
-test('POINT OF USE: SKIPPING the tour spends no section tip — they still show, whether skipped at the first step or the last', () => {
-  const h = boot();
-  h.mod.stewTourStart('replay');
-  press(bubble(h.show()), 'Skip tour');
-  let tree = h.show();
-  assert.equal(bubble(tree), null, 'premise: Skip tour did not close the tour');
-  assert.deepEqual([...h.store.keys()].filter(k => /\.tip\.|\.locked$/.test(k)), [], 'skipping the tour spent a section tip');
-  assert.ok(tipOf(tree), 'after skipping the tour, the Overview tip did not show');
-  // skipped on the very last step: still a skip
-  const g = boot();
-  g.mod.stewTourStart('replay');
-  tree = g.show();
-  for (let i = 0; i < 40; i++) { if (find(bubble(tree), n => n.type === 'button' && label(n) === 'Done').length) break; press(bubble(tree), 'Next'); tree = g.show(); }
-  assert.equal(titleOf(bubble(tree)), 'Settings & Help', 'premise: did not reach the last step');
-  press(bubble(tree), 'Skip tour');
-  assert.equal(bubble(g.show()), null);
-  assert.deepEqual([...g.store.keys()].filter(k => /\.tip\.|\.locked$/.test(k)), [], 'skipping at the last step spent the section tips');
-});
 
 // Audit L4 (2026-11-22): a section LOCKED to a helper gets no tour step, so the tour has not covered it.
 test('POINT OF USE (L4): a helper finishing the tour spends the tips of the sections they were walked through, and keeps the tip of a locked one', () => {
@@ -835,26 +661,22 @@ test('POINT OF USE (L4): a helper finishing the tour spends the tips of the sect
   assert.ok(flagOf(h, 'tip.overview'), 'finishing the tour left the Overview tip unspent');
   for (const k of ['groups', 'rota', 'calendar', 'rooms', 'resources']) assert.equal(flagOf(h, 'tip.' + k), false, 'finishing the tour spent the tip of ' + k + ', a locked section the tour never showed');
   assert.ok(flagOf(h, 'locked'), 'finishing the tour left the locked-section tip unspent');
-  // so a helper later given that section still gets its tip, once: the same store, now holding Content
+  // tips are disabled (cc3ce6ab), so a helper later given that section is shown no tip either
   const later = boot({ delegate: true, helperCaps: ['members', 'content'], globals: MEMBERS_STUBS, store: h.store });
-  const tip = tipOf(later.show({ initial: 'groups' }));
-  assert.ok(tip, 'a helper given Groups after finishing the tour opened it with no tip');
-  assert.ok(texts(tip).join(' ').includes(later.mod.STEW_TOUR_TIPS.groups.text), 'the tip shown is not the Groups tip');
+  assert.equal(tipOf(later.show({ initial: 'groups' })), null, 'a helper given Groups after finishing the tour was shown a tip');
 });
 
-test('stewTourMarkTipsSeen spends the tip of every section in the nav, and the locked tip — and of no section outside it', () => {
+test('stewTourMarkTipsSeen writes the seen flag of every section in the nav, and the locked flag — and of no section outside it', () => {
   const h = boot({ delegate: true });
-  const seen = (k) => h.store.get('trinityone.steward.tour.churchpub.' + k) === '1';   // the flags as the store really holds them
-  const tip = h.mod.stewTourSectionTip;
+  const flag = (k) => h.store.get('trinityone.steward.tour.churchpub.' + k) === '1';   // the flags as the store really holds them
   const nav = fullNav(h).filter(n => n.key !== 'rota');   // a church with Rota switched off
   const keys = nav.map(n => n.key).filter(k => k !== 'manna');
-  for (const k of keys) assert.ok(tip(k, { seen }), 'premise: ' + k + ' has no tip before the tour');
-  assert.ok(tip('groups', { locked: true, delegate: true, seen }), 'premise: no locked tip before the tour');
+  for (const k of keys) assert.equal(flag('tip.' + k), false, 'premise: ' + k + ' was flagged before the tour');
   h.mod.stewTourMarkTipsSeen('churchpub', nav);
-  for (const k of keys) assert.equal(tip(k, { seen }), null, 'the ' + k + ' tip still shows after the tour');
-  assert.equal(tip('groups', { locked: true, delegate: true, seen }), null, 'the locked tip still shows after the tour');
-  // a section switched on AFTER the tour has no flag: its tip shows once (it is new to them)
-  assert.ok(tip('rota', { seen }), 'a section that was not in the nav had its tip spent');
+  for (const k of keys) assert.ok(flag('tip.' + k), 'the ' + k + ' flag is unset after the tour');
+  assert.ok(flag('locked'), 'the locked flag is unset after the tour');
+  // a section switched on AFTER the tour has no flag
+  assert.equal(flag('tip.rota'), false, 'a section that was not in the nav was flagged');
   // per church: another church's flags are untouched
   assert.ok(![...h.store.keys()].some(k => !k.startsWith('trinityone.steward.tour.churchpub.')), 'marking wrote outside this church\'s flags');
 });
