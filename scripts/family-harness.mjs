@@ -168,7 +168,7 @@ export function memberBoot(parent, storage, opts = {}) {
     publishSetFor: () => relays, relaysForChurch: () => relays, churchRelays: () => relays,
     _publishAny: async (_r, evt) => (opts.publish || realPublish(relays))(evt),
     pool,
-    profiles: {}, _k0Seen: new Set(), _needAuth: false,
+    profiles: {}, _k0Seen: new Set(), _nameHubOpened: new Set(), _needAuth: false,
     _docsHubs: new Map(), _hubSince: () => 0, _hubEosed: () => {}, _docsHubSaveSoon: () => {},
     _featureFailed: (...a) => { events.push({ type: 'feature-failed', detail: a }); },
     window: { Fellowship: { myProfile: null }, dispatchEvent(ev) { events.push(ev); return true; } },

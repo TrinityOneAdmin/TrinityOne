@@ -152,7 +152,7 @@ test('T-A 2: the members hub — a cancelled full fetch does not stop the ten-da
   assert.ok(!anon.some(e => dOf(e) === 'trinityone/member:' + cp), 'member: docs are served to an anonymous reader — this case is void here and belongs in T-B');
   // a warm phone whose daily full is due: cursor recent, last full two days ago
   const storage = memStorage();
-  storage.setItem('trinityone.memhub.' + cp, JSON.stringify({ v: 2, since: nowS() - 60, fullAt: nowS() - 2 * 86400, members: [] }));
+  storage.setItem('trinityone.memhub.' + cp, JSON.stringify({ v: 3, since: nowS() - 60, fullAt: nowS() - 2 * 86400, members: [] }));
   const app = memberApp({ me: ruth, relays: [URL_], holdAuth: true, storage });
   let list = null;
   const sub = () => app.api.subscribeChurchMembers(cp, (m) => { list = m; });
@@ -236,16 +236,16 @@ test('T-A 8: a hub saved without `v` does one full fetch on first open; one save
   assert.ok(await until(() => a.docsHub(cp).fullAt >= nowS() - 5 && a.memHub(cp).fullAt >= nowS() - 5, 8000), 'both fulls were answered');
   await sleep(1000);   // the 800 ms saves
   assert.equal((a.persisted('trinityone.docshub.' + cp) || {}).v, 2, 'the docs hub save writes v:2');
-  assert.equal((a.persisted('trinityone.memhub.' + cp) || {}).v, 2, 'the members hub save writes v:2');
+  assert.equal((a.persisted('trinityone.memhub.' + cp) || {}).v, 3, 'the members hub save writes v:3');
   offD(); offM(); await sleep(100); a.clean(); a.close();
   // with v:2 and a recent full: incremental, as before
   const cur = memStorage();
   cur.setItem('trinityone.docshub.' + cp, JSON.stringify({ v: 2, since: nowS() - 60, fullAt: fresh, events: [] }));
-  cur.setItem('trinityone.memhub.' + cp, JSON.stringify({ v: 2, since: nowS() - 60, fullAt: fresh, members: [] }));
+  cur.setItem('trinityone.memhub.' + cp, JSON.stringify({ v: 3, since: nowS() - 60, fullAt: fresh, members: [] }));
   const b = memberApp({ me: ruth, relays: [URL_], storage: cur });
   const offD2 = b.api.subscribeChurchDevotionals(cp, () => {});
   const offM2 = b.api.subscribeChurchMembers(cp, () => {});
   assert.ok(!isFull(b.hubReqs(cp)[0]), 'docs hub saved with v:2: incremental');
-  assert.ok(!isFull(b.memReqs(cp)[0]), 'members hub saved with v:2: incremental');
+  assert.ok(!isFull(b.memReqs(cp)[0]), 'members hub saved with v:3: incremental');
   await sleep(300); offD2(); offM2(); await sleep(100); b.clean(); b.close();
 });

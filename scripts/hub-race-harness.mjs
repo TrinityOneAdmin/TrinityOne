@@ -101,6 +101,7 @@ export function memberApp(opts) {
         publishSealedName: async (cp, nm) => { published.push({ cp, nm, ring: (t._nameKeys.get(cp) || []).length, at: Date.now() }); return true; },
       },
       dispatchEvent() { return true; },
+      addEventListener() {}, removeEventListener() {},
     },
     CustomEvent: class { constructor(ty, o) { this.type = ty; this.detail = o && o.detail; } },
     // the signer's surroundings: a member who needs auth, on a relay the admission gate has proved
@@ -123,7 +124,10 @@ export function memberApp(opts) {
     _openSealedName: () => false, _replaySealedNames: () => {}, _noteReseat: () => {}, _maybeRebuildFamily: () => {},
     _featureFailed: (where, d, err) => { failures.push(where + ' ' + d + ': ' + (err && err.message)); },
     loadDocCache: () => [], saveDocCache: () => {}, scheduleVisible: (a) => a, scheduleNextReveal: () => null,
-    loadMembersCache: () => [], saveMembersCache: () => {}, _superseded: () => false, profiles: {}, saveProfiles: () => {},
+    loadMembersCache: () => [], saveMembersCache: () => {}, _superseded: () => false,
+    // the People directory now hides a member with no name and no chat (75408574); these rigs test WHICH documents are
+    // fetched, not names, so every member reads as named. `has` stays honest, so 'have we asked' logic is unaffected.
+    profiles: new Proxy({}, { get: (o, k) => (k in o ? o[k] : (typeof k === 'string' ? { name: 'Member' } : undefined)) }), saveProfiles: () => {},
     _noPhoto: new Set(), pubSet: (a) => new Set(a || []), _sgSelf: null,
     console: { error: (...a) => failures.push('console.error ' + a.map(String).join(' ')), warn() {}, log() {} },
     // announceMembership's surroundings (opts.announce). The TRANSPORT is a stub, but it is the shipped rule:
@@ -145,7 +149,7 @@ export function memberApp(opts) {
     fn('_pickWinner'), fn('_reduceVersions'), fn('_seedFromCache'), fn('_absorbById'), fn('_tombstoneTargets'), fn('_forgetById'), fn('_reduceAll'),
     fn('_ingestNameKey'), fn('_ringId'),
     fn('_docsHubSaveNow'), fn('_docsHubSaveSoon'), fn('_docsHub'), fn('_docsHubOpen'), fn('_onChurchDocs'), fn('refetchChurchDocs'),
-    fn('_memHubSaveNow'), fn('_memHubSaveSoon'), fn('_memHub'), fn('_memHubOpen'), fn('_onChurchMembers'),
+    fn('_isMember'), fn('_memHubClean'), fn('_memHubSaveNow'), fn('_memHubSaveSoon'), fn('_memHub'), fn('_memHubOpen'), fn('_onChurchMembers'),
     fn('_noteAuthAccepted'), fn('reconnectAll'),
     // the shared "the relay now counts us" refull (2026-11-19) — lifted only if the bundle has it, so the Step 0
     // tests run against the bundle from before it existed

@@ -193,7 +193,7 @@ function phone({ relays, canonical, pins, activeChurch, followed, netdoc, who })
     _native: false, _staticHost: false, _loc: null,
     normalizeURL, verifyEvent, finalizeEvent, CustomEvent: Ev,
     decode: nip19decode, nip19decode, performance, normalizeURL2: normalizeURL,
-    _noteSendResult: () => {}, _checkIfBlocked: () => {}, _notePhotoPolicy: () => {},
+    _noteSendResult: () => {}, _ensureCrossChurchNames: () => {}, _checkIfBlocked: () => {}, _notePhotoPolicy: () => {},
     _recoverOwnProfile: () => {}, _churchPhotosOff: () => false, _myPhotoReset: () => false, _stripPhoto: (p, av) => av, _pubReason: () => '', PROFILE_KEY: 'trinityone.profile', setTimeout, saveProfiles: () => {}, _resendMembershipToNewBoxes: async () => {},
     sk: me.sk, pub: me.pub,
   });
