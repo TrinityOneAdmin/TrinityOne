@@ -17,7 +17,7 @@ audit). Headline: the encryption itself is strong and modern; the real exposure 
 **Fixed on `sec/tier1-dep-hygiene-2026-12`:**
 - `ws` 8.21.0 → 8.23.1 — HIGH memory-exhaustion DoS in the relay's WebSocket engine (GHSA-37g9-w4hg-h9qr).
   Direct dep, in-range (`^8.21.0`) same-major bump. The relay is the security boundary, so this mattered.
-- `@capacitor/android` + `@capacitor/ios` 6.2.1 → 6.2.4 — CRITICAL: remote content loadable at the app
+- `@capacitor/core` + `@capacitor/android` + `@capacitor/ios` 6.2.1 → 6.2.4 — CRITICAL: remote content loadable at the app
   origin via the internal CapacitorHttp proxy (GHSA-rvm3-566m-v7fv). CapacitorHttp is enabled and load-bearing
   (`engine.js` gateway fetch), so applicable. Same-major patch; device-verify before merge.
 - Dead `nip04encrypt` import removed from fellowship + steward (NIP-04 is retired for sending; NIP-44 only).
