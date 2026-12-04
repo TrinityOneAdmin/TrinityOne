@@ -57,29 +57,34 @@ function room(events, store = new Map()) {
   return { render, store };
 }
 
-test('member: >1 event shows a chevron; it folds to "3 events · next Sun 4 Oct" and unfolds again', () => {
+// The member app's DEFAULT is now FOLDED (commit 3d0865d5, 2026-12-02, "default pinned events list to collapsed in
+// group chat"); the console strip is still default OPEN. The "(default OPEN ...)" comment above evOpenKey in
+// app/screens-chat.jsx is stale. An explicit choice is remembered either way.
+test('member: >1 event starts folded to "3 events · next Sun 4 Oct", unfolds, and folds again', () => {
   const r = room(EVS);
   let t = r.render();
   assert.equal(chev(t).length, 1, 'no chevron on a card with three events');
-  assert.match(all(t), /Pizza night/, 'default is open');
-  assert.equal(summary(t).length, 0);
-  chev(t)[0].props.onClick();
-  t = r.render();
-  assert.equal(summary(t).length, 1, 'folding did not show the summary');
+  assert.equal(summary(t).length, 1, 'default is folded');
   assert.match(texts(summary(t)[0]).join(''), /^3 events · next Sun 4 Oct$/);
-  assert.doesNotMatch(all(t), /Pizza night|Quiz/, 'the events are still listed while folded');
+  assert.doesNotMatch(all(t), /Pizza night|Quiz/, 'the events are listed while folded');
   assert.match(all(t), /UPCOMING IN THIS GROUP/, 'the header must stay');
   chev(t)[0].props.onClick();
   t = r.render();
   assert.match(all(t), /Pizza night/, 'unfolding did not bring the events back');
+  assert.equal(summary(t).length, 0);
+  chev(t)[0].props.onClick();
+  t = r.render();
+  assert.equal(summary(t).length, 1, 'folding again did not show the summary');
+  assert.doesNotMatch(all(t), /Pizza night|Quiz/);
 });
 
-test('member: the fold is remembered per room', () => {
+test('member: the choice is remembered per room (unfolded stays unfolded on a fresh mount)', () => {
   const store = new Map();
   const a = room(EVS, store);
-  chev(a.render())[0].props.onClick();
+  chev(a.render())[0].props.onClick();               // default folded -> open it
   const again = room(EVS, store).render();          // a fresh mount of the same room
-  assert.equal(summary(again).length, 1, 'the folded state was not remembered');
+  assert.equal(summary(again).length, 0, 'the unfolded state was not remembered');
+  assert.match(all(again), /Pizza night/);
   assert.deepEqual([...store.keys()], ['trinityone.groupEvOpen.g1']);
 });
 
