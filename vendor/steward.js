@@ -23221,7 +23221,8 @@ zoo`.split("\n");
       "trinityone/reseat:",
       "trinityone/careteam:",
       "trinityone/meals-settings",
-      "trinityone/carereqstatus:"
+      "trinityone/carereqstatus:",
+      "trinityone/planning:"
     ]),
     // carried with the skip part RE-MADE under the church (owner answer g): a need's skip secret is sealed to its AUTHOR,
     // so a verbatim church copy would break the recipient's "I don't need help that day". Days already marked are forgotten.
