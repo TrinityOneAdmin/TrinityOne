@@ -38,7 +38,7 @@ async function bannerFor(variant, m) {
   const fr = fakeReact();
   const { window } = fakeBrowser({ Steward: fakeSteward({ hasKey: false }) });
   let answered; const ready = new Promise((r) => { answered = r; });
-  window.Capacitor = { isNativePlatform: () => true, Plugins: { App: { getInfo: async () => ({ version: '0.9.50', build: '100' }) } } };
+  window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android', Plugins: { App: { getInfo: async () => ({ version: '0.9.50', build: '100' }) } } };
   window.fetch = async () => { answered(); return { ok: true, json: async () => m }; };
   window.Icon = (props) => fr.React.createElement('span', props);
   const mods = loadConsole({ React: fr.React, window, expr: '{ UpdateBanner }', files: ['app/update-check.jsx'] });
