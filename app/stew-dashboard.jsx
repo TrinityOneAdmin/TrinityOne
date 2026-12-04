@@ -15527,18 +15527,19 @@ function DashBackup() {
           <span style={{ color: 'var(--ink-3)', fontSize: 12, fontWeight: 600 }}>{restoreOpen ? 'Hide' : 'Open'}</span>
         </div>
         {restoreOpen ? (
-          <div style={{ marginTop: 12 }}>
+          <div style={{ marginTop: 12, opacity: restoreBusy ? 0.7 : 1 }} aria-busy={restoreBusy || undefined}>
+            {restoreBusy ? <div role="status" style={{ fontSize: 13, fontWeight: 700, color: 'var(--clay-ink)', marginBottom: 10 }}>Restoring… {restoreProg && restoreProg.phase === 'media' && restoreProg.total ? 'media ' + restoreProg.done + ' of ' + restoreProg.total : 'importing records'}. Keep this page open.</div> : null}
             <div style={{ fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.55, marginBottom: 12 }}>Load a backup file to rebuild this church’s data — into <b>this</b> relay (recover after a loss) or <b>another</b> relay (set up a spare, or move). Encrypted backups open with your church key automatically.</div>
             <input id="restoreFileInput" type="file" accept=".json,.jsonl,.zip,.tone-backup,application/json,application/zip" onChange={onPickRestore} style={{ display: 'none' }} />
-            <button onClick={() => document.getElementById('restoreFileInput').click()} className="sk-btn" style={{ padding: '9px 14px', fontSize: 13 }}>{restoreFile ? '✓ ' + restoreFile.name : 'Choose backup file…'}</button>
+            <button onClick={() => document.getElementById('restoreFileInput').click()} disabled={restoreBusy} className="sk-btn" style={{ padding: '9px 14px', fontSize: 13 }}>{restoreFile ? '✓ ' + restoreFile.name : 'Choose backup file…'}</button>
             {restoreFile ? (
               <div style={{ marginTop: 12 }}>
                 <div style={{ ...seg, marginBottom: 10 }}>
                   {[['this', 'This relay'], ['other', 'Another relay']].map(([k, label]) => (
-                    <button key={k} onClick={() => setRestoreTarget(k)} style={{ padding: '7px 13px', borderRadius: 8, border: 'none', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12.5, background: restoreTarget === k ? 'var(--clay)' : 'transparent', color: restoreTarget === k ? '#fff' : 'var(--ink-2)' }}>{label}</button>
+                    <button key={k} onClick={() => setRestoreTarget(k)} disabled={restoreBusy} style={{ padding: '7px 13px', borderRadius: 8, border: 'none', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 12.5, background: restoreTarget === k ? 'var(--clay)' : 'transparent', color: restoreTarget === k ? '#fff' : 'var(--ink-2)' }}>{label}</button>
                   ))}
                 </div>
-                {restoreTarget === 'other' ? <input value={restoreUrl} onChange={(e) => setRestoreUrl(e.target.value)} placeholder="https://other-relay.example" spellCheck={false} autoCapitalize="none" style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px', borderRadius: 9, border: '1px solid var(--line)', background: 'var(--surface-2)', color: 'var(--ink)', fontSize: 13, marginBottom: 10 }} /> : null}
+                {restoreTarget === 'other' ? <input value={restoreUrl} onChange={(e) => setRestoreUrl(e.target.value)} disabled={restoreBusy} placeholder="https://other-relay.example" spellCheck={false} autoCapitalize="none" style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px', borderRadius: 9, border: '1px solid var(--line)', background: 'var(--surface-2)', color: 'var(--ink)', fontSize: 13, marginBottom: 10 }} /> : null}
                 <button onClick={doRestore} disabled={restoreBusy} aria-disabled={_metaChurchOnly || undefined} title={_metaChurchOnly ? BACKUP_EXPORT_OWNER_ONLY : undefined} className={'sk-btn ' + (_metaChurchOnly ? 'sk-btn--ghost' : 'sk-btn--clay')} style={{ padding: '10px 16px', fontSize: 13.5, opacity: _metaChurchOnly ? 0.6 : 1, cursor: _metaChurchOnly ? 'not-allowed' : 'pointer' }}>{_metaChurchOnly ? <Icon name="lock" size={14} color="currentColor" /> : null}{restoreBusy ? (restoreProg && restoreProg.phase === 'media' ? 'Restoring media ' + restoreProg.done + '/' + restoreProg.total + '…' : 'Importing records…') : 'Restore this backup'}</button>
               </div>
             ) : null}
