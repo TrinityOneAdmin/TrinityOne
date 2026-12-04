@@ -267,7 +267,8 @@ async function pressConfirm({ guardiansNow, sgNow, actingChurch = '' }) {
     blockedNow: [], taken: false,
     rostersNow: [], rotasNow: [], careTeamIdNow: '',
     setBusy: () => {}, setErr: (e) => errs.push(e), setRes: () => {}, setDone: () => {},
-    window: { Steward: { actingChurch, reseatMember: async (a, b, o) => { seen.push({ a, b, o }); return {}; } }, useStewardMembers: () => [] },
+    _allMembers: [],
+    window: { Steward: { actingChurch, reseatMember: async (a, b, o) => { seen.push({ a, b, o }); return {}; } } },
   };
   const key = '__blindreseat_' + Math.random().toString(36).slice(2);
   globalThis[key] = globals;

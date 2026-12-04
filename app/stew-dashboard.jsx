@@ -8423,6 +8423,7 @@ function ReseatModal({ member, memberName: memberNameNow, realName: realNameNow,
   // A re-seat is a SEAT MOVING, and everything attached to the seat has to move with it — the child marking,
   // the youth clearance, the parent link, and the record the member's own phone reads. Those lists live in
   // the console's subscriptions, so they are read here and handed to the engine, which owns the ordering.
+  const _allMembers = window.useStewardMembers ? window.useStewardMembers() : [];
   const sgNow = window.useStewardSafeguard ? window.useStewardSafeguard() : { minors: [], approved: [], expiry: {} };
   const _gdCheckin = window.useStewardGuardians ? window.useStewardGuardians() : { links: {}, closed: {} };
   const guardiansNow = _gdCheckin.links || {};
@@ -8489,7 +8490,7 @@ function ReseatModal({ member, memberName: memberNameNow, realName: realNameNow,
       // while the church still showed two of them; this order fails the safer way round.
       // KEEP THE RESULT. Every write in there can be refused without throwing, and this screen makes claims
       // about all of them — including the stolen-phone block, which it never mentioned at all.
-      const _oldM = (window.useStewardMembers ? window.useStewardMembers() : []).find(m => m.pubkey === member) || {};
+      const _oldM = _allMembers.find(m => m.pubkey === member) || {};
       const r = await window.Steward.reseatMember(member, newPub, {
         name: _oldM.name || realName || '', picture: _oldM.picture || '', about: _oldM.about || '', pinnedVerse: _oldM.pinnedVerse || null, av: (_oldM.av && _oldM.av.kind) ? _oldM.av : null,
         reseats, admitted: admittedList,

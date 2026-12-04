@@ -228,7 +228,8 @@ test('THE SCREEN HANDS THE ENGINE THE LIVE GUARDIAN MAP — without it none of t
     blockedNow: [], taken: false,
     rostersNow: [], rotasNow: [], careTeamIdNow: '',
     setBusy: () => {}, setErr: () => {}, setRes: () => {}, setDone: () => {},
-    window: { Steward: { reseatMember: async (a, b, o) => { seen.push({ a, b, o }); return {}; } }, useStewardMembers: () => [] },
+    _allMembers: [],
+    window: { Steward: { reseatMember: async (a, b, o) => { seen.push({ a, b, o }); return {}; } } },
   };
   const keys = Object.keys(globals);
   globalThis.__reseatconfirm = globals;

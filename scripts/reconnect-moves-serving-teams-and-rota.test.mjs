@@ -55,12 +55,11 @@ async function reconnect({ rosters = [], rotas = [], careTeamId = '', refuse = (
   Steward.reseatMember = (...a) => engine.reseatMember(...a);
   const window = {
     Steward, StewardMeals,
-    useStewardMembers: () => [],
     useStewardRosters: () => rosters, useStewardRotas: () => rotas,
     useMealsSettings: () => ({ adminGroupId: careTeamId }),
   };
-  const result = await new Function('window', 'member', 'newPub', 'realName', 'reseats', 'admittedList', 'sgNow', 'blockedNow', 'taken',
-    `return (async () => { ${DIALOG}\n return r; })();`)(window, OLD, NEW, '', [], [OLD], { minors: [], approved: [] }, [], false);
+  const result = await new Function('window', 'member', 'newPub', 'realName', 'reseats', 'admittedList', 'sgNow', 'blockedNow', 'taken', '_allMembers',
+    `return (async () => { ${DIALOG}\n return r; })();`)(window, OLD, NEW, '', [], [OLD], { minors: [], approved: [] }, [], false, []);
   return { wrote, result };
 }
 

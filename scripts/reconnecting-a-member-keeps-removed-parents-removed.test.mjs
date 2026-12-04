@@ -44,9 +44,9 @@ async function reconnect(guardianDoc, member = P, newPub = P2, minors = [C]) {
   Steward.setGuardians = async (links, closed) => { saved.push({ links, closed }); return true; };
   const engine = new Function('toPubHex', 'now', 'window', `return { ${RESEAT} };`)((p) => p, () => 1000, { Steward });
   Steward.reseatMember = (...a) => engine.reseatMember(...a);
-  const window = { Steward, useStewardGuardians: () => guardianDoc, useStewardMembers: () => [] };
-  await new Function('window', 'member', 'newPub', 'realName', 'reseats', 'admittedList', 'sgNow', 'blockedNow', 'taken',
-    `return (async () => { ${DIALOG}\n return r; })();`)(window, member, newPub, '', [], [P, C, C2, R], { minors, approved: [] }, [], false);
+  const window = { Steward, useStewardGuardians: () => guardianDoc };
+  await new Function('window', 'member', 'newPub', 'realName', 'reseats', 'admittedList', 'sgNow', 'blockedNow', 'taken', '_allMembers',
+    `return (async () => { ${DIALOG}\n return r; })();`)(window, member, newPub, '', [], [P, C, C2, R], { minors, approved: [] }, [], false, []);
   return saved.at(-1);
 }
 
