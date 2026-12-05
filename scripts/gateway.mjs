@@ -4244,6 +4244,7 @@ function displayName(pubkey) {
 // fire a closed-app push for a new chat message: 1:1 DMs (to the recipient) and broadcast/announcement
 // posts (to every member). Ordinary group chatter is intentionally NOT pushed — the in-app Community
 // dot already covers it; only personal DMs and church announcements escalate to a phone notification.
+const WRAP_PUSH = process.env.RELAY_WRAP_PUSH === '1';   // see maybePushMessage: the 1059 server push is off while kind-4 still pushes
 function maybePushMessage(evt, authedHex) {
   try {
     // NIP-17 GIFT WRAP (1059). The wrap's author is a RANDOM one-time key and its only readable fact is the p-tag, so there is
@@ -4254,7 +4255,11 @@ function maybePushMessage(evt, authedHex) {
     //     writing to myself", which must never ring my own phone. Unauthed (no authedHex) pushes anyway: fail toward notify.
     //   * Only reached from the accept/store path (the call site is after store.put and the refusals, incl. the minor<->adult
     //     R1 write gate and the rate limit). A synced/imported wrap never passes through here, so it never pushes.
+    //   * PHASE 1: OFF BY DEFAULT. Every message still carries its kind-4 twin, which pushes (below). Pushing the wrap as well
+    //     would ring the phone twice per message, and the relay cannot coalesce them (it cannot tell a wrap's sender, so the tags
+    //     differ). Set RELAY_WRAP_PUSH=1 when kind-4 retires; this branch is then the only notification.
     if (evt.kind === 1059) {
+      if (!WRAP_PUSH) return;
       const target = wrapRecipientHex(evt);
       if (!target) return;
       if (authedHex && String(authedHex).toLowerCase() === target) return;

@@ -43,9 +43,9 @@ const key = () => { const sk = generateSecretKey(); return { sk, pub: getPublicK
 const church = key(), A = key(), B = key(), C = key();
 
 // ── relay push: maybePushMessage lifted from the gateway ────────────────────────────────────────────────
-function pushRelay(src = GW) {
+function pushRelay(src = GW, wrapPush = true) {
   const sent = [];
-  const scope = { toHexPub: (x) => String(x).toLowerCase(), pushTo: (who, payload, cat) => sent.push({ who, payload, cat }), gidOf: () => '', BROADCAST: new Set(), npubEncode };
+  const scope = { WRAP_PUSH: wrapPush, toHexPub: (x) => String(x).toLowerCase(), pushTo: (who, payload, cat) => sent.push({ who, payload, cat }), gidOf: () => '', BROADCAST: new Set(), npubEncode };
   const names = Object.keys(scope);
   const fn = new Function(...names, fnBody(src, 'function wrapRecipientHex(', 'wrapRecipientHex') + '\n' + fnBody(src, 'function maybePushMessage(', 'maybePushMessage') + '\nreturn maybePushMessage;')(...names.map(k => scope[k]));
   return { fn, sent };
@@ -71,6 +71,18 @@ test('relay push: the sender\'s OWN self-copy wrap (authed publisher === recipie
   r.fn(wrapTo(B.pub), null);
   assert.equal(r.sent.length, 1, 'fail toward notify when the publisher is not authed');
 });
+test('relay push, FLAG OFF (the Phase 1 default): a stored 1059 produces NO push while its kind-4 twin pushes once — never two notifications', () => {
+  assert.match(GW, /const WRAP_PUSH = process\.env\.RELAY_WRAP_PUSH === '1';/, 'the default must be off unless RELAY_WRAP_PUSH=1');
+  const r = pushRelay(GW, false);
+  r.fn(wrapTo(B.pub), A.pub); r.fn(kind4(A, B.pub), A.pub);
+  assert.equal(r.sent.length, 1, 'double notification: ' + JSON.stringify(r.sent.map(s => s.payload.tag)));
+  assert.equal(r.sent[0].payload.url, '/?tab=chat&dm=' + A.pub, 'the one push is the kind-4 one');
+});
+test('relay push, FLAG ON: the 1059 pushes the generic sender-free notice and the self-copy is still suppressed', () => {
+  const r = pushRelay(GW, true);
+  r.fn(wrapTo(B.pub), A.pub); r.fn(wrapTo(A.pub), A.pub);
+  assert.equal(r.sent.length, 1); assert.equal(r.sent[0].who, B.pub); assert.equal(r.sent[0].payload.url, '/?tab=chat');
+});
 test('relay push: a kind-4 still produces its existing push (deep link + tag unchanged)', () => {
   const r = pushRelay(); const e = kind4(A, B.pub);
   r.fn(e, A.pub);
@@ -85,6 +97,10 @@ test('SABOTAGE relay push: delete the 1059 branch, or the self-copy guard, and t
   assert.notEqual(noBranch, GW);
   const a = pushRelay(noBranch); a.fn(wrapTo(B.pub), A.pub);
   assert.equal(a.sent.length, 0, 'sabotaged: the wrap should no longer push (test would catch it)');
+  const gate = 'if (!WRAP_PUSH) return;'; assert.equal(fnSrc.split(gate).length, 2);
+  const noGate = GW.replace(fnSrc, fnSrc.replace(gate, ''));
+  const c = pushRelay(noGate, false); c.fn(wrapTo(B.pub), A.pub); c.fn(kind4(A, B.pub), A.pub);
+  assert.equal(c.sent.length, 2, 'sabotaged: without the gate a message pushes twice (the flag-off test would catch it)');
   const g = 'if (authedHex && String(authedHex).toLowerCase() === target) return;'; assert.equal(fnSrc.split(g).length, 2);
   const noGuard = GW.replace(fnSrc, fnSrc.replace(g, ''));
   const b = pushRelay(noGuard); b.fn(wrapTo(A.pub), A.pub);
