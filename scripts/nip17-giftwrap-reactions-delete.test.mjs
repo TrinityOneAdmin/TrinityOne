@@ -27,7 +27,8 @@ const now = () => Math.floor(Date.now() / 1000);
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const key = () => { const sk = generateSecretKey(); return { sk, pub: getPublicKey(sk) }; };
 const church = key();
-const A = key(), B = key(), X = key();   // A, B: adults of church C. X: an adult of NO church C (a stranger to it)
+const A = key(), B = key(), X = key(), Mn = key();   // Mn: a young person of church C; A is on C's cleared-adults list (so A<->Mn kind-4 is allowed, wraps are not)
+void 0;   // A, B: adults of church C. X: an adult of NO church C (a stranger to it)
 let relay = null, dataDir = null;
 
 // ── the real relay ──────────────────────────────────────────────────────────────────────────────────────────
@@ -54,6 +55,9 @@ before(async () => {
   while (Date.now() - t0 < 25000) { try { if ((await fetch(`http://127.0.0.1:${PORT}/status`)).ok) break; } catch {} await sleep(150); }
   const w = await rawConn();
   for (const who of [A, B]) assert.equal((await rawPublish(w, doc(who, D.MEMBER + church.pub, { joined: now() }))).ok, true, 'fixture: member join');
+  assert.equal((await rawPublish(w, doc(Mn, D.MEMBER + church.pub, { joined: now() }))).ok, true, 'fixture: minor joins');
+  assert.equal((await rawPublish(w, doc(church, D.MINORS + church.pub, { pubkeys: [Mn.pub] }))).ok, true, 'fixture: minors list');
+  assert.equal((await rawPublish(w, doc(church, D.APPROVED + church.pub, { pubkeys: [A.pub] }))).ok, true, 'fixture: A is cleared');
   assert.equal((await rawPublish(w, doc(church, D.JOINPOLICY + church.pub, { approval: false }))).ok, true, 'fixture: join policy');
   w.close(); await sleep(600);
 });
@@ -186,7 +190,7 @@ const bareRx = (who, target, peer, emoji) => finalizeEvent({ kind: 7, created_at
 const bareOnRelay = async (who, from, to) => (await rawRead(who, { kinds: [7], authors: [from.pub], '#p': [to.pub] }));
 
 // ── M4: reactions ───────────────────────────────────────────────────────────────────────────────────────────
-test('REACTION round trip via a wrap: B sees A\'s reaction on the right message; the stored reaction reveals NO reactor and NO edge; no bare kind-7 is sent', async () => {
+test('REACTION round trip via a wrap: B sees A\'s reaction on the right message; the stored reaction WRAP reveals NO reactor and NO edge; the bare delivery leg is also sent and BOTH fold into ONE reaction', async () => {
   const a = phone(A), b = phone(B);
   const e1 = await a.F.sendDM(B.pub, 'rx target one'); await e1._wraps;
   const e2 = await a.F.sendDM(B.pub, 'rx decoy two'); await e2._wraps;
@@ -207,8 +211,13 @@ test('REACTION round trip via a wrap: B sees A\'s reaction on the right message;
     assert.deepEqual(w.tags, [['p', A.pub]], 'recipient p-tag only — no reactor, no edge');
     assert.ok(!JSON.stringify(w).includes(B.pub), 'the reactor\'s key appears nowhere in the stored wrap');
   }
-  assert.equal((await bareOnRelay(B, B, A)).filter(e => e.content === '👍').length, 0, 'NO bare kind-7 (author B, p A) exists for this reaction: the edge is not leaked');
-  assert.ok(!b.sc.sent.some(e => e.kind === 7), 'the client never put a bare kind-7 on the wire');
+  // DOUBLE SEND: the bare kind-7 is the delivery leg (no new edge: the kind-4 already exposes this thread). Both legs fold into ONE reaction.
+  assert.equal((await bareOnRelay(B, B, A)).filter(e => e.content === '👍').length, 1, 'the bare kind-7 delivery leg is on the relay');
+  assert.equal(b.sc.sent.filter(e => e.kind === 7).length, 1, 'exactly one bare kind-7 put on the wire');
+  assert.equal(stored.filter(x => x.r.content === '👍').length, 1, 'and exactly one wrapped reaction for the peer');
+  await sleep(1200);   // let BOTH legs reach A
+  for (const m of ta.msgs.filter(m => m.content === 'rx target one')) assert.ok(m.reactions.length <= 1, 'TWO LEGS RENDERED AS TWO REACTIONS: ' + JSON.stringify(m.reactions));
+  assert.deepEqual(lastOf(ta, 'rx target one').reactions, ['👍'], 'exactly ONE reaction after both legs');
   ta.un(); tb.un(); a.close(); b.close();
 });
 
@@ -293,7 +302,8 @@ test('SELF-REACTION visible: the reactor\'s own reaction shows (myReaction) on a
   const e1 = await a.F.sendDM(B.pub, 'rx self eight'); await e1._wraps;
   const tb = thread(b, A.pub); const mB = await until(() => lastOf(tb, 'rx self eight'));
   await b.F.reactDM(A.pub, mB.id, '😮');
-  assert.equal((await bareOnRelay(B, B, A)).filter(e => e.content === '😮').length, 0, 'no bare kind-7 for this reaction');
+  // the SELF-WRAP is stored for the day kind-7 retires (until then B's own bare kind-7 also reaches this device, so visibility alone cannot prove the wrap)
+  assert.equal((await rxWraps(B)).filter(x => x.r.content === '😮').length, 1, 'the reactor\'s self-wrap is on the relay');
   const b2 = phone(B), tb2 = thread(b2, A.pub);   // B's second device
   const m2 = await until(() => { const m = lastOf(tb2, 'rx self eight'); return m && m.myReaction === '😮' && m; });
   assert.ok(m2, 'myReaction must come back from the self-wrap: ' + JSON.stringify(tb2.msgs));
@@ -364,6 +374,40 @@ test('DELETE with only a 1059 ever seen (no kind-4 known): still hidden locally 
   const a2 = phone(A, { store }), ta2 = thread(a2, B.pub); await sleep(1800);
   assert.equal(ta2.msgs.filter(x => x.content === 'wrap only twelve').length, 0, 'hidden after reload by the cid tombstone alone');
   ta.un(); ta2.un(); a.close(); a2.close(); b.close();
+});
+
+test('MINOR <-> ADULT: the relay REFUSES the minor\'s wrap, the bare kind-7 still delivers and the reaction renders (the delivery leg is load-bearing)', async () => {
+  const a = phone(A), m = phone(Mn);
+  const e1 = await a.F.sendDM(Mn.pub, 'to a young person fifteen'); await e1._wraps;
+  assert.equal(e1._delivered, true, 'fixture: A (cleared) may message the minor on kind-4');
+  assert.equal((await wrapsOn(Mn, 'to a young person fifteen')).length, 0, 'fixture: the relay refused the wrap to a minor');
+  const tm = thread(m, A.pub), ta = thread(a, Mn.pub);
+  const mm = await until(() => lastOf(tm, 'to a young person fifteen'));
+  assert.ok(mm, 'fixture: the minor reads it by kind-4');
+  await m.F.reactDM(A.pub, mm.id, '🙏');
+  assert.equal((await rxWraps(A)).filter(x => x.r.content === '🙏').length, 0, 'the relay refused the minor\'s reaction wrap (no wrap-only route exists for a minor)');
+  const got = await until(() => { const x = lastOf(ta, 'to a young person fifteen'); return x && x.reactions.includes('🙏') && x; });
+  assert.ok(got, 'A must see the minor\'s reaction via the bare kind-7: ' + JSON.stringify(ta.msgs));
+  assert.equal(got.reactions.length, 1);
+  const back = await a.F.reactDM(Mn.pub, got.id, '❤️');   // and the adult's reaction reaches the minor the same way
+  assert.ok(await until(() => { const x = lastOf(tm, 'to a young person fifteen'); return x && x.reactions.includes('❤️'); }), 'the minor sees the adult\'s reaction');
+  tm.un(); ta.un(); a.close(); m.close();
+});
+
+test('TOMBSTONE FILTER, wrap path, on its own: a tombstoned cid\'s wrap is dropped BEFORE it is processed (no since-cursor advance), independent of the push guard', async () => {
+  await sleep(1100);
+  const a = phone(A), b = phone(B);
+  a.sc.failNext = (e) => (e.kind === 4 ? new Error('timeout') : null);   // wrap-only
+  const e1 = await a.F.sendDM(B.pub, 'tombstoned wrap sixteen'); await e1._wraps; a.sc.failNext = null;
+  const ts = e1.created_at; await sleep(1100);
+  const cid = e1.tags.find(t => t[0] === 'cid')[1];
+  b.sc._dmDeletedAdd(cid);   // B holds a tombstone for this cid (as deleteOwnDM would leave one)
+  const tb = thread(b, A.pub); await sleep(2200);
+  assert.equal(tb.msgs.filter(m => m.content === 'tombstoned wrap sixteen').length, 0, 'never drawn');
+  assert.ok(!b.sc._dmSeenCalls.includes(ts), 'the wrap was dropped by the filter BEFORE the since-cursor advanced: ' + JSON.stringify(b.sc._dmSeenCalls));
+  const ctl = phone(B), tc = thread(ctl, A.pub); await sleep(2200);
+  assert.ok(tc.msgs.some(m => m.content === 'tombstoned wrap sixteen') && ctl.sc._dmSeenCalls.includes(ts), 'control: without the tombstone it is drawn and advances the cursor');
+  tb.un(); tc.un(); a.close(); b.close(); ctl.close();
 });
 
 // ── folded-in fix ───────────────────────────────────────────────────────────────────────────────────────────

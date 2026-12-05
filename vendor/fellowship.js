@@ -13092,37 +13092,48 @@
         }
       };
     },
-    // react to a DM from a peer. NEW REACTIONS TRAVEL INSIDE A GIFT WRAP (M4): a kind-7 RUMOR, ['e', <cid>], sealed and wrapped
-    // to the peer AND to myself (so my other device sees it), both legs through the durable outbox exactly like a message's
-    // wrap legs. A bare kind-7 named its author and its peer on the relay; a wrap names neither. emoji '' or '-' retracts.
-    // msgId is whatever the screen holds (rumor id or kind-4 id): it is resolved to the cid via _dmIndex; an id with no
-    // known cid (an old kind-4 with no cid tag) is used as written. Nothing is sent as a bare kind-7 any more; the
-    // steward console's own reactDM is a separate function and still sends the legacy form, which this client still reads.
+    // react to a DM from a peer. A REACTION IS DOUBLE-SENT, exactly like a message (kind-4 <-> kind-7, 1059 <-> wrapped kind-7):
+    //   1. the BARE kind-7 (NIP-25, ['e', <kind-4 id if known else cid>], ['p', peer]) is the DELIVERY leg: best-effort, as it
+    //      always was; it is the only leg a minor<->adult pair can use (the relay refuses their wraps) and the only one an old
+    //      client reads;
+    //   2. a kind-7 RUMOR ['e', <cid>] sealed and wrapped to the peer AND to myself (so my other device sees it) is the PRIVACY
+    //      leg, queued as durable outbox wrap legs exactly like a message's (wrap-once, verbatim retry, pre-auth, silent).
+    // WHY THE BARE LEG COSTS NO PRIVACY IN PHASE 1: every message already double-sends a cleartext kind-4, so each thread's
+    // A<->B edge is already on the relay; a reaction only ever targets a message in an existing thread, so a bare kind-7 exposes
+    // no edge the kind-4 does not. kind-7 retires in the SAME later phase as kind-4. The reader folds both legs into ONE
+    // reaction (same reactor pubkey, newest wins per reactor). emoji '' or '-' retracts.
+    // msgId is whatever the screen holds (rumor id or kind-4 id): it is resolved through _dmIndex; an id with no known cid
+    // (an old kind-4 with no cid tag) is used as written. The steward console's own reactDM is a separate function and still
+    // sends only the bare form, which this client reads.
     async reactDM(peerPub, msgId, emoji) {
       if (!sk) await window.Fellowship.ready;
       if (!peerPub || !msgId) return null;
-      const target = (_dmIndex.get(msgId) || {}).cid || msgId;
+      const ix = _dmIndex.get(msgId) || null;
+      const target = ix && ix.cid || msgId;
       const peer = toPub(peerPub) || peerPub;
-      const rumor = _nip59Rumor({ kind: 7, created_at: Math.floor(Date.now() / 1e3), tags: [["e", target], ["p", peer], ["k", "14"]], content: emoji || "-" }, sk);
-      const items = [];
+      const ts = Math.floor(Date.now() / 1e3);
+      const rumor = _nip59Rumor({ kind: 7, created_at: ts, tags: [["e", target], ["p", peer], ["k", "14"]], content: emoji || "-" }, sk);
       try {
         for (const r of peer === pub ? [pub] : [peer, pub]) {
           const w = _nip59Wrap(_nip59Seal(rumor, sk, r), r);
-          const it = { evt: w, groupId: null, peer, wrap: true, owner: pub, twin: rumor.id, at: Math.floor(Date.now() / 1e3), tries: 0, relays: dmSendRelays(peer) };
-          _outbox.push(it);
-          items.push(it);
+          _outbox.push({ evt: w, groupId: null, peer, wrap: true, owner: pub, twin: rumor.id, at: ts, tries: 0, relays: dmSendRelays(peer) });
         }
+        _outboxSave();
       } catch (e) {
-        console.warn("[fellowship] reactDM wrap build failed", e);
-        return null;
+        console.warn("[fellowship] reactDM wrap build failed (the bare kind-7 below still goes)", e);
       }
-      _outboxSave();
+      const evt = finalizeEvent2({ kind: 7, created_at: ts, tags: [["e", ix && ix.kind4Id || target], ["p", peer], ["t", NET], ["k", "4"]], content: emoji || "-" }, sk);
       try {
-        await _outboxFlush((o) => o.wrap && o.twin === rumor.id);
+        await _publishAny(dmSendRelays(peer), evt);
       } catch (e) {
         console.warn("[fellowship] reactDM failed", e);
       }
-      return rumor;
+      try {
+        await _outboxFlush((o) => o.wrap && o.twin === rumor.id);
+      } catch (e) {
+        console.warn("[fellowship] reactDM wraps failed", e);
+      }
+      return evt;
     },
     // inbox: every DM involving me, grouped by peer; onConvos([{ peer, lastTs, preview }]). Unsub fn.
     subscribeDMs(onConvos) {
