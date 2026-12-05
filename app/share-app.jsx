@@ -519,111 +519,112 @@ function shareCardDrawDove(cx, W, H, color, alpha, box, k) {
   if (box) {
     shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
       cx.lineWidth = 1.5; cx.lineCap = 'round'; cx.lineJoin = 'round';
-      // body — streamlined, horizontal, facing right
-      const body = new Path2D();
-      body.moveTo(18, 56); body.bezierCurveTo(22, 48, 40, 44, 58, 48);
-      body.bezierCurveTo(66, 50, 70, 54, 68, 58);
-      body.bezierCurveTo(64, 64, 48, 66, 34, 64);
-      body.bezierCurveTo(24, 62, 18, 60, 18, 56); cx.stroke(body);
-      // head — round, sitting above breast
-      const head = new Path2D();
-      head.arc(72, 46, 8, 0, Math.PI * 2); cx.stroke(head);
-      // beak — small, pointing right
-      const beak = new Path2D();
-      beak.moveTo(79, 44); beak.lineTo(88, 46); beak.lineTo(79, 48); cx.stroke(beak);
+      // single filled silhouette — flying dove facing right, wings spread upward
+      const d = new Path2D();
+      // start at tail, trace the entire outline clockwise
+      d.moveTo(10, 60);
+      // tail — slender, two tapering feathers
+      d.bezierCurveTo(6, 56, 4, 50, 6, 44);
+      d.bezierCurveTo(10, 48, 14, 48, 16, 44);
+      d.bezierCurveTo(14, 40, 14, 36, 18, 34);
+      // back, up toward wing
+      d.bezierCurveTo(22, 36, 26, 40, 30, 40);
+      // wing — sweeps up with scalloped feather tips
+      d.bezierCurveTo(26, 32, 18, 22, 10, 12);
+      d.bezierCurveTo(14, 12, 18, 14, 20, 16);
+      d.bezierCurveTo(20, 10, 24, 6, 30, 4);
+      d.bezierCurveTo(30, 8, 32, 12, 36, 14);
+      d.bezierCurveTo(38, 8, 42, 4, 48, 4);
+      d.bezierCurveTo(46, 8, 46, 14, 48, 18);
+      // wing leading edge back down to body
+      d.bezierCurveTo(52, 14, 56, 16, 58, 22);
+      d.bezierCurveTo(58, 28, 56, 34, 54, 38);
+      // neck and head
+      d.bezierCurveTo(58, 36, 64, 34, 68, 32);
+      d.bezierCurveTo(74, 30, 78, 32, 78, 36);
+      d.bezierCurveTo(78, 40, 74, 42, 70, 42);
+      // beak
+      d.lineTo(82, 44); d.lineTo(70, 48);
+      // throat, breast, belly back to tail
+      d.bezierCurveTo(66, 48, 60, 46, 56, 46);
+      d.bezierCurveTo(48, 48, 36, 54, 24, 58);
+      d.bezierCurveTo(18, 61, 14, 62, 10, 60);
+      d.closePath();
+      cx.fill(d); cx.stroke(d);
       // eye
-      cx.stroke(shareCardCircle(74, 44, 1.2));
-      // left wing — broad, rounded, sweeping UP
-      const wng = new Path2D();
-      wng.moveTo(40, 48); wng.bezierCurveTo(32, 34, 18, 18, 12, 10);
-      wng.bezierCurveTo(22, 12, 36, 20, 46, 32);
-      wng.bezierCurveTo(50, 38, 52, 44, 50, 48); cx.stroke(wng);
-      // right wing — the nearer one, also upward
-      const w2 = new Path2D();
-      w2.moveTo(48, 46); w2.bezierCurveTo(50, 30, 56, 16, 64, 8);
-      w2.bezierCurveTo(60, 16, 56, 28, 56, 40); cx.stroke(w2);
-      // tail — three fanned feathers trailing left
-      for (const [ex, ey] of [[6, 50], [4, 56], [6, 62]]) {
-        const tf = new Path2D(); tf.moveTo(20, 56); tf.quadraticCurveTo(12, ey - 2, ex, ey); cx.stroke(tf);
-      }
-      // olive branch dangling from beak
-      const br = new Path2D(); br.moveTo(88, 46); br.quadraticCurveTo(90, 54, 88, 64); cx.stroke(br);
-      for (const [lx, ly, la] of [[89, 52, 0.7], [87, 58, -0.5], [89, 63, 0.4]]) {
+      cx.save(); cx.fillStyle = color; cx.globalAlpha = 0.3;
+      cx.beginPath(); cx.arc(72, 36, 1.5, 0, Math.PI * 2); cx.fill(); cx.restore();
+      // olive branch from beak
+      const br = new Path2D(); br.moveTo(82, 44); br.quadraticCurveTo(88, 52, 86, 62); cx.stroke(br);
+      for (const [lx, ly, la] of [[86, 50, -0.4], [87, 56, 0.5], [85, 61, -0.3]]) {
         cx.save(); cx.translate(lx, ly); cx.rotate(la);
-        const lf = new Path2D(); lf.ellipse(0, 0, 3.5, 1.6, 0, 0, Math.PI * 2); cx.stroke(lf); cx.restore();
+        const lf = new Path2D(); lf.ellipse(0, 0, 3.5, 1.5, 0, 0, Math.PI * 2); cx.stroke(lf); cx.restore();
       }
     });
     return;
   }
-  const from = shareCardStencilHex(k);
-  const pal = shareCardStencilPalette(from, { a: [210, 0.25], b: [220, 0.15], c: [85, 0.35] });
-  const A = Math.min(alpha * 3.2, 0.72);
+  var from = shareCardStencilHex(k);
+  var pal = shareCardStencilPalette(from, { a: [210, 0.25], b: [220, 0.15], c: [85, 0.35] });
+  var A = Math.min(alpha * 3.2, 0.72);
   cx.save(); cx.globalAlpha = A;
-  const X = W * 0.28, Y = H * 0.72;
-  const s = W / 340;
-  // body — streamlined horizontal form facing right
-  const body = new Path2D();
-  body.moveTo(X - s * 56, Y); body.bezierCurveTo(X - s * 48, Y - s * 24, X - s * 16, Y - s * 36, X + s * 24, Y - s * 28);
-  body.bezierCurveTo(X + s * 52, Y - s * 22, X + s * 72, Y - s * 12, X + s * 76, Y);
-  body.bezierCurveTo(X + s * 74, Y + s * 14, X + s * 48, Y + s * 22, X + s * 16, Y + s * 20);
-  body.bezierCurveTo(X - s * 20, Y + s * 18, X - s * 48, Y + s * 12, X - s * 56, Y); body.closePath();
-  shareCardGrainFill(cx, body, pal.a, pal.grain, 0.12, { x: X - s * 60, y: Y - s * 40, w: s * 140, h: s * 66 }, 0xD0E1);
-  // head — round, above and in front of breast
-  const head = new Path2D();
-  head.arc(X + s * 82, Y - s * 22, s * 20, 0, Math.PI * 2);
-  shareCardGrainFill(cx, head, pal.a, pal.grain, 0.12, { x: X + s * 60, y: Y - s * 44, w: s * 44, h: s * 44 }, 0xD0E2);
+  var X = W * 0.28, Y = H * 0.72;
+  var s = W / 280;
+  // main silhouette — one filled path, the entire dove outline
+  var d = new Path2D();
+  d.moveTo(X - s * 56, Y + s * 14);
+  // tail — slender, two tapering feathers
+  d.bezierCurveTo(X - s * 64, Y + s * 6, X - s * 68, Y - s * 8, X - s * 60, Y - s * 22);
+  d.bezierCurveTo(X - s * 54, Y - s * 14, X - s * 46, Y - s * 12, X - s * 42, Y - s * 18);
+  d.bezierCurveTo(X - s * 50, Y - s * 30, X - s * 52, Y - s * 42, X - s * 44, Y - s * 50);
+  // back up to wing base
+  d.bezierCurveTo(X - s * 36, Y - s * 44, X - s * 24, Y - s * 38, X - s * 16, Y - s * 40);
+  // wing — sweeping up-left with scalloped feather tips
+  d.bezierCurveTo(X - s * 24, Y - s * 56, X - s * 38, Y - s * 78, X - s * 56, Y - s * 100);
+  d.bezierCurveTo(X - s * 48, Y - s * 98, X - s * 40, Y - s * 92, X - s * 36, Y - s * 86);
+  d.bezierCurveTo(X - s * 40, Y - s * 100, X - s * 32, Y - s * 112, X - s * 22, Y - s * 118);
+  d.bezierCurveTo(X - s * 20, Y - s * 110, X - s * 16, Y - s * 102, X - s * 10, Y - s * 96);
+  d.bezierCurveTo(X - s * 12, Y - s * 108, X - s * 4, Y - s * 118, X + s * 6, Y - s * 120);
+  d.bezierCurveTo(X + s * 4, Y - s * 112, X + s * 4, Y - s * 102, X + s * 8, Y - s * 94);
+  // wing leading edge curves back down
+  d.bezierCurveTo(X + s * 16, Y - s * 100, X + s * 24, Y - s * 94, X + s * 28, Y - s * 82);
+  d.bezierCurveTo(X + s * 30, Y - s * 70, X + s * 26, Y - s * 56, X + s * 20, Y - s * 44);
+  // neck curving up to head
+  d.bezierCurveTo(X + s * 30, Y - s * 46, X + s * 46, Y - s * 52, X + s * 58, Y - s * 56);
+  d.bezierCurveTo(X + s * 68, Y - s * 60, X + s * 78, Y - s * 58, X + s * 80, Y - s * 50);
+  d.bezierCurveTo(X + s * 82, Y - s * 42, X + s * 76, Y - s * 36, X + s * 68, Y - s * 36);
+  // beak
+  d.lineTo(X + s * 94, Y - s * 28);
+  d.lineTo(X + s * 68, Y - s * 24);
+  // throat, breast, belly back to tail
+  d.bezierCurveTo(X + s * 60, Y - s * 22, X + s * 44, Y - s * 20, X + s * 28, Y - s * 14);
+  d.bezierCurveTo(X + s * 8, Y - s * 4, X - s * 16, Y + s * 10, X - s * 34, Y + s * 16);
+  d.bezierCurveTo(X - s * 44, Y + s * 18, X - s * 52, Y + s * 18, X - s * 56, Y + s * 14);
+  d.closePath();
+  shareCardGrainFill(cx, d, pal.a, pal.grain, 0.12, { x: X - s * 76, y: Y - s * 125, w: s * 174, h: s * 150 }, 0xD0E1);
+  // subtle wing interior shading
+  var wi = new Path2D();
+  wi.moveTo(X - s * 10, Y - s * 42);
+  wi.bezierCurveTo(X - s * 20, Y - s * 60, X - s * 34, Y - s * 82, X - s * 48, Y - s * 96);
+  wi.bezierCurveTo(X - s * 36, Y - s * 90, X - s * 22, Y - s * 78, X - s * 10, Y - s * 64);
+  wi.bezierCurveTo(X, Y - s * 52, X + s * 6, Y - s * 46, X + s * 6, Y - s * 42);
+  wi.closePath();
+  shareCardGrainFill(cx, wi, pal.b, pal.grain, 0.06, { x: X - s * 52, y: Y - s * 100, w: s * 60, h: s * 62 }, 0xD0E3);
   // eye
-  cx.save(); cx.fillStyle = pal.grain === '#ffffff' ? '#cccccc' : '#333333'; cx.globalAlpha = A * 0.8;
-  cx.beginPath(); cx.arc(X + s * 88, Y - s * 26, s * 3, 0, Math.PI * 2); cx.fill(); cx.restore();
-  // beak — small triangle
-  const beak = new Path2D();
-  beak.moveTo(X + s * 100, Y - s * 24); beak.lineTo(X + s * 118, Y - s * 18);
-  beak.lineTo(X + s * 100, Y - s * 16); beak.closePath();
-  cx.save(); cx.fillStyle = pal.c; cx.globalAlpha = A * 0.5; cx.fill(beak); cx.restore();
-  // left wing — broad, rounded, sweeping upward and to the left
-  const wingL = new Path2D();
-  wingL.moveTo(X - s * 10, Y - s * 32);
-  wingL.bezierCurveTo(X - s * 30, Y - s * 70, X - s * 60, Y - s * 110, X - s * 80, Y - s * 140);
-  wingL.bezierCurveTo(X - s * 70, Y - s * 136, X - s * 48, Y - s * 120, X - s * 30, Y - s * 100);
-  wingL.bezierCurveTo(X - s * 10, Y - s * 76, X + s * 2, Y - s * 56, X + s * 8, Y - s * 36); wingL.closePath();
-  shareCardGrainFill(cx, wingL, pal.b, pal.grain, 0.10, { x: X - s * 85, y: Y - s * 145, w: s * 98, h: s * 118 }, 0xD0E3);
-  // right wing — the nearer one, sweeping upward and to the right
-  const wingR = new Path2D();
-  wingR.moveTo(X + s * 30, Y - s * 28);
-  wingR.bezierCurveTo(X + s * 40, Y - s * 60, X + s * 54, Y - s * 100, X + s * 68, Y - s * 130);
-  wingR.bezierCurveTo(X + s * 62, Y - s * 120, X + s * 50, Y - s * 90, X + s * 42, Y - s * 60);
-  wingR.bezierCurveTo(X + s * 36, Y - s * 42, X + s * 34, Y - s * 32, X + s * 36, Y - s * 26); wingR.closePath();
-  shareCardGrainFill(cx, wingR, pal.b, pal.grain, 0.08, { x: X + s * 28, y: Y - s * 135, w: s * 44, h: s * 112 }, 0xD0E4);
-  // wing feather lines
-  cx.save(); cx.strokeStyle = pal.a; cx.lineWidth = 1.5; cx.lineCap = 'round'; cx.globalAlpha = A * 0.2;
-  for (let i = 0; i < 4; i++) {
-    const t = 0.25 + i * 0.18;
-    const fx = X - s * (10 + t * 70), fy = Y - s * (32 + t * 108);
-    const ft = new Path2D(); ft.moveTo(fx, fy); ft.quadraticCurveTo(fx + s * 14, fy + s * 12, fx + s * 28, fy + s * 20); cx.stroke(ft);
-  }
-  cx.restore();
-  // tail — fan of rounded feathers trailing left
-  for (const [ang, len] of [[-0.6, s * 60], [-0.3, s * 65], [0.0, s * 62], [0.3, s * 55]]) {
-    const tx = X - s * 56, ty = Y;
-    const feath = new Path2D();
-    feath.moveTo(tx, ty);
-    feath.bezierCurveTo(tx - len * 0.4, ty + Math.sin(ang) * len * 0.3,
-      tx - len * 0.7, ty + Math.sin(ang) * len * 0.6,
-      tx - len * Math.cos(ang * 0.3), ty + Math.sin(ang) * len * 0.8);
-    cx.save(); cx.strokeStyle = pal.a; cx.lineWidth = 2.5; cx.lineCap = 'round'; cx.globalAlpha = A * 0.35; cx.stroke(feath); cx.restore();
-  }
-  // olive branch dangling from beak
-  const branch = new Path2D();
-  branch.moveTo(X + s * 118, Y - s * 18); branch.quadraticCurveTo(X + s * 124, Y + s * 4, X + s * 118, Y + s * 24);
+  cx.save(); cx.fillStyle = pal.grain === '#ffffff' ? '#cccccc' : '#333333'; cx.globalAlpha = A * 0.7;
+  cx.beginPath(); cx.arc(X + s * 72, Y - s * 50, s * 3, 0, Math.PI * 2); cx.fill(); cx.restore();
+  // olive branch from beak
+  var branch = new Path2D();
+  branch.moveTo(X + s * 94, Y - s * 28); branch.quadraticCurveTo(X + s * 104, Y - s * 10, X + s * 98, Y + s * 8);
   cx.save(); cx.strokeStyle = pal.c; cx.lineWidth = 2; cx.lineCap = 'round'; cx.globalAlpha = A * 0.7; cx.stroke(branch); cx.restore();
-  for (const [lt, la] of [[0.25, -0.6], [0.5, 0.5], [0.8, -0.4]]) {
-    const lx = X + s * (118 + lt * 6), ly = Y - s * 18 + lt * s * 42;
-    const leaf = new Path2D(); leaf.ellipse(lx, ly, s * 8, s * 3.5, la, 0, Math.PI * 2);
+  for (var lt = 0.25; lt <= 0.8; lt += 0.275) {
+    var lx = X + s * (94 + lt * 10), ly = Y - s * 28 + lt * s * 36;
+    var la = lt < 0.5 ? -0.5 : 0.5;
+    var leaf = new Path2D(); leaf.ellipse(lx, ly, s * 8, s * 3, la, 0, Math.PI * 2);
     shareCardGrainFill(cx, leaf, pal.c, pal.grain, 0.10, { x: lx - s * 10, y: ly - s * 10, w: s * 20, h: s * 20 }, 0xD0E7 + Math.round(lt * 100));
   }
   // soft glow
-  cx.save(); cx.globalAlpha = A * 0.06; cx.fillStyle = pal.b;
-  cx.beginPath(); cx.arc(X + s * 10, Y - s * 30, s * 90, 0, Math.PI * 2); cx.fill(); cx.restore();
+  cx.save(); cx.globalAlpha = A * 0.05; cx.fillStyle = pal.b;
+  cx.beginPath(); cx.arc(X, Y - s * 30, s * 80, 0, Math.PI * 2); cx.fill(); cx.restore();
   cx.restore();
 }
 function shareCardDrawHolly(cx, W, H, color, alpha, box, k) {
