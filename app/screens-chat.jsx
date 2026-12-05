@@ -1969,12 +1969,21 @@ function GroupInfo({ group, open, onClose, ctx }) {
 
   return (
     <Overlay open={open} onClose={onClose}>
-      <div style={{ padding: '10px 16px calc(env(safe-area-inset-bottom, 0px) + 20px)' }}>
+      {/* FIXED HEADER — the back-row stays put while the body scrolls (the house pattern used by the other
+          Overlay callers, e.g. the book reader and the "You" sheet). Overlay gives its child column flex:1;
+          minHeight:0 and expects the child to scroll itself; a single non-scrolling div clipped everything
+          below the fold once the roster opened. The fix is GroupInfo-local — Overlay has many callers that
+          already supply their own scroll body. */}
+      <div style={{ flexShrink: 0, padding: '10px 16px 0' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0 14px' }}>
           <IconBtn name="chevL" onClick={onClose} title="Back" />
           <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 17 }}>Group info</div>
         </div>
+      </div>
 
+      {/* SCROLLING BODY — identity + upcoming events + the members section (search, roster rows and the
+          read-only member card) all live here so the whole lot scrolls when the list is opened. */}
+      <div className="no-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch', padding: '0 16px calc(env(safe-area-inset-bottom, 0px) + 20px)' }}>
         {/* IDENTITY */}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 8, padding: '6px 0 14px' }}>
           <div style={{ width: 72, height: 72, borderRadius: 22, background: `color-mix(in oklab, ${safeCssColor(group.accent)} 16%, var(--surface))`, display: 'flex', alignItems: 'center', justifyContent: 'center', color: safeCssColor(group.accent) }}>
