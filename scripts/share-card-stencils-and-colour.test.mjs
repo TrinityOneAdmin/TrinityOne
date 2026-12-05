@@ -133,10 +133,14 @@ test('the card draws every stencil, the default is the old stars picture, a cust
         const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
         const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
         const x = c.getContext('2d'); x.drawImage(bmp, 0, 0);
-        // ink in the top-right block, where the motif is drawn, against the colour at that block's first pixel
-        const d = x.getImageData(540, 10, 530, 440).data; const bg = [d[0], d[1], d[2]]; let ink = 0;
-        for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - bg[0]) + Math.abs(d[i + 1] - bg[1]) + Math.abs(d[i + 2] - bg[2]) > 6) ink++;
-        return { w: bmp.width, h: bmp.height, sig: Array.from(bytes.slice(0, 8)), corner: Array.from(x.getImageData(2, 2, 1, 1).data.slice(0, 3)), ink };
+        // ink across four quadrants (stencils are scattered), against each quadrant's corner pixel
+        let ink = 0; let inkTR = 0;
+        for (const [qx, qy, qw, qh] of [[540, 10, 530, 440], [10, 10, 530, 440], [540, 900, 530, 440], [10, 900, 530, 440]]) {
+          const d = x.getImageData(qx, qy, qw, qh).data; const bg = [d[0], d[1], d[2]]; let qi = 0;
+          for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - bg[0]) + Math.abs(d[i + 1] - bg[1]) + Math.abs(d[i + 2] - bg[2]) > 6) qi++;
+          ink += qi; if (qx === 540 && qy === 10) inkTR = qi;
+        }
+        return { w: bmp.width, h: bmp.height, sig: Array.from(bytes.slice(0, 8)), corner: Array.from(x.getImageData(2, 2, 1, 1).data.slice(0, 3)), ink, inkTR };
       };
       const o = { stencils: {}, pngs: {} };
       const FLAT = { ...CARD_STYLES[3], cv: { ...CARD_STYLES[3].cv, to: undefined } };   // one flat colour, so any difference in the block is the motif
@@ -157,19 +161,19 @@ test('the card draws every stencil, the default is the old stars picture, a cust
     const PNG = [137, 80, 78, 71, 13, 10, 26, 10];
     for (const [sid, o] of Object.entries(out.stencils)) {
       assert.deepEqual(o.sig, PNG, sid + ': not a PNG'); assert.equal(o.w, 1080, sid); assert.equal(o.h, 1350, sid);
-      if (sid === 'none') assert.equal(o.ink, 0, 'none draws no motif in the corner block');
-      else assert.ok(o.ink > 300, `${sid}: the motif paints almost nothing in the top-right block (${o.ink})`);
+      if (sid === 'none') assert.equal(o.inkTR, 0, 'none draws no motif in the top-right block');
+      else assert.ok(o.ink > 300, `${sid}: the motif paints almost nothing across the card (${o.ink})`);
     }
     assert.equal(out.dflt, out.explicitStars, 'no opts and stencil "stars" are the same picture');
     // the pastel branch adds grain and complement colours but keeps the original stencil shapes;
     // pixel-identity with the pre-stencil era is not asserted (grain shifts individual pixels)
     assert.equal(out.deterministic, true, 'a stencil draws the same picture twice (no Math.random)');
-    assert.equal(out.distinct, 11, 'eleven stencils, eleven different pictures');
+    assert.equal(out.distinct, 12, 'twelve stencils, twelve different pictures');
     const near = (a, b, tol = 6) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
     assert.ok(near(out.custom.corner, [0x1E, 0x5A, 0xA8]), 'custom colour corner ' + out.custom.corner);
     assert.ok(out.paper.ink > 50, `a bordered card still draws a visible motif (${out.paper.ink})`);
     assert.deepEqual(out.noPath2D.sig, PNG, 'without Path2D the card is still a PNG');
-    assert.equal(out.noPath2D.ink, 0, 'without Path2D no motif is drawn');
+    assert.equal(out.noPath2D.inkTR, 0, 'without Path2D no motif is drawn');
   });
 
 // ── at the point of USE: the real ShareCard, its real buttons (CLAUDE.md rule 1) ──
@@ -217,8 +221,8 @@ test('the pattern strip is on the screen, and tapping a chip changes the picture
   const group = find(tree, (n) => n.props && n.props.role === 'group' && n.props['aria-label'] === 'Card pattern')[0];
   assert.ok(group, 'no "Card pattern" group on the screen');
   const chips = find(group, (n) => n.type === 'button');
-  assert.deepEqual(chips.map((b) => b.props['aria-label']), ['Stars', 'Cross', 'Bible', 'Holly', 'Tree', 'Fish', 'Crown', 'Flames', 'Palm', 'Wheat', 'None'].map((l) => 'Pattern: ' + l));
-  assert.deepEqual(chips.map((b) => b.props['aria-pressed']), [true, ...Array(10).fill(false)], 'stars is the default and is shown pressed');
+  assert.deepEqual(chips.map((b) => b.props['aria-label']), ['Stars', 'Cross', 'Bible', 'Dove', 'Holly', 'Tree', 'Fish', 'Crown', 'Flames', 'Palm', 'Wheat', 'None'].map((l) => 'Pattern: ' + l));
+  assert.deepEqual(chips.map((b) => b.props['aria-pressed']), [true, ...Array(11).fill(false)], 'stars is the default and is shown pressed');
   assert.ok(card.shapes().some((s) => s.startsWith('M3.5') || s.startsWith('M12 3.5')), 'by default the sparkle is drawn');
   const CROSS_SIG = 'MQQLLQLQLLQQLLQLQLZ';
   assert.ok(!card.shapes().some((s) => s === CROSS_SIG), 'no cross yet');
