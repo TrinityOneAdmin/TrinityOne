@@ -193,6 +193,7 @@ test('ENGINE: Steward.sendDM puts the offer INSIDE the encrypted body (4th argum
   const fin = (sendSrc.match(/\b(finalizeEvent\d*)\(/) || [])[1];
   let sealed = null; const published = [];
   const scope = { sk: new Uint8Array(32).fill(7), pub: 'p'.repeat(64), NET: 'n', now: () => 5, _monotonic: (t) => t, _sOutLoad() {}, _sOutSave() {},
+    _nip59Rumor: () => null, _dmIdxNote: () => ({}), _sOutFlush: async () => {},   // NIP-17 console half off: this proves the kind-4 body (scripts/nip17-giftwrap-console.test.mjs proves the wraps)
     _sOutbox: [], _sOutPlain: new Map(), _dmEncrypt: (_sk, _p, body) => { sealed = body; return 'ct'; }, _dmWrap: stw._dmWrap,
     publish: async (e) => { published.push(e); return true; }, [fin]: (t) => ({ ...t, id: 'id' + published.length, sig: 's' }) };
   const proxy = new Proxy(scope, { has: (t, k) => (k in t) || !(k in globalThis), get: (t, k) => { if (k in t) return t[k]; if (k === Symbol.unscopables) return undefined; throw new ReferenceError('stub ' + String(k)); }, set: (t, k, v) => { t[k] = v; return true; } });

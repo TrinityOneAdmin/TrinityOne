@@ -40,7 +40,7 @@ function outbox({ accept = false } = {}) {
     stmt(SHIP, 'var S_OUT_TRIES =', 'S_OUT_TRIES'),
     stmt(SHIP, 'var S_OUT_BACKOFF_MS =', 'S_OUT_BACKOFF_MS'),
     fnBody(SHIP, 'function _sOutDue(item, ignoreBackoff)', '_sOutDue'),
-    fnBody(SHIP, 'async function _sOutFlush(ignoreBackoff)', '_sOutFlush'),
+    fnBody(SHIP, 'async function _sOutFlush(ignoreBackoff, only)', '_sOutFlush'),
   ].join('\n');
   const api = new Function('lsGet', 'lsSet', 'publish', 'now', 'sk', 'pub', 'window',
     src + '\nreturn { flush: _sOutFlush, load: _sOutLoad, save: _sOutSave, due: _sOutDue, get box(){return _sOutbox}, set box(v){_sOutbox=v} };')(

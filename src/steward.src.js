@@ -28,7 +28,7 @@ import { verifyRelayIdentity, verifyRelayIdentityDetailed, relayAddrKey } from '
 // (merge 2026-10-27: main imports sharedRelayKeys as _sharedRelayKeys for the relay label; the self-hosting branch
 // uses it unaliased with isSharedAddress — both names bind the same export.)
 import { RELAY_NET_D, CANONICAL_RELAY_PUBS, parseRelayNet, sharedRelayKeys, sharedRelayKeys as _sharedRelayKeys, isSharedAddress, isNetworkRelay as _isNetworkRelay, createRelayGate } from './relay-net.src.js';
-import { finalizeEvent, getPublicKey, generateSecretKey } from 'nostr-tools/pure';
+import { finalizeEvent, getPublicKey, generateSecretKey, verifyEvent as _verifyEvt, getEventHash as _evtHash } from 'nostr-tools/pure';
 // Subpath imports, matching src/identity.src.js — the wordlist is needed to CHECKSUM a restored church phrase
 // (see restoreKey). Twelve arbitrary words otherwise derive a valid-looking key over the wreckage of the real one.
 import { validateMnemonic } from '@scure/bip39';
@@ -5528,6 +5528,107 @@ const _dmUnwrap = (body) => {
   try { const o = JSON.parse(body); if (o && o.v === 1 && typeof o.t === 'string') return { text: o.t, replyTo: o.r || null, noReply: o.nr === 1, eventId: o.ev || null, careOffer: o.co && o.co.n && /^\d{4}-\d{2}-\d{2}$/.test(String(o.co.d || '')) ? { needId: String(o.co.n).slice(0, 64), isoDate: String(o.co.d) } : null }; } catch (e) {}
   return { text: body, replyTo: null, noReply: false, eventId: null, careOffer: null };
 };
+
+// NIP-17 GIFT-WRAPPED DMs, CONSOLE HALF. The console's OWN copies of the member app's helpers (src/fellowship.src.js
+// _nip59Rumor/_nip59Seal/_nip59Wrap/_wrapNow/_unwrapDM/_dmIdxNote/_awaitWrapAuth — audited there, kept behaviour-identical
+// here; the console never imports from the member bundle). Same design: sendDM/reactDM stay a kind-4 / bare kind-7 (the
+// delivery guarantee) AND add a gift wrap to the peer + a self-wrap, queued as durable `wrap` legs in _sOutbox. A wrap is
+// signed by a throwaway key and p-tags only its recipient; the real sender is inside the seal. Seal and wrap times are
+// randomised up to 2 days back; the RUMOR keeps the real time (= the kind-4's created_at, so the two legs sort together).
+const _W2D = 2 * 24 * 60 * 60;
+const _wrapNow = () => Math.round(Date.now() / 1e3 - Math.random() * _W2D);
+function _nip59Rumor(ev, mySk) { const r = { created_at: Math.round(Date.now() / 1e3), content: '', tags: [], ...ev, pubkey: getPublicKey(mySk) }; r.id = _evtHash(r); return r; }
+function _nip59Seal(rumor, mySk, toPub) { return finalizeEvent({ kind: 13, content: nip44e(JSON.stringify(rumor), nip44ck(mySk, toPub)), created_at: _wrapNow(), tags: [] }, mySk); }
+function _nip59Wrap(seal, toPub) { const k = generateSecretKey(); return finalizeEvent({ kind: 1059, content: nip44e(JSON.stringify(seal), nip44ck(k, toPub)), created_at: _wrapNow(), tags: [['p', toPub]] }, k); }
+// _unwrapDM IS THE ONLY WAY A WRAP BECOMES A MESSAGE. nostr-tools' unwrapEvent does NOT verify the seal's signature and does
+// NOT bind the seal's key to the rumor's author, so a forged wrap could name anybody as the sender. All five checks must hold,
+// else the wrap is treated like an undecryptable DM (null, never a throw): seal signature valid; seal.kind 13; rumor.kind 14
+// (or 7, a wrapped reaction); seal.pubkey === rumor.pubkey (the identity binding); rumor.id === hash(rumor).
+// Callers: subscribeDMThread.deliverWrap, subscribeDMConvos.handleWrap.
+function _unwrapDM(mySk, wrap) {
+  try {
+    if (!wrap || wrap.kind !== 1059 || !_verifyEvt(wrap)) return null;
+    const seal = JSON.parse(nip44d(wrap.content, nip44ck(mySk, wrap.pubkey)));
+    if (!seal || seal.kind !== 13 || !_verifyEvt(seal)) return null;
+    const rumor = JSON.parse(nip44d(seal.content, nip44ck(mySk, seal.pubkey)));
+    if (!rumor || (rumor.kind !== 14 && rumor.kind !== 7) || rumor.pubkey !== seal.pubkey) return null;
+    if (typeof rumor.content !== 'string' || typeof rumor.created_at !== 'number' || !Array.isArray(rumor.tags)) return null;
+    if (typeof rumor.id !== 'string' || _evtHash(rumor) !== rumor.id) return null;
+    return { rumor, seal };
+  } catch (e) { return null; }
+}
+// A DM's STABLE identity is its cid (the rumor id, shared by the kind-4 leg and the 1059 legs). The screen holds whichever leg
+// rendered first, so reactDM resolves any id of a message to its cid + kind-4 id through this map. In memory only; bounded.
+const _dmIndex = new Map();
+function _dmIdxNote(cid, kind4Id) {
+  if (!cid) return null;
+  const cur = _dmIndex.get(cid) || { cid, kind4Id: null };
+  if (kind4Id) cur.kind4Id = kind4Id;
+  _dmIndex.set(cid, cur); if (cur.kind4Id) _dmIndex.set(cur.kind4Id, cur);
+  if (_dmIndex.size > 6000) { let n = 0; for (const k of _dmIndex.keys()) { _dmIndex.delete(k); if (++n >= 1000) break; } }
+  return cur;
+}
+// A wrap is refused by a relay that has not completed NIP-42 with us, and lazy auth only fires on a read it withholds — so
+// we OPEN the 1059 inbox subscription (the relay challenges any unauthed REQ naming kind 1059) and wait, BOUNDED, for a relay
+// to ACCEPT our AUTH (_keyReadAuthedOn: the relay's own OK on the live socket, not merely our signature). No auth in time =>
+// the leg is HELD in the outbox (the flush asks again, no try burned); the kind-4 already carries the message.
+const WRAP_AUTH_WAIT_MS = 4000;
+async function _awaitWrapAuth() {
+  const rl = relays();
+  if (!rl.length) return false;
+  const ok = () => rl.some(u => _keyReadAuthedOn(u));
+  if (ok()) return true;
+  let sub = null;
+  try { sub = pool.subscribeMany(rl, [{ kinds: [1059], '#p': [pub], limit: 1 }], { onevent() {}, oneose() {} }); } catch (e) {}
+  const t0 = Date.now();
+  while (!ok() && Date.now() - t0 < WRAP_AUTH_WAIT_MS) await new Promise(r => setTimeout(r, 100));
+  try { sub && sub.close(); } catch (e) {}
+  return ok();
+}
+// SILENT publish of one wrap leg. It must NEVER reach the steward: publish() raises steward-publish-error banners, a wrap
+// refusal is not news (the kind-4 is the delivery guarantee). Answers { ok } | { hold } (no relay / no auth / unreachable: try
+// again later, burn nothing) | { permanent } (a rule refused it — a minor pair, a blocked member: never again) | {} (a try spent).
+async function _publishWrap(evt) {
+  try { await _waitForRegistration(); } catch (e) {}
+  const targets = relays();
+  if (!targets.length) return { hold: true };
+  try {
+    await Promise.any(pool.publish(targets, evt).map(p => p.then(v => { if (typeof v === 'string' && v.startsWith('connection failure')) throw new Error(v); return v; })));
+    return { ok: true };
+  } catch (e) {
+    const errs = (e && e.errors) || [e];
+    const msgs = errs.map(x => String((x && x.message) || x || ''));
+    if (msgs.length && msgs.every(m => /^auth-required/i.test(m) || /^connection failure/i.test(m))) return { hold: true };
+    if (msgs.some(m => /^(blocked|invalid|restricted)/i.test(m))) return { permanent: true };
+    return {};
+  }
+}
+// THE CHURCH'S OWN BLOCKLIST, applied to a wrap AFTER unwrap. A 1059 hides its sender from the relay, so the relay's read gate
+// cannot withhold a blocked member's wrap; the only place the real sender is known is here. Reads the same document the kind-4
+// path is gated by (BLOCKED_D + church) and unions this console's own live copy (_localBlocked). FAILS CLOSED when the
+// document cannot be read (throws). No blocklist document = nobody blocked. A message from myself is never dropped.
+// Cached 60s. Callers: subscribeDMThread.deliverWrap, subscribeDMConvos.handleWrap.
+let _blkWrapCache = null;   // { cp, at, set }
+async function _blockedWrapSet(cp) {
+  if (_blkWrapCache && _blkWrapCache.cp === cp && Date.now() - _blkWrapCache.at < 60000) return _blkWrapCache.set;
+  let set = null;
+  try {
+    const evs = await pool.querySync(relays(), [{ kinds: [30078], authors: [cp], '#d': [BLOCKED_D + cp] }]);
+    let best = null;
+    for (const e of (evs || [])) { if (e.pubkey !== cp || ((e.tags || []).find(t => t[0] === 'd') || [])[1] !== BLOCKED_D + cp) continue; if (!best || (e.created_at || 0) > (best.created_at || 0)) best = e; }
+    set = new Set();
+    if (best) { const o = JSON.parse(best.content || '{}'); for (const p of (Array.isArray(o.pubkeys) ? o.pubkeys : [])) set.add(String(p || '').toLowerCase()); }
+  } catch (e) { set = null; }
+  if (set) _blkWrapCache = { cp, at: Date.now(), set };
+  return set;
+}
+async function _wrapSenderAllowed(senderHex) {
+  const s = String(senderHex || '').toLowerCase();
+  if (!s || s === String(pub || '').toLowerCase()) return true;
+  try { if (_localBlocked.has(s)) return false; } catch (e) {}
+  const set = await _blockedWrapSet(pub);
+  return !!set && !set.has(s);
+}
 const _sOutKey = () => 'trinityone.steward.outbox:' + (pub || '');
 let _sOutbox = [];
 const _sOutPlain = new Map();
@@ -5561,22 +5662,38 @@ function _sOutDue(item, ignoreBackoff) {
   if (since < 0) return true;
   return since * 1000 >= wait;
 }
-// CALLERS (CLAUDE.md rule 2 — complete list, grepped 2026-09-14): the 45s interval below, the
-// `steward-relay-returned` listener below (the only one that passes `ignoreBackoff`), and `retryQueuedDM`.
+// CALLERS (CLAUDE.md rule 2 — complete list, grepped 2026-09-14, +2 on 2026-12-05): the 45s interval below, the
+// `steward-relay-returned` listener below (the only one that passes `ignoreBackoff`), `retryQueuedDM`, and — new — sendDM and
+// reactDM, which pass `only` (a filter) to send just their own gift-wrap legs.
 // THREE. A commit message of mine said four; the audit of it counted three. The number is the whole point of
 // the rule, so it is written here where it can be checked rather than in a message nobody greps.
-async function _sOutFlush(ignoreBackoff) {
+async function _sOutFlush(ignoreBackoff, only) {
   if (_sFlushing || !sk) return;
   _sOutLoad();
   if (!_sOutbox.length) return;
   _sFlushing = true;
   try {
-    for (const item of [..._sOutbox]) {
+    let wrapAuth = null;   // did NIP-42 establish this pass (asked once per pass, and only if a wrap leg is due)
+    // Order: the kind-4s first (a wrap leg waits on auth and must never hold a message up), then the gift-wrap legs.
+    const pass = [..._sOutbox].filter(o => o && o.evt && (!only || only(o)));
+    for (const item of [...pass.filter(o => !o.wrap), ...pass.filter(o => o.wrap)]) {
       // ⚠ IT RE-PUBLISHED WHAT IT HAD ALREADY GIVEN UP ON. `failed` was set and then never read here, so a
       // message that had exhausted its tries went back on the wire every 45 seconds for the life of the
       // install, up to 200 of them — while the comment below promised the opposite and `lastTry` was written
       // and never read. The give-up state was unreachable in practice. Audit finding 2026-09-14.
       if (!_sOutDue(item, ignoreBackoff)) continue;
+      if (item.wrap) {
+        // A GIFT-WRAP LEG: silent and NON-FATAL. Never `failed`, never in any visible bin, never a banner. No auth this pass =>
+        // HOLD (still queued, no try burned). A rule refusing it (a minor pair, a blocked member) => drop it for good.
+        if (item.owner && item.owner !== pub) continue;
+        if (wrapAuth === null) wrapAuth = await _awaitWrapAuth();
+        if (!wrapAuth) continue;
+        let wr = {}; try { wr = await _publishWrap(item.evt); } catch (e) { wr = {}; }
+        const wl = _sOutbox.find(o => o && o.evt && o.evt.id === item.evt.id) || item;
+        if (wr.ok || wr.permanent) { _sOutbox = _sOutbox.filter(o => o.evt.id !== item.evt.id); _sOutSave(); }
+        else if (!wr.hold) { wl.tries = (wl.tries || 0) + 1; wl.lastTry = now(); if (wl.tries >= S_OUT_TRIES) _sOutbox = _sOutbox.filter(o => o.evt.id !== item.evt.id); _sOutSave(); }
+        continue;
+      }
       // ⚠ PUBLISH CAN THROW, AND A THROW USED TO ABANDON THE REST OF THE QUEUE. There was no try here: a
       // rejection from publish() propagated out of the loop, `finally` cleared the flag, and the caller's
       // .catch swallowed it — so every message BEHIND this one was never attempted, and this one's `tries`
@@ -13184,64 +13301,147 @@ window.Steward = {
   // ---- direct messages: the church <-> a member (NIP-04 encrypted kind-4) ----
   async sendDM(peerHex, content, replyTo, meta) {
     if (!sk || !peerHex) return null;
-    let enc = ''; try { enc = _dmEncrypt(sk, peerHex, _dmWrap(content, replyTo, meta)); } catch { return null; }   // NIP-44 + reply envelope, as the member app sends
-    const evt = finalizeEvent(_monotonic({ kind: 4, created_at: now(), tags: [['p', peerHex], ['t', NET]], content: enc }), sk);
+    const body = _dmWrap(content, replyTo, meta);
+    let enc = ''; try { enc = _dmEncrypt(sk, peerHex, body); } catch { return null; }   // NIP-44 + reply envelope, as the member app sends
+    // THE KIND-4 IS BUILT FIRST (through _monotonic, which may move its created_at) so the NIP-17 rumor can take that FINAL time:
+    // the two legs then sort together, and the rumor id rides the kind-4 as ['cid', rumorId] — the shared correlation id a reader
+    // dedups on. A failure building the rumor only means no wraps; the kind-4 carries the message exactly as before.
+    const tmpl = _monotonic({ kind: 4, created_at: now(), tags: [['p', peerHex], ['t', NET]], content: enc });
+    let rumor = null; try { rumor = _nip59Rumor({ kind: 14, created_at: tmpl.created_at, tags: [['p', peerHex]], content: body }, sk); } catch (e) { rumor = null; }
+    const evt = finalizeEvent(rumor ? { ...tmpl, tags: [...tmpl.tags, ['cid', rumor.id]] } : tmpl, sk);
     // QUEUE FIRST, THEN ATTEMPT — the same rule the member app follows. If the publish fails the words are
     // still here, and the retry sends this exact event with its original id, so nothing duplicates.
     _sOutLoad();
     _sOutbox.push({ evt, peer: peerHex, at: now(), tries: 0 });
+    // THE GIFT-WRAP LEGS ARE QUEUED WITH IT, built ONCE (a retry republishes these exact events) and saved in the same write as the
+    // kind-4. Flagged `wrap` (drawn nowhere, counted nowhere, never "failed") and carrying the real `owner`, since a wrap's author
+    // is a random key. A wrap to the peer AND a self-wrap (to this identity) so the sender's other consoles read what was sent.
+    if (rumor) {
+      try {
+        for (const r of (peerHex === pub ? [pub] : [peerHex, pub])) {
+          _sOutbox.push({ evt: _nip59Wrap(_nip59Seal(rumor, sk, r), r), peer: peerHex, wrap: true, owner: pub, twin: evt.id, at: now(), tries: 0 });
+        }
+        _dmIdxNote(rumor.id, evt.id);
+      } catch (e) { console.warn('[steward] gift-wrap build failed (kind-4 unaffected)', e); _sOutbox = _sOutbox.filter(o => !(o && o.wrap && o.twin === evt.id)); }
+    }
     _sOutPlain.set(evt.id, content);
     _sOutSave();
     const r = await publish(evt);
     if (r) { _sOutbox = _sOutbox.filter(o => o.evt.id !== evt.id); _sOutPlain.delete(evt.id); _sOutSave(); }
-    return r ? evt : { ...evt, _queued: true };
+    // The wrap legs go now (the kind-4 has had its attempt; this never delays or alters it). Not awaited; `_wraps` resolves when the
+    // pass ends, for callers/tests that want to know. If a flush is already running the legs go on the next tick.
+    const out = r ? evt : { ...evt, _queued: true };
+    Object.defineProperty(out, '_wraps', { value: _sOutFlush(true, o => o.wrap && o.twin === evt.id).catch(() => {}), enumerable: false });
+    return out;
   },
-  // What is still waiting to reach this member, so a thread can say so instead of looking delivered.
+  // What is still waiting to reach this member, so a thread can say so instead of looking delivered. ONE entry per composed
+  // message: the gift-wrap legs (`wrap`) are a second delivery of the same words and are never shown.
   outboxForPeer(peerHex) {
     _sOutLoad();
-    return _sOutbox.filter(o => o.peer === peerHex).map(o => ({
+    return _sOutbox.filter(o => o.peer === peerHex && !o.wrap).map(o => ({
       ...o.evt, _pending: !o.failed, _failed: !!o.failed, _tries: o.tries || 0, plain: _sOutPlain.get(o.evt.id) || '',
     }));
   },
-  retryQueuedDM(id) { _sOutLoad(); const i = _sOutbox.find(o => o.evt.id === id); if (i) { i.failed = false; i.tries = 0; _sOutSave(); _sOutFlush(); } return !!i; },
-  dropQueuedDM(id) { _sOutLoad(); _sOutbox = _sOutbox.filter(o => o.evt.id !== id); _sOutPlain.delete(id); _sOutSave(); },
+  retryQueuedDM(id) { _sOutLoad(); const i = _sOutbox.find(o => !o.wrap && o.evt.id === id); if (i) { i.failed = false; i.tries = 0; for (const w of _sOutbox) if (w.wrap && w.twin === id) w.tries = 0; _sOutSave(); _sOutFlush(); } return !!i; },
+  dropQueuedDM(id) { _sOutLoad(); _sOutbox = _sOutbox.filter(o => o.evt.id !== id && !(o.wrap && o.twin === id)); _sOutPlain.delete(id); _sOutSave(); },
   // the 1:1 thread with one member (decrypts both directions; carries kind-7 reactions per message)
   subscribeDMThread(peerHex, onMsgs) {
     const byId = new Map();
-    const rx = new Map();   // msgId -> Map(reactorPub -> emoji)
+    const alias = new Map();     // ANY id of a message (rendered id, cid, kind-4 id) -> the message
+    const rx = new Map();        // target id AS WRITTEN -> Map(reactorPub -> { e: emoji ('' = retracted), t: time })
+    const cids = new Set();      // sender:cid — the kind-4 and the 1059 of ONE message share it; render the first to arrive
+    const k4ByCid = new Map();   // cid -> the kind-4 twin's event id
+    const seen = new Set();
+    // A reaction names its target by cid (a wrapped reaction) or by kind-4 id / rendered id (a bare kind-7). A message is reachable by
+    // all of its ids, so a reaction lands on it whichever leg rendered it; per reactor the NEWEST wins across ids and legs, so a
+    // double-sent reaction is ONE reaction.
+    const keysOf = (m) => [m.id, m.cid, m.kind4Id, m.cid && k4ByCid.get(m.cid)].filter(Boolean);
     const attach = () => [...byId.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0)).map(m => {
-      const r = rx.get(m.id); const reactions = r ? [...r.values()].filter(Boolean) : [];
-      return { ...m, reactions, myReaction: r ? r.get(pub) || '' : '' };
+      const per = new Map();
+      for (const k of keysOf(m)) { const r = rx.get(k); if (r) for (const [who, v] of r) { const c = per.get(who); if (!c || v.t >= c.t) per.set(who, v); } }
+      const mineR = per.get(pub);
+      return { ...m, reactions: [...per.values()].map(v => v.e).filter(Boolean), myReaction: mineR ? mineR.e || '' : '' };
     });
     const emit = () => onMsgs(attach());
+    const foldRx = (tid, who, emoji, t) => {
+      let m = rx.get(tid); if (!m) { m = new Map(); rx.set(tid, m); }
+      const cur = m.get(who); if (!cur || t >= cur.t) m.set(who, { e: (emoji === '-' || emoji === '') ? '' : emoji, t });
+      emit();
+    };
     const take = async (e) => {
-      if (byId.has(e.id)) return;
+      if (seen.has(e.id)) return; seen.add(e.id);
       const mine = e.pubkey === pub; const other = mine ? peerHex : e.pubkey;
+      const cid = (e.tags.find(t => t[0] === 'cid') || [])[1];
+      if (cid) { _dmIdxNote(cid, e.id); k4ByCid.set(cid, e.id); } else _dmIdxNote(e.id, e.id);
+      if (cid) {
+        const k = e.pubkey + ':' + cid;
+        if (cids.has(k)) {   // the other leg rendered it first: it still learns its kind-4 twin, so a reaction naming the kind-4 id lands
+          const ex = alias.get(cid); if (ex && !ex.kind4Id) { ex.kind4Id = e.id; alias.set(e.id, ex); emit(); }
+          return;
+        }
+        cids.add(k);
+      }
       // NIP-44 first, then NIP-04 (_dmDecrypt). On total failure SHOW A PLACEHOLDER rather than `return`: a
       // message that vanishes from the thread with no trace is how the church never learns somebody wrote.
       let text = '', replyTo = null, undecryptable = false, noReply = false, eventId = null;
       try { const un = _dmUnwrap(await _dmDecrypt(sk, other, e.content)); text = un.text; replyTo = un.replyTo; noReply = !!un.noReply; eventId = un.eventId || null; } catch { text = '🔒 (could not decrypt)'; undecryptable = true; }
-      byId.set(e.id, { id: e.id, mine, text, replyTo, noReply, eventId, ts: e.created_at, undecryptable }); emit();
+      const m = { id: e.id, cid: cid || e.id, kind4Id: e.id, mine, text, replyTo, noReply, eventId, ts: e.created_at, undecryptable };
+      byId.set(m.id, m); for (const x of keysOf(m)) alias.set(x, m); emit();
     };
+    const takeWrap = async (e) => {
+      if (seen.has(e.id)) return; seen.add(e.id);
+      const u = _unwrapDM(sk, e);
+      if (!u) return;   // undecryptable, forged or malformed: exactly like a DM we cannot read — nothing drawn
+      const r = u.rumor, to = (r.tags.find(t => t[0] === 'p') || [])[1];
+      if (!((r.pubkey === peerHex && to === pub) || (r.pubkey === pub && to === peerHex))) return;   // someone else's thread: the wrap hid the sender, so scope it HERE
+      if (!(await _wrapSenderAllowed(r.pubkey))) return;   // the sender is blocked: the relay could not see it was theirs, so the reader refuses it — BEFORE any bookkeeping
+      const k = r.pubkey + ':' + r.id; if (cids.has(k)) return; cids.add(k);
+      if (r.kind === 7) {   // a reaction carried inside the wrap (the real reactor is r.pubkey, bound to the seal by _unwrapDM)
+        const tid = (r.tags.find(t => t[0] === 'e') || [])[1]; if (tid) foldRx(tid, r.pubkey, r.content, r.created_at);
+        return;
+      }
+      const un = _dmUnwrap(r.content);
+      const idx = _dmIdxNote(r.id, null);
+      const m = { id: r.id, cid: r.id, kind4Id: idx.kind4Id || k4ByCid.get(r.id) || null, mine: r.pubkey === pub, text: un.text, replyTo: un.replyTo, noReply: !!un.noReply, eventId: un.eventId || null, ts: r.created_at, undecryptable: false };
+      byId.set(m.id, m); for (const x of keysOf(m)) alias.set(x, m); emit();
+    };
+    // a BARE kind-7 (the delivery leg of a reaction, old history, the member app's legacy form): the reactor is its author, the target is its ['e']
     const takeRx = (e) => {
       const tid = (e.tags.find(t => t[0] === 'e') || [])[1]; if (!tid) return;
-      let m = rx.get(tid); if (!m) { m = new Map(); rx.set(tid, m); }
-      if (e.content === '-' || e.content === '') m.delete(e.pubkey); else m.set(e.pubkey, e.content);
-      emit();
+      foldRx(tid, e.pubkey, e.content, e.created_at);
     };
     const sub = pool.subscribeMany(relays(), [
       { kinds: [4], authors: [pub], '#p': [peerHex] }, { kinds: [4], authors: [peerHex], '#p': [pub] },
       { kinds: [7], authors: [pub], '#p': [peerHex] }, { kinds: [7], authors: [peerHex], '#p': [pub] },
+      { kinds: [1059], '#p': [pub] },   // gift wraps to me (their messages, my own self-copies, wrapped reactions); the sender is hidden, so scoped after unwrap
     ], {
-      onevent(e) { if (e.kind === 7) takeRx(e); else take(e); }, oneose() { emit(); },
+      onevent(e) { if (e.kind === 7) takeRx(e); else if (e.kind === 1059) takeWrap(e); else take(e); }, oneose() { emit(); },
     });
     return () => { try { sub.close(); } catch {} };
   },
-  // react to a member's DM (NIP-25 kind-7). emoji '' or '-' retracts.
+  // react to a member's DM. A REACTION IS DOUBLE-SENT, like a message: (1) the BARE kind-7 (NIP-25, ['e', kind-4 id if known else cid],
+  // ['p', peer]) is the DELIVERY leg — best-effort, the only leg an old client reads; (2) a kind-7 RUMOR ['e', <cid>] sealed and wrapped
+  // to the peer AND to myself is the PRIVACY leg, queued as durable silent `wrap` legs in _sOutbox. The bare leg exposes no edge the
+  // message's own kind-4 twin has not already put on the relay (a reaction only targets a message in an existing thread); it retires
+  // with kind-4. The reader folds both legs into ONE reaction. msgId is whatever the screen holds: resolved through _dmIndex; an id
+  // with no known cid (an old kind-4 without a cid tag) is used as written. emoji '' or '-' retracts.
   async reactDM(peerHex, msgId, emoji) {
     if (!sk || !peerHex || !msgId) return null;
-    const evt = finalizeEvent(_monotonic({ kind: 7, created_at: now(), tags: [['e', msgId], ['p', peerHex], ['t', NET], ['k', '4']], content: emoji || '-' }), sk);
-    return publish(evt);
+    const ix = _dmIndex.get(msgId) || null;
+    const target = (ix && ix.cid) || msgId;
+    const evt = finalizeEvent(_monotonic({ kind: 7, created_at: now(), tags: [['e', (ix && ix.kind4Id) || target], ['p', peerHex], ['t', NET], ['k', '4']], content: emoji || '-' }), sk);
+    let rid = null;
+    try {
+      const rumor = _nip59Rumor({ kind: 7, created_at: evt.created_at, tags: [['e', target], ['p', peerHex], ['k', '14']], content: emoji || '-' }, sk);
+      _sOutLoad();
+      for (const r of (peerHex === pub ? [pub] : [peerHex, pub])) {
+        _sOutbox.push({ evt: _nip59Wrap(_nip59Seal(rumor, sk, r), r), peer: peerHex, wrap: true, owner: pub, twin: rumor.id, at: now(), tries: 0 });
+      }
+      rid = rumor.id; _sOutSave();
+    } catch (e) { console.warn('[steward] reactDM wrap build failed (the bare kind-7 still goes)', e); }
+    const res = await publish(evt);
+    if (rid) { try { await _sOutFlush(true, o => o.wrap && o.twin === rid); } catch (e) {} }
+    return res;
   },
   // list of members who have a DM thread with the church (most recent first)
   subscribeDMConvos(onConvos) {
@@ -13272,8 +13472,21 @@ window.Steward = {
     const emit = () => { const arr = [...byPeer.values()].sort((a, b) => (b.ts || 0) - (a.ts || 0)); if (eosed) { try { localStorage.setItem(SEED_KEY, JSON.stringify(arr.slice(0, SEED_CAP))); } catch {} } onConvos(arr); };
     // paint the last-known list instantly so the page doesn't flash empty before the relay answers
     try { const cached = JSON.parse(localStorage.getItem(SEED_KEY) || '[]'); if (Array.isArray(cached) && cached.length) { for (const c of cached) { if (c && c.peer) byPeer.set(c.peer, { peer: c.peer, npub: c.npub || '', ts: c.ts || 0 }); } onConvos([...byPeer.values()].sort((a, b) => (b.ts || 0) - (a.ts || 0))); } } catch {}
-    const sub = pool.subscribeMany(relays(), [{ kinds: [4], authors: [pub] }, { kinds: [4], '#p': [pub] }], {
+    const handleWrap = async (e) => {
+      const u = _unwrapDM(sk, e);
+      if (!u) return;
+      const r = u.rumor, to = (r.tags.find(t => t[0] === 'p') || [])[1];
+      if (r.kind !== 14) return;   // a wrapped reaction is not a message: it must not become an inbox row
+      if (!(r.pubkey === pub ? !!to : to === pub)) return;   // not between me and somebody
+      if (!(await _wrapSenderAllowed(r.pubkey))) return;   // the sender is blocked (the relay could not tell): no inbox row
+      const peer = r.pubkey === pub ? to : r.pubkey;
+      if (!peer || peer === pub) return;
+      const prev = byPeer.get(peer);
+      if (!prev || r.created_at > prev.ts) { byPeer.set(peer, { peer, npub: npubEncode(peer), ts: r.created_at }); emit(); }
+    };
+    const sub = pool.subscribeMany(relays(), [{ kinds: [4], authors: [pub] }, { kinds: [4], '#p': [pub] }, { kinds: [1059], '#p': [pub] }], {
       onevent(e) {
+        if (e.kind === 1059) { handleWrap(e).catch(() => {}); return; }
         const mine = e.pubkey === pub; const peer = mine ? (e.tags.find(t => t[0] === 'p') || [])[1] : e.pubkey;
         if (!peer || peer === pub) return;
         const prev = byPeer.get(peer);

@@ -58,7 +58,8 @@ function thread() {
   const pool = { subscribeMany: (_r, _f, h) => { Object.assign(handlers, h); return { close() {} }; } };
   const out = { msgs: [] };
   const sub = lift({ anchor: 'subscribeDMThread(peerHex, onMsgs) {', name: 'subscribeDMThread' },
-    { pool, relays: () => [], sk: churchSk, pub: CHURCH, _dmDecrypt: helpers._dmDecrypt, _dmUnwrap: helpers._dmUnwrap });
+    { pool, relays: () => [], sk: churchSk, pub: CHURCH, _dmDecrypt: helpers._dmDecrypt, _dmUnwrap: helpers._dmUnwrap,
+      _dmIdxNote: () => ({}), _unwrapDM: () => null, _wrapSenderAllowed: async () => true });   // NIP-17 console half: this file proves the kind-4 leg; the wrap leg has scripts/nip17-giftwrap-console.test.mjs
   sub(MEMBER, (m) => { out.msgs = m; });
   out.deliver = async (evt) => { handlers.onevent(evt); await new Promise(r => setTimeout(r, 20)); };
   return out;
@@ -124,6 +125,7 @@ function sender() {
     sk: churchSk, pub: CHURCH, NET: 'trinityone', now: () => 2000,
     finalizeEvent, _monotonic: (t) => t, _sOutLoad() {}, _sOutSave() {},
     _sOutbox: [], _sOutPlain: new Map(),
+    _nip59Rumor: () => null, _dmIdxNote: () => ({}), _sOutFlush: async () => {},   // NIP-17 console half off: this file proves the kind-4 leg (scripts/nip17-giftwrap-console.test.mjs proves the wraps)
     _dmEncrypt: helpers._dmEncrypt, _dmWrap: helpers._dmWrap,
     publish: async (e) => { published.push(e); return true; },
   };
