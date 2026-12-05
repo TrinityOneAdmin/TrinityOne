@@ -128,7 +128,7 @@ function phone(who, { auth = true, needAuth = true, relays = [WS_URL] } = {}) { 
   sc[one(/!(\w+)\(wrap\)/, unwrapSrc, 'verifyEvent')] = verifyEvent;
   sc[one(/JSON\.parse\((\w+)\(wrap\.content/, unwrapSrc, 'nip44 decrypt')] = nip44.decrypt;
   sc[one(/\(wrap\.content, (\w+)\(/, unwrapSrc, 'getConversationKey')] = nip44.getConversationKey;
-  sc[one(/(\w+)\(rumor\) !== rumor\.id/, unwrapSrc, 'getEventHash')] = getEventHash;
+  sc[one(/(\w+)\(rumor\)/, unwrapSrc, 'getEventHash')] = getEventHash;
   // the shipped builders (src/fellowship.src.js _nip59Rumor/_nip59Seal/_nip59Wrap), lifted with the bundle's own names for the primitives
   const rs = fnBody(BUNDLE, 'function _nip59Rumor(ev, mySk) {', '_nip59Rumor'), ss = fnBody(BUNDLE, 'function _nip59Seal(rumor, mySk, toPub2) {', '_nip59Seal'), ws_ = fnBody(BUNDLE, 'function _nip59Wrap(seal, toPub2) {', '_nip59Wrap');
   sc[one(/pubkey: (\w+)\(mySk\)/, rs, 'getPublicKey')] = getPublicKey;
