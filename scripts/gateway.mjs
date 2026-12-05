@@ -4480,7 +4480,30 @@ function dmLabelShared(e, cp, isIn) {
   if (peer && CHURCH_PUBS.has(peer)) return cp === peer && isIn(e.pubkey, peer);
   return !!peer && isIn(e.pubkey, cp) && isIn(peer, cp);
 }
+// NIP-17 gift wrap (kind 1059): the author is a RANDOM one-time key and says nothing about who sent it, so a wrap is
+// filed by its RECIPIENT ALONE -- the church(es) of the p-tag, the smallest pubkey if several, '' if no church claims
+// them (not synced; acceptable). It never reads the author, and a ['church',..] tag on a wrap is never honoured.
+const WRAP_SENDER_RATE = parseInt(process.env.RELAY_WRAP_SENDER_RATE, 10) || 60;   // wraps per authed identity per minute
+const WRAP_PAIR_RATE = parseInt(process.env.RELAY_WRAP_PAIR_RATE, 10) || 30;         // ... to any ONE recipient per minute
+const WRAP_RECIPIENT_CAP = parseInt(process.env.RELAY_WRAP_RECIPIENT_CAP, 10) || 200; // stored wraps held per recipient
+const _wrapHits = new Map();
+function wrapRecipientHex(e) { const pt = (e.tags || []).find(t => t[0] === 'p' && t[1]); return pt ? (toHexPub(pt[1]) || '') : ''; }
+function wrapRateOk(sender, rcpt) {
+  const t = Date.now(), cut = t - 60000;
+  if (_wrapHits.size > 5000) for (const [k, v] of _wrapHits) if (!v.length || v[v.length - 1] < cut) _wrapHits.delete(k);
+  const hit = (k, lim) => { let v = _wrapHits.get(k) || []; v = v.filter(x => x >= cut); _wrapHits.set(k, v); return v.length < lim; };
+  if (!hit('s:' + sender, WRAP_SENDER_RATE) || !hit('p:' + sender + '>' + rcpt, WRAP_PAIR_RATE)) return false;
+  _wrapHits.get('s:' + sender).push(t); _wrapHits.get('p:' + sender + '>' + rcpt).push(t);
+  return true;
+}
+function wrapChurch(e) {
+  const peer = dmPeer(e);
+  if (!peer) return '';
+  if (CHURCH_PUBS.has(peer)) return peer;
+  return churchesOf(peer).slice().sort()[0] || '';
+}
 function resolveChurch(e) {
+  if (e.kind === 1059) return wrapChurch(e);   // BEFORE isPersonDm and the church-tag branch: the author is meaningless for a wrap
   // (b) RUNS BEFORE THE HONOURED ['church'] TAG (stress 2026-10-27, label-adversarial 8a). No shipped client puts a
   // church tag on a kind 4 or an ungrouped kind 7, so the tag branch below could only ever be reached here by a
   // modified client filing a DM under any church IT belongs to, into the backup and box of a church the peer is not in.
@@ -4519,7 +4542,7 @@ function resolveChurch(e) {
 }
 // Rows whose label the startup relabel re-examines (see store.relabel): DMs, ungrouped reactions, church-suffixed docs.
 const RELABEL_D_PREFIXES = CP_SUFFIXED_D;
-const relabelTarget = (e) => e.kind === 4 || (e.kind === 7 && !gidOf(e)) || (e.kind === 30078 && CP_SUFFIXED_D.some(p => dtag(e).startsWith(p)));
+const relabelTarget = (e) => e.kind === 4 || e.kind === 1059 || (e.kind === 7 && !gidOf(e)) || (e.kind === 30078 && CP_SUFFIXED_D.some(p => dtag(e).startsWith(p)));
 // (re)build all in-memory church/member/group/care maps from the stored kind-30078 structure docs, oldest-first.
 // Run at startup and after a restore/clone import so the imported church's membership + groups take effect at once.
 let _hydrating = false;
@@ -11295,6 +11318,13 @@ wss.on('connection', (ws, req) => {
           : 'blocked: not a member or not permitted for this group']));
         return;
       }
+      // NIP-17 gift-wrap flood control (finding 8). The stored wrap carries no sender, so the sender is limited HERE, on the
+      // NIP-42 identity of the connection, per minute: in total, and per recipient.
+      if (evt.kind === 1059 && !wrapRateOk(ws._auth, wrapRecipientHex(evt))) {
+        rejectLog(evt, ws, 'gift-wrap rate limit');
+        ws.send(JSON.stringify(['OK', evt.id, false, 'rate-limited: too many private messages — try again in a moment']));
+        return;
+      }
       // was this pubkey ALREADY a known member of the church it's posting to? MEMBER_DOCS is rebuilt from stored
       // docs, so this survives relay restarts — a boot re-announce won't re-alert the steward. Captured before note().
       const _mdD = (evt.tags.find(t => t[0] === 'd') || [])[1] || '';
@@ -11354,6 +11384,7 @@ wss.on('connection', (ws, req) => {
       // permanent meant a cheap phone with no NTP failed to send EVERY message instead of every message landing a
       // minute later — the first audience, exactly. `error:` is NIP-01's catch-all and reads as transient.
       if (putRes === 'future') { ws.send(JSON.stringify(['OK', evt.id, false, 'error: timestamp is too far in the future — check this device’s clock'])); return; }
+      if (evt.kind === 1059) { const _rh = wrapRecipientHex(evt); if (_rh) { try { store.capWrapsForRecipient([_rh, npubEncode(_rh)], WRAP_RECIPIENT_CAP); } catch (e) {} } }   // per-recipient cap, oldest-received out first
       if (++_putsSinceCull >= 256) { _putsSinceCull = 0; store.cull(); }   // E6: throttle the GROUP BY cull off the per-event hot path (was every stored event)
       maybePush(evt);   // notify the targeted member if this is a serving request
       maybePushJoin(evt, wasMember);   // notify the steward's phone if this is a fresh church join
