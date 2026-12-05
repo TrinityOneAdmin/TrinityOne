@@ -10359,11 +10359,11 @@
     return saved;
   }
   function _mine(o) {
-    return !!(o && o.evt && pub && o.evt.pubkey === pub);
+    return !!(o && o.evt && pub && (o.evt.pubkey === pub || o.wrap === true && o.owner === pub));
   }
   function _outboxFull() {
     let n = 0;
-    for (const o of _outbox) if (o && !o.join && !o.leave && !o.profile && !o.pushtoken && _mine(o)) n++;
+    for (const o of _outbox) if (o && !o.join && !o.leave && !o.profile && !o.pushtoken && !o.wrap && _mine(o)) n++;
     return n >= OUTBOX_MAX;
   }
   var FAILED_MAX = 500;
@@ -10379,6 +10379,11 @@
   function _outboxMineCount() {
     let n = 0;
     for (const o of _outbox) if (_mine(o)) n++;
+    return n;
+  }
+  function _outboxMineMsgCount() {
+    let n = 0;
+    for (const o of _outbox) if (_mine(o) && !o.wrap) n++;
     return n;
   }
   function _itemChurch(o) {
@@ -10759,24 +10764,6 @@
     }
     return ok();
   }
-  async function _publishGiftWraps(peerPub, rumor) {
-    const rep = { auth: false, sent: 0, refused: 0 };
-    try {
-      const relays = dmSendRelays(peerPub);
-      const to = peerPub === pub ? [pub] : [peerPub, pub];
-      const wraps = to.map((r) => _nip59Wrap(_nip59Seal(rumor, sk, r), r));
-      rep.auth = await _awaitWrapAuth(relays);
-      if (!rep.auth) return rep;
-      const res = await Promise.allSettled(wraps.map((w) => _publishBounded(relays, w)));
-      for (const r of res) {
-        if (r.status === "fulfilled") rep.sent++;
-        else rep.refused++;
-      }
-    } catch (e) {
-      rep.error = String(e && e.message || e).slice(0, 120);
-    }
-    return rep;
-  }
   function _publishBounded(relays, evt) {
     return Promise.race([
       _publishAny(relays, evt),
@@ -10859,7 +10846,8 @@
     try {
       const pass = [..._outbox].filter((o) => o && o.evt && (!only || only(o)));
       const asked = /* @__PURE__ */ new Set();
-      for (const item of [...pass.filter((o) => !o.leave), ...pass.filter((o) => o.leave)]) {
+      const wrapAuthed = /* @__PURE__ */ new Map();
+      for (const item of [...pass.filter((o) => !o.leave && !o.wrap), ...pass.filter((o) => o.wrap && !o.leave), ...pass.filter((o) => o.leave)]) {
         if (!_outbox.includes(item)) continue;
         if (!_mine(item)) continue;
         if (item.join && _announceBlocked(item.join)) {
@@ -10870,6 +10858,11 @@
         const icp = _itemChurch(item);
         if (item.leave && _outbox.some((o) => o !== item && !o.leave && _mine(o) && _itemChurch(o) === item.leave)) continue;
         if (icp && !item.peer && await _heldForUnprovedBoxes(item, icp, asked)) continue;
+        if (item.wrap) {
+          const rl = _outboxRelays(item), k = rl.join("|");
+          if (!wrapAuthed.has(k)) wrapAuthed.set(k, await _awaitWrapAuth(rl));
+          if (!wrapAuthed.get(k)) continue;
+        }
         try {
           await _publishBounded(_outboxRelays(item), item.evt);
           const owned = _outbox.some((o) => o.evt.id === item.evt.id);
@@ -10895,19 +10888,20 @@
         } catch (e) {
           const errs = e && e.errors ? e.errors : [e];
           const permanent = errs.length && errs.every(isPermanentRefusal);
-          const outage = errs.length && errs.every((e2) => isConnectionFailure(e2) || isNoNetworkRelay(e2));
+          const outage = errs.length && errs.every((e2) => isConnectionFailure(e2) || isNoNetworkRelay(e2) || item.wrap && /^auth-required/i.test(String(e2 && e2.message || e2 || "")));
           const rateLimited = errs.some(isRateLimited);
           if (!outage) item.tries = (item.tries || 0) + 1;
           item.lastTry = Math.floor(Date.now() / 1e3);
           item.lastError = String(errs[0] && errs[0].message || "").slice(0, 120);
-          if (permanent && errs.some(function(e2) {
+          if (permanent && !item.wrap && errs.some(function(e2) {
             return /^blocked/i.test(String(e2 && e2.message || ""));
           })) _checkIfBlocked();
           if (permanent || item.tries >= MAX_TRIES) {
             item.failed = true;
             item.permanent = !!permanent;
             _outbox = _outbox.filter((o) => o.evt.id !== item.evt.id);
-            if (item.leave) {
+            if (item.wrap) {
+            } else if (item.leave) {
               try {
                 window.dispatchEvent(new CustomEvent("trinity-leave-refused", { detail: { cp: item.leave } }));
               } catch (x) {
@@ -12747,7 +12741,7 @@
     outboxForPeer(peerPub) {
       const p = toPub(peerPub) || peerPub;
       return [
-        ..._outbox.filter((o) => o.peer === p && _mine(o)).map((o) => ({ ...o.evt, _pending: true, _tries: o.tries || 0 })),
+        ..._outbox.filter((o) => o.peer === p && !o.wrap && _mine(o)).map((o) => ({ ...o.evt, _pending: true, _tries: o.tries || 0 })),
         ..._outboxFailed.filter((o) => o.peer === p && _mine(o)).map((o) => ({ ...o.evt, _failed: true, _reason: o.lastError || "", _permanent: !!o.permanent }))
       ];
     },
@@ -12755,7 +12749,7 @@
       return _dmPlain.get(id) || "";
     },
     outboxCount() {
-      return _outboxMineCount();
+      return _outboxMineMsgCount();
     },
     // this identity's (another's parked entries are not theirs to wait on)
     // the didn't-send bin, for the threads' notice: this identity's count, and where the notice starts / the cap is
@@ -12777,7 +12771,7 @@
     },
     // give up on one queued message (the member chose to discard it)
     dropQueued(id) {
-      _outbox = _outbox.filter((o) => o.evt.id !== id);
+      _outbox = _outbox.filter((o) => o.evt.id !== id && o.twin !== id);
       _outboxFailed = _outboxFailed.filter((o) => o.evt.id !== id);
       _dmPlain.delete(id);
       _outboxSave();
@@ -12884,9 +12878,15 @@
       const _ts = Math.floor(Date.now() / 1e3);
       const rumor = _nip59Rumor({ kind: 14, created_at: _ts, tags: [["p", peerPub]], content: body }, sk);
       const evt = finalizeEvent2({ kind: 4, created_at: _ts, tags: [["p", peerPub], ["cid", rumor.id]], content: ciphertext }, sk);
-      const _wrapsP = _publishGiftWraps(peerPub, rumor);
-      Object.defineProperty(evt, "_wraps", { value: _wrapsP, enumerable: false });
       _outbox.push({ evt, groupId: null, peer: peerPub, at: Math.floor(Date.now() / 1e3), tries: 0, relays: dmSendRelays(peerPub) });
+      try {
+        for (const r of peerPub === pub ? [pub] : [peerPub, pub]) {
+          const w = _nip59Wrap(_nip59Seal(rumor, sk, r), r);
+          _outbox.push({ evt: w, groupId: null, peer: peerPub, wrap: true, owner: pub, twin: evt.id, at: Math.floor(Date.now() / 1e3), tries: 0, relays: dmSendRelays(peerPub) });
+        }
+      } catch (e) {
+        console.warn("[fellowship] gift-wrap build failed (kind-4 unaffected)", e);
+      }
       _dmPlain.set(evt.id, content);
       _outboxSave();
       try {
@@ -12911,6 +12911,8 @@
           }
         }
       }
+      Object.defineProperty(evt, "_wraps", { value: _outboxFlush((o) => o.wrap && o.twin === evt.id).catch(() => {
+      }), enumerable: false });
       return evt;
     },
     // a 1:1 thread with one peer; onMsg({ id, mine, content, ts, pubkey, reactions, myReaction }).

@@ -81,7 +81,7 @@ const one = (re, src, what) => { const m = src.match(re); assert.ok(m, 're-ancho
 
 // A phone: its own sockets, its own _relayAuth, a pool stand-in over `ws`. `auth:false` = a client that never
 // answers the relay's challenge (the no-NIP-42 phone).
-function phone(who, { auth = true, needAuth = true, relays = [WS_URL] } = {}) {  // a member of a church normally has gated reading to do, so _needAuth starts true
+function phone(who, { auth = true, needAuth = true, relays = [WS_URL], store = new Map() } = {}) {  // a member of a church normally has gated reading to do, so _needAuth starts true
   const socks = new Map(), subs = new Map();   // url -> {ws, ready}
   const _relayAuth = new Map();
   const sc = { sk: who.sk, pub: who.pub, _needAuth: needAuth, _relayAuth, _outbox: [], _outboxFailed: [], _dmSeenCalls: [], console: { warn() {} } };
@@ -117,7 +117,14 @@ function phone(who, { auth = true, needAuth = true, relays = [WS_URL] } = {}) { 
   sc._publishBounded = (rels, evt) => Promise.race([sc._publishAny(rels, evt), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 8000))]);
   sc.dmSendRelays = () => relays; sc.dmReadRelays = () => relays; sc._relayKey = (u) => u;
   sc.WRAP_AUTH_WAIT_MS = 1500; sc.PUBLISH_TIMEOUT_MS = 8000;
-  sc._outboxFull = () => false; sc._failedFull = () => false; sc._outboxSave = () => {};
+  // the SHIPPED outbox (lifted below): real _outboxSave/_outboxLoad over an in-memory localStorage, real _mine / _outboxFull /
+  // _outboxFlush. `store` lets a test hand the SAME disk to a second phone = a reload.
+  sc.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { store.set(k, String(v)); }, removeItem: (k) => { store.delete(k); } };
+  sc.OUTBOX_KEY = 'trinityone.outbox'; sc.OUTBOX_FAILED_KEY = 'trinityone.outbox.failed'; sc.OUTBOX_MAX = 200; sc.FAILED_MAX = 500; sc._outboxSubs = new Set();
+  sc._flushing = false; sc.MAX_TRIES = 50; sc._announceBlocked = () => false; sc._heldForUnprovedBoxes = async () => false; sc._checkIfBlocked = () => {};
+  sc.isConnectionFailure = (e) => /timeout|network|websocket|failed to (fetch|connect)|connection|econn|enotfound|socket|offline|unreachable/i.test(String((e && e.message) || e || ''));
+  sc.isNoNetworkRelay = () => false; sc.isRateLimited = (e) => /^rate-limited/i.test(String((e && e.message) || e || ''));
+  sc.CustomEvent = class {}; sc.store = store;
   sc.isPermanentRefusal = (e) => /^(blocked|invalid|restricted)/i.test(String((e && e.message) || e || ''));
   sc._coalesce = (fn) => { const f = () => fn(); f.cancel = () => {}; return f; };
   sc._dmPlain = new Map();
@@ -147,7 +154,11 @@ function phone(who, { auth = true, needAuth = true, relays = [WS_URL] } = {}) { 
   set('_nip59Rumor', fnSrc('function _nip59Rumor(ev, mySk) {', 'r')); set('_nip59Seal', fnSrc('function _nip59Seal(rumor, mySk, toPub2) {', 's')); set('_nip59Wrap', fnSrc('function _nip59Wrap(seal, toPub2) {', 'w'));
   set('_unwrapDM', fnSrc('function _unwrapDM(mySk, wrap) {', '_unwrapDM'));
   set('_awaitWrapAuth', fnSrc('async function _awaitWrapAuth(relays) {', '_awaitWrapAuth'));
-  set('_publishGiftWraps', fnSrc('async function _publishGiftWraps(peerPub, rumor) {', '_publishGiftWraps'));
+  set('_mine', fnSrc('function _mine(o) {', '_mine')); set('_itemChurch', fnSrc('function _itemChurch(o) {', '_itemChurch')); set('_outboxRelays', fnSrc('function _outboxRelays(item) {', '_outboxRelays'));
+  set('_outboxSave', fnSrc('function _outboxSave() {', '_outboxSave')); set('_outboxLoad', fnSrc('function _outboxLoad() {', '_outboxLoad'));
+  set('_outboxFull', fnSrc('function _outboxFull() {', '_outboxFull')); set('_failedCount', fnSrc('function _failedCount() {', '_failedCount')); set('_failedFull', fnSrc('function _failedFull() {', '_failedFull'));
+  set('_outboxFlush', fnSrc('async function _outboxFlush(only) {', '_outboxFlush'));
+  sc._outboxLoad();
   F.ready = Promise.resolve();
   F._unwrapDM = (w) => sc._unwrapDM(sc.sk, w);
   F._dmSeen = (e) => sc._dmSeenCalls.push(e.created_at);
@@ -158,6 +169,12 @@ function phone(who, { auth = true, needAuth = true, relays = [WS_URL] } = {}) { 
   F.subscribeDMs = lift(fnSrc('subscribeDMs(onConvos) {', 'subscribeDMs'), sc);
   return { sc, F, close() { for (const e of socks.values()) try { e.ws.close(); } catch {} } };
 }
+// publish a hand-made rumor's two wraps directly (for the READ-side tests); the SEND side is sendDM + the outbox, tested in nip17-giftwrap-outbox.test.mjs
+async function pubWraps(p, peerPub, rumor) {
+  const rep = { auth: await p.sc._awaitWrapAuth([WS_URL]), sent: 0 };
+  for (const r of (peerPub === p.sc.pub ? [p.sc.pub] : [peerPub, p.sc.pub])) { await p.sc._publishBounded([WS_URL], p.sc._nip59Wrap(p.sc._nip59Seal(rumor, p.sc.sk, r), r)); rep.sent++; }
+  return rep;
+}
 const thread = (p, peer) => { const msgs = []; const un = p.F.subscribeThread(peer, (m) => msgs.push(m)); return { msgs, un }; };
 const rumorOf = (wrapEvt, who) => { const sealJson = JSON.parse(nip44.decrypt(wrapEvt.content, nip44.getConversationKey(who.sk, wrapEvt.pubkey))); return JSON.parse(nip44.decrypt(sealJson.content, nip44.getConversationKey(who.sk, sealJson.pubkey))); };
 
@@ -166,7 +183,7 @@ test('round trip: A -> B delivered by the 1059 ALONE (no kind-4): B reads it, se
   const a = phone(A), b = phone(B);
   const ts = now() - 5000;   // a wrap's own created_at is randomised up to 2 days back; the message must keep THIS
   const rumor = createRumor({ kind: 14, created_at: ts, tags: [['p', B.pub]], content: a.F._dmWrap('hello B, by wrap only') }, A.sk);
-  const rep = await a.sc._publishGiftWraps(B.pub, rumor);
+  const rep = await pubWraps(a, B.pub, rumor);
   assert.equal(rep.auth, true, 'pre-auth did not establish');
   assert.equal(rep.sent, 2, 'both wraps (peer + self-copy) must land: ' + JSON.stringify(rep));
   const t = thread(b, A.pub);
@@ -185,7 +202,7 @@ test('inbox (subscribeDMs): a wrap-only message appears under the DECRYPTED send
   const a = phone(A), b = phone(B);
   const ts = now() - 4000;
   const rumor = createRumor({ kind: 14, created_at: ts, tags: [['p', B.pub]], content: a.F._dmWrap('inbox preview via wrap') }, A.sk);
-  assert.equal((await a.sc._publishGiftWraps(B.pub, rumor)).sent, 2);
+  assert.equal((await pubWraps(a, B.pub, rumor)).sent, 2);
   let last = []; const un = b.F.subscribeDMs((c) => { last = c; });
   await sleep(1500);
   const row = last.find(c => c.peer === A.pub);
@@ -204,8 +221,8 @@ test('inbox (subscribeDMs): a wrap-only message appears under the DECRYPTED send
 test('deanon: the STORED 1059s reveal no sender — one-time author, recipient p-tag only, nothing readable', async () => {
   const a = phone(A);
   const evt = await a.F.sendDM(B.pub, 'secret words xyzzy');
-  const rep = await evt._wraps;
-  assert.deepEqual([rep.sent, rep.refused], [2, 0], JSON.stringify(rep));
+  await evt._wraps;
+  assert.equal(a.sc._outbox.length, 0, 'every leg (kind-4 + both wraps) left the queue: delivered');
   const toB = (await rawRead(B, { kinds: [1059], '#p': [B.pub] })).filter(w => rumorOf(w, B).content.includes('xyzzy'));
   const toA = (await rawRead(A, { kinds: [1059], '#p': [A.pub] })).filter(w => rumorOf(w, A).content.includes('xyzzy'));
   assert.equal(toB.length, 1, 'the peer wrap'); assert.equal(toA.length, 1, 'the self wrap');
@@ -226,6 +243,7 @@ test('dedup: B holding BOTH the kind-4 and the 1059 of one sendDM sees ONE messa
   const a = phone(A), b = phone(B);
   const evt = await a.F.sendDM(B.pub, 'one message, two legs');
   await evt._wraps;
+  assert.equal(a.sc._outbox.length, 0, 'all three legs delivered');
   const k4 = (await rawRead(B, { kinds: [4], authors: [A.pub], '#p': [B.pub] })).find(e => e.id === evt.id);
   assert.ok(k4, 'the kind-4 leg must be on the relay');
   const cid = (k4.tags.find(t => t[0] === 'cid') || [])[1];
@@ -259,7 +277,7 @@ test('transition: a kind-4-only reader still gets the message and is unharmed by
 test('self-wrap: the SENDER reads their own sent message back from the self-copy alone (second device)', async () => {
   const a1 = phone(A), a2 = phone(A);
   const rumor = createRumor({ kind: 14, created_at: now() - 3000, tags: [['p', B.pub]], content: a1.F._dmWrap('sent from device one') }, A.sk);
-  assert.equal((await a1.sc._publishGiftWraps(B.pub, rumor)).sent, 2);
+  assert.equal((await pubWraps(a1, B.pub, rumor)).sent, 2);
   const t = thread(a2, B.pub); await sleep(1500);
   const m = t.msgs.filter(x => x.content === 'sent from device one');
   assert.equal(m.length, 1, 'device two must show it once: ' + JSON.stringify(t.msgs));
@@ -295,9 +313,9 @@ test('seal check: a FORGED wrap (seal signed by M, rumor claiming to be A) is NO
 test('refusal is NON-FATAL: a 1059 the relay refuses (recipient outside the sender’s church) does not fail the DM; the kind-4 still delivers', async () => {
   const a = phone(A);
   const evt = await a.F.sendDM(X.pub, 'to a stranger');
-  const rep = await evt._wraps;
-  assert.equal(rep.auth, true);
-  assert.ok(rep.refused >= 1, 'control: the relay must actually have refused the peer wrap: ' + JSON.stringify(rep));
+  await evt._wraps;
+  assert.ok(a.sc._relayAuth.size > 0, 'auth was established, so the wrap leg really reached the relay and was REFUSED (not merely held)');
+  assert.equal(a.sc._outbox.length, 0, 'the refused wrap leg is dropped, not retried');
   assert.equal(evt._delivered, true, 'a refused 1059 must not mark the DM undelivered');
   assert.equal(evt._refused, undefined, 'a refused 1059 must not mark the DM refused');
   assert.equal(a.sc._outbox.length, 0, 'the kind-4 left the queue — it was delivered');
@@ -316,14 +334,16 @@ test('pre-auth: without NIP-42 the relay refuses a 1059; the client’s own pre-
   // (2) the client with auth: the SAME publish lands, and _needAuth started false
   const a = phone(A, { needAuth: false });
   assert.equal(a.sc._needAuth, false, 'fixture: this phone starts with no reason to auth');
-  const evt = await a.F.sendDM(B.pub, 'pre-auth lands'); const rep = await evt._wraps;
+  const evt = await a.F.sendDM(B.pub, 'pre-auth lands'); await evt._wraps;
   assert.equal(a.sc._needAuth, true, 'the client must arm auth itself');
-  assert.deepEqual([rep.auth, rep.sent], [true, 2], JSON.stringify(rep));
+  assert.equal(a.sc._outbox.length, 0, 'both wrap legs landed and left the queue');
+  assert.equal((await rawRead(B, { kinds: [1059], '#p': [B.pub] })).filter(x => { try { return rumorOf(x, B).content.includes('pre-auth lands'); } catch { return false; } }).length, 1, 'the peer wrap is on the relay');
   // (3) a phone whose auth never completes: no wraps, kind-4 fine, bounded wait
   const dumb = phone(A, { auth: false, needAuth: false });
   const t0 = Date.now();
-  const e2 = await dumb.F.sendDM(B.pub, 'no auth phone'); const rep2 = await e2._wraps;
-  assert.equal(rep2.auth, false); assert.equal(rep2.sent, 0);
+  const e2 = await dumb.F.sendDM(B.pub, 'no auth phone'); await e2._wraps;
+  assert.deepEqual(dumb.sc._outbox.map(o => !!o.wrap), [true, true], 'the wrap legs are HELD in the queue, the kind-4 is gone');
+  assert.ok(dumb.sc._outbox.every(o => o.tries === 0 && !o.failed), 'held, not burned');
   assert.ok(Date.now() - t0 < 6000, 'the wait for auth is bounded');
   assert.equal(e2._delivered, true, 'kind-4 still delivered');
   const stored = (await rawRead(B, { kinds: [1059], '#p': [B.pub] })).filter(x => { try { return rumorOf(x, B).content.includes('no auth phone'); } catch { return false; } });

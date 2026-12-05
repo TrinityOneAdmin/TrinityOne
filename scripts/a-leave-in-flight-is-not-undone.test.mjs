@@ -237,6 +237,7 @@ function phone({ relays, canonical, pins, activeChurch, followed, netdoc, who, r
     stmt(src, 'var FAILED_MAX = ', 'FAILED_MAX'), stmt(src, 'var FAILED_WARN = ', 'FAILED_WARN'),   // owner 2026-10-27: the didn't-send bin cap
     fnBody(src, 'function _failedCount', '_failedCount'), fnBody(src, 'function _failedFull', '_failedFull'),
     fnBody(src, 'function _outboxMineCount', '_outboxMineCount'),
+    fnBody(src, 'function _outboxMineMsgCount', '_outboxMineMsgCount'),   // outboxCount() counts messages, not their gift-wrap legs
     stmt(src, 'var _left = ', '_left'),
     fnBody(src, 'function _leavingFor', '_leavingFor'),
     fnBody(src, 'function _announceBlocked', '_announceBlocked'),

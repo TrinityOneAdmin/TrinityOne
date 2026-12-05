@@ -4215,7 +4215,12 @@ function _outboxSave() {
 // phone inherits it. An entry is signed, so its pubkey says whose it is; the flush sends only the current
 // identity's, and everything that reads "is a Leave waiting" asks about the current identity only. Another
 // identity's entries stay where they are, unsent, until that identity is back.
-function _mine(o) { return !!(o && o.evt && pub && o.evt.pubkey === pub); }
+// A GIFT-WRAP LEG (o.wrap) is signed by a ONE-TIME random key, so its evt.pubkey says nothing about whose it is — that
+// is the point of a wrap. It carries the real `owner` (the identity that composed it) instead. Without this a wrap leg
+// was "another identity's, parked" for ever and never sent. Only a wrap leg may be claimed by `owner`; every other
+// item is still known by its signature, and another identity's wrap legs (owner !== pub) stay parked exactly as
+// another identity's kind-4 does.
+function _mine(o) { return !!(o && o.evt && pub && (o.evt.pubkey === pub || (o.wrap === true && o.owner === pub))); }
 // Is the queue full for a NEW message? Only the member's own words count: a join, a leave and a profile edit are
 // one entry per church (or per person) — each REPLACES the older one of its kind — so they can never pile up,
 // and refusing a Leave or a join because chat filled the queue would be the wrong thing to refuse.
@@ -4224,7 +4229,8 @@ function _outboxFull() {
   let n = 0;
   // A pushtoken is one entry per device and REPLACES the older one of its kind (like a join/leave/profile), so it
   // can never pile up and must not count toward the member's chat-queue limit — nor let a stuck token refuse chat.
-  for (const o of _outbox) if (o && !o.join && !o.leave && !o.profile && !o.pushtoken && _mine(o)) n++;
+  // A gift-wrap leg is the SECOND and THIRD copy of a message whose kind-4 leg is already counted: one message = one entry.
+  for (const o of _outbox) if (o && !o.join && !o.leave && !o.profile && !o.pushtoken && !o.wrap && _mine(o)) n++;
   return n >= OUTBOX_MAX;
 }
 // THE "DIDN'T SEND" BIN IS CAPPED AT 500, VISIBLY (owner 2026-10-27). Nothing is ever evicted from it. From 450 the
@@ -4239,6 +4245,8 @@ const FAILED_MAX = 500, FAILED_WARN = 450;
 function _failedCount() { let n = 0; for (const o of _outboxFailed) if (_mine(o) && (o.groupId || o.peer)) n++; return n; }
 function _failedFull() { return _failedCount() >= FAILED_MAX; }
 function _outboxMineCount() { let n = 0; for (const o of _outbox) if (_mine(o)) n++; return n; }
+// What the member is told is waiting: one per message, so the wrap legs (copies of a message already counted) are left out.
+function _outboxMineMsgCount() { let n = 0; for (const o of _outbox) if (_mine(o) && !o.wrap) n++; return n; }
 // THE CHURCH A QUEUED ITEM BELONGS TO, so its relays are worked out when it is SENT, not when it was queued
 // (stress batch 3, 1a/2a/3). A join or leave names it; a group post queued by this build carries `cp`; one queued
 // by an older build carries only its frozen `relays`, and its church is read back from the event's first `p` tag
@@ -4694,10 +4702,10 @@ function _pubReason(e) {
   return 'unconfirmed';
 }
 // NIP-17 send half. Two wraps (peer + a self-copy so the sender's other devices read their sent messages), ONE
-// rumor, each wrap its own fresh key. The relay refuses a 1059 from a socket that has not completed NIP-42, and
+// rumor, each wrap its own fresh key — built once in sendDM and queued as `wrap` legs in the outbox (see _mine). The relay refuses a 1059 from a socket that has not completed NIP-42, and
 // lazy auth only fires on a read it withholds — so we OPEN the 1059 inbox subscription (the relay now challenges
 // any unauthed REQ naming kind 1059, even on an empty inbox) and wait, BOUNDED, for a relay to accept our AUTH.
-// No auth in time => no wraps, silently: the kind-4 already carries the message. Resolves to a report, never throws.
+// No auth in time => the leg is HELD in the outbox (the flush asks again); the kind-4 already carries the message.
 const WRAP_AUTH_WAIT_MS = 4000;
 async function _awaitWrapAuth(relays) {
   _needAuth = true;   // the auth signer declines when we think we hold nothing gated; a wrap is a reason to sign in
@@ -4709,19 +4717,6 @@ async function _awaitWrapAuth(relays) {
   while (!ok() && Date.now() - t0 < WRAP_AUTH_WAIT_MS) await new Promise(r => setTimeout(r, 100));
   try { sub && sub.close(); } catch (e) {}
   return ok();
-}
-async function _publishGiftWraps(peerPub, rumor) {
-  const rep = { auth: false, sent: 0, refused: 0 };
-  try {
-    const relays = dmSendRelays(peerPub);
-    const to = peerPub === pub ? [pub] : [peerPub, pub];
-    const wraps = to.map(r => _nip59Wrap(_nip59Seal(rumor, sk, r), r));
-    rep.auth = await _awaitWrapAuth(relays);
-    if (!rep.auth) return rep;
-    const res = await Promise.allSettled(wraps.map(w => _publishBounded(relays, w)));
-    for (const r of res) { if (r.status === 'fulfilled') rep.sent++; else rep.refused++; }
-  } catch (e) { rep.error = String((e && e.message) || e).slice(0, 120); }
-  return rep;
 }
 function _publishBounded(relays, evt) {
   return Promise.race([
@@ -4807,7 +4802,9 @@ async function _outboxFlush(only) {
   try {
     const pass = [..._outbox].filter(o => o && o.evt && (!only || only(o)));
     const asked = new Set();
-    for (const item of [...pass.filter(o => !o.leave), ...pass.filter(o => o.leave)]) {
+    const wrapAuthed = new Map();   // relay set -> did NIP-42 establish this pass (asked once per set)
+    // Order: ordinary items, then gift-wrap legs (they wait on auth and must never hold a member's words up), then Leaves last.
+    for (const item of [...pass.filter(o => !o.leave && !o.wrap), ...pass.filter(o => o.wrap && !o.leave), ...pass.filter(o => o.leave)]) {
       if (!_outbox.includes(item)) continue;   // taken off the queue since the pass began (a Leave, a re-follow)
       if (!_mine(item)) continue;              // another identity's: parked, never sent under this one (F3)
       // PATH 10 of the leave race: a join queued before the Leave is never re-sent after it.
@@ -4815,6 +4812,13 @@ async function _outboxFlush(only) {
       const icp = _itemChurch(item);
       if (item.leave && _outbox.some(o => o !== item && !o.leave && _mine(o) && _itemChurch(o) === item.leave)) continue;   // another identity's parked items never hold this Leave
       if (icp && !item.peer && await _heldForUnprovedBoxes(item, icp, asked)) continue;
+      if (item.wrap) {
+        // The relay refuses a 1059 from a socket that has not completed NIP-42. No auth this pass => HOLD the leg: still
+        // queued, no try burned, not marked permanent; the next tick / reconnect flush asks again.
+        const rl = _outboxRelays(item), k = rl.join('|');
+        if (!wrapAuthed.has(k)) wrapAuthed.set(k, await _awaitWrapAuth(rl));
+        if (!wrapAuthed.get(k)) continue;
+      }
       try {
         await _publishBounded(_outboxRelays(item), item.evt);
         // ONE OWNER OF A DELIVERY (G2 audit F1). leaveMembership may be sending this same tombstone, and a re-follow
@@ -4832,16 +4836,21 @@ async function _outboxFlush(only) {
         // A GATE REFUSAL IS AN OUTAGE TOO. Nothing reached a relay, so it must not count toward MAX_TRIES —
         // otherwise a member whose church relay has not proved itself yet loses their words after ~37 minutes
         // of retries against a set that was empty the whole time.
-        const outage = errs.length && errs.every(e => isConnectionFailure(e) || isNoNetworkRelay(e));   // never reached a relay → don't burn a try
+        // A wrap leg refused for want of auth is the same kind of non-event: nothing was judged, nothing is burned.
+        const outage = errs.length && errs.every(e => isConnectionFailure(e) || isNoNetworkRelay(e) || (item.wrap && /^auth-required/i.test(String((e && e.message) || e || ''))));   // never reached a relay → don't burn a try
         const rateLimited = errs.some(isRateLimited);
         if (!outage) item.tries = (item.tries || 0) + 1;
         item.lastTry = Math.floor(Date.now() / 1000);
         item.lastError = String((errs[0] && errs[0].message) || '').slice(0, 120);
-        if (permanent && errs.some(function(e) { return /^blocked/i.test(String((e && e.message) || '')); })) _checkIfBlocked();
+        if (permanent && !item.wrap && errs.some(function(e) { return /^blocked/i.test(String((e && e.message) || '')); })) _checkIfBlocked();
         if (permanent || item.tries >= MAX_TRIES) {
           item.failed = true; item.permanent = !!permanent;
           _outbox = _outbox.filter(o => o.evt.id !== item.evt.id);
-          if (item.leave) {
+          if (item.wrap) {
+            // A GIFT-WRAP LEG GIVES UP SILENTLY. It is a second copy of words the kind-4 leg already carries (and
+            // that leg has its own delivery, retry and "didn't send" handling), so a refused wrap is neither a
+            // message to copy out nor an error to show: it is dropped, and nothing about the message changes.
+          } else if (item.leave) {
             // A REFUSED LEAVE is not a message to copy out: it has no thread to show in. The leaving mark goes
             // with it (the mark IS the queued entry), the church stays, and the app says so.
             try { window.dispatchEvent(new CustomEvent('trinity-leave-refused', { detail: { cp: item.leave } })); } catch (x) {}
@@ -6700,17 +6709,18 @@ window.Fellowship = {
   // group id, so without this the queue exists and the member still stares at an empty thread — the same
   // silence with extra steps. Same shape as outboxFor so the screen can share one rendering path.
   outboxForPeer(peerPub) { const p = toPub(peerPub) || peerPub; return [
-    ..._outbox.filter(o => o.peer === p && _mine(o)).map(o => ({ ...o.evt, _pending: true, _tries: o.tries || 0 })),
+    ..._outbox.filter(o => o.peer === p && !o.wrap && _mine(o)).map(o => ({ ...o.evt, _pending: true, _tries: o.tries || 0 })),
     ..._outboxFailed.filter(o => o.peer === p && _mine(o)).map(o => ({ ...o.evt, _failed: true, _reason: o.lastError || '', _permanent: !!o.permanent })),
   ]; },
   dmPlaintextOf(id) { return _dmPlain.get(id) || ''; },
-  outboxCount() { return _outboxMineCount(); },   // this identity's (another's parked entries are not theirs to wait on)
+  outboxCount() { return _outboxMineMsgCount(); },   // this identity's (another's parked entries are not theirs to wait on)
   // the didn't-send bin, for the threads' notice: this identity's count, and where the notice starts / the cap is
   failedCount() { return _failedCount(); }, failedWarnAt() { return FAILED_WARN; }, failedMax() { return FAILED_MAX; },
   onOutbox(fn) { _outboxSubs.add(fn); return () => _outboxSubs.delete(fn); },
   flushOutbox() { return _outboxFlush(); },
   // give up on one queued message (the member chose to discard it)
-  dropQueued(id) { _outbox = _outbox.filter(o => o.evt.id !== id); _outboxFailed = _outboxFailed.filter(o => o.evt.id !== id); _dmPlain.delete(id); _outboxSave(); },
+  dropQueued(id) { _outbox = _outbox.filter(o => o.evt.id !== id && o.twin !== id);   // a discarded message takes its gift-wrap legs with it
+    _outboxFailed = _outboxFailed.filter(o => o.evt.id !== id); _dmPlain.delete(id); _outboxSave(); },
   // retry something we gave up on, at the member's request
   requeue(id) { const f = _outboxFailed.find(o => o.evt.id === id); if (!f) return false; _outboxFailed = _outboxFailed.filter(o => o.evt.id !== id); f.tries = 0; f.failed = false; _outbox.push(f); _outboxSave(); _outboxFlush(); return true; },
 
@@ -6790,12 +6800,6 @@ window.Fellowship = {
     // outer p-tag is the recipient only.
     const rumor = _nip59Rumor({ kind: 14, created_at: _ts, tags: [['p', peerPub]], content: body }, sk);
     const evt = finalizeEvent({ kind: 4, created_at: _ts, tags: [['p', peerPub], ['cid', rumor.id]], content: ciphertext }, sk);
-    // BEST-EFFORT GIFT-WRAP LEGS, started alongside the kind-4 and never awaited by it: a refusal, a timeout or an
-    // auth that never completes is NON-FATAL — the kind-4 below is the delivery guarantee and none of its
-    // queue / refusal handling reads anything from here. Reachable as evt._wraps (non-enumerable, so the outbox
-    // serialiser never sees it) for callers/tests that want to know what happened.
-    const _wrapsP = _publishGiftWraps(peerPub, rumor);
-    Object.defineProperty(evt, '_wraps', { value: _wrapsP, enumerable: false });
     // QUEUE FIRST, THEN ATTEMPT — the same rule as a group message (see the E1 note on the other
     // _outbox.push), and it took until simulation round 6 to apply it here. A DM had no queue at all: the
     // caller cleared the composer, this function computed _delivered, and NOBODY READ IT. Six phones in a
@@ -6811,6 +6815,17 @@ window.Fellowship = {
     // own pending message because the conversation key is symmetric, so a "waiting to send" bubble can show
     // the real words without ever persisting them.
     _outbox.push({ evt, groupId: null, peer: peerPub, at: Math.floor(Date.now() / 1000), tries: 0, relays: dmSendRelays(peerPub) });
+    // THE GIFT-WRAP LEGS ARE QUEUED WITH IT — built ONCE here (a retry republishes these exact events: a re-wrap would
+    // be a new id and a new key, and break the sender's own dedup) and persisted in the same save as the kind-4, so a
+    // message composed offline keeps all three legs across a restart. They are flagged `wrap` (not counted, not drawn,
+    // not "didn't send" if refused) and carry the real `owner`, since a wrap's author is a random key. Building them
+    // can never harm the kind-4 above: any failure here just means no wraps, and the kind-4 carries the message.
+    try {
+      for (const r of (peerPub === pub ? [pub] : [peerPub, pub])) {
+        const w = _nip59Wrap(_nip59Seal(rumor, sk, r), r);
+        _outbox.push({ evt: w, groupId: null, peer: peerPub, wrap: true, owner: pub, twin: evt.id, at: Math.floor(Date.now() / 1000), tries: 0, relays: dmSendRelays(peerPub) });
+      }
+    } catch (e) { console.warn('[fellowship] gift-wrap build failed (kind-4 unaffected)', e); }
     _dmPlain.set(evt.id, content);
     _outboxSave();
     try { await _publishBounded(dmSendRelays(peerPub), evt); evt._delivered = true; _outbox = _outbox.filter(o => o.evt.id !== evt.id); _dmPlain.delete(evt.id); _outboxSave(); }   // bounded so offline sets _delivered=false within 12s, not never
@@ -6841,6 +6856,10 @@ window.Fellowship = {
         }
       }
     }
+    // Send the gift-wrap legs now (kind-4 has had its attempt; this never delays or alters it). Not awaited by the caller;
+    // `evt._wraps` resolves when this pass ends, for callers/tests that want to know. If a flush is already running
+    // this no-ops and the legs go on the next tick / reconnect flush — they are queued, not lost.
+    Object.defineProperty(evt, '_wraps', { value: _outboxFlush(o => o.wrap && o.twin === evt.id).catch(() => {}), enumerable: false });
     return evt;
   },
   // a 1:1 thread with one peer; onMsg({ id, mine, content, ts, pubkey, reactions, myReaction }).
