@@ -4,7 +4,7 @@
 // scripts/sharing-the-app-and-a-bible-are-separate.test.mjs (section C) proves the card's buttons share ONE .png
 // plus the words and no link — but with a FAKE canvas. This proves the other half: that the real canvas code in
 // app/share-app.jsx (shareCardPng), run in a real browser (headless Chromium), makes a decodable PNG of the fixed
-// size, in each of the four styles, with the verse actually painted on it, and that a church's own accent (a
+// size, in each of the seven styles, with the verse actually painted on it, and that a church's own accent (a
 // --clay set on an element, as App sets it on the app's root, not on <html>) is the colour drawn.
 // The whole of app/share-app.jsx is compiled (esbuild --jsx=transform, as scripts/sync-web.sh does) and loaded
 // into the page as a classic script; nothing in it is re-typed here.
@@ -97,6 +97,10 @@ test('shareCardPng makes a real 1080-wide PNG (1350 tall; taller for a long pass
     assert.ok(near(out.sage.corner, [0x6B, 0xA1, 0x7C]), `sage corner ${out.sage.corner}`);
     assert.ok(near(out.night.corner, [0x2A, 0x22, 0x18]), `night corner ${out.night.corner}`);
     assert.ok(near(out.paper.corner, [0xFF, 0xFD, 0xF8], 40), `paper corner ${out.paper.corner}`);
+    // pastel themes: grain shifts the corner colour slightly, so a wider tolerance (the base gradient is still there)
+    assert.ok(near(out.cream.corner, [0xF0, 0xE8, 0xDD], 40), `cream corner ${out.cream.corner}`);
+    assert.ok(near(out.lavender.corner, [0xC8, 0xB8, 0xD0], 40), `lavender corner ${out.lavender.corner}`);
+    assert.ok(near(out.honey.corner, [0xE8, 0xD0, 0xA0], 40), `honey corner ${out.honey.corner}`);
     // a church accent set on an element (not :root) is what the card is drawn in
     assert.ok(near(out.church.corner, [0x1E, 0x5A, 0xA8]), `church-accent corner ${out.church.corner} — the church's own --clay was not used`);
   });

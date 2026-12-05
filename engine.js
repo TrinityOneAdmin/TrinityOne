@@ -574,12 +574,21 @@ window.safeImgUrl = function (v) {
       plain: (b, c) => db.q("SELECT Verse, Scripture FROM Bible WHERE Book=? AND Chapter=? ORDER BY Verse", [b, c]).map(r => ({ v: r.Verse, text: stripTags(r.Scripture) })),
       // study/footnotes baked into the verse text (e.g. Geneva Bible <RF>…<Rf>) — pulled into Commentary
       footnotes: (b, c) => { const out = []; db.q("SELECT Verse, Scripture FROM Bible WHERE Book=? AND Chapter=? ORDER BY Verse", [b, c]).forEach(r => { const notes = []; String(r.Scripture || "").replace(/<RF[^>]*>([\s\S]*?)<Rf>/g, (m, t) => { const x = stripTags(t).trim(); if(x) notes.push(x); return ""; }); if(notes.length) out.push({ v: r.Verse, notes }); }); return out; },
-      // fast search: coarse SQL LIKE to narrow candidates, then refine on stripped text
-      search: (re, term, cap) => {
-        const like = "%" + term.replace(/[%_\\]/g, "\\$&") + "%";
-        const rows = db.q("SELECT Book, Chapter, Verse, Scripture FROM Bible WHERE Scripture LIKE ? ESCAPE '\\' ORDER BY Book, Chapter, Verse LIMIT ?", [like, cap * 4]);
+      // fast search: coarse SQL LIKE on the MOST SELECTIVE (longest) word to narrow candidates, then refine
+      // with `match` on the stripped text. `match` is the multi-word AND predicate built by search() below;
+      // `likeTerm` is the longest query word — every verse that satisfies the AND necessarily contains the
+      // longest word, so narrowing on it cannot drop a true match (the LIKE is a superset of the result).
+      // `bookSet` (a Set of book numbers, or null) scopes the scan to those books. cap*8 candidates because a
+      // multi-word AND discards most LIKE hits at the refine step, so a tighter cap would starve recall.
+      search: (match, likeTerm, cap, bookSet) => {
+        const like = "%" + likeTerm.replace(/[%_\\]/g, "\\$&") + "%";
+        let sql = "SELECT Book, Chapter, Verse, Scripture FROM Bible WHERE Scripture LIKE ? ESCAPE '\\'";
+        const args = [like];
+        if(bookSet && bookSet.size){ sql += " AND Book IN (" + Array.from(bookSet, () => "?").join(",") + ")"; for(const b of bookSet) args.push(b); }
+        sql += " ORDER BY Book, Chapter, Verse LIMIT ?"; args.push(cap * 8);
+        const rows = db.q(sql, args);
         const out = [];
-        for(const r of rows){ const text = stripTags(r.Scripture); if(re.test(text)){ out.push({ book: r.Book, chap: r.Chapter, verse: r.Verse, text }); if(out.length >= cap) break; } }
+        for(const r of rows){ const text = stripTags(r.Scripture); if(match(text)){ out.push({ book: r.Book, chap: r.Chapter, verse: r.Verse, text }); if(out.length >= cap) break; } }
         return out;
       }
     };
@@ -1973,21 +1982,32 @@ window.safeImgUrl = function (v) {
   function refKey(loc, v){ return loc.book + "." + loc.chap + "." + v; }
 
   // ── full-text search over the active module ──
-  function search(term, cap, version){
-    const s = src(version); if(!s || !term) return [];
+  // bookFilter (optional): null/undefined = all books (default, fully backward compatible); a single book
+  // number, or an array of book numbers, to scope results. A multi-word term is AND: a verse matches iff it
+  // contains EVERY word (any order/position), NOT the old phrase-only behaviour (owner-approved 2026-12-05).
+  function search(term, cap, version, bookFilter){
+    const s = src(version); if(!s) return [];
     cap = cap || 250;
-    const re = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    const words = String(term || "").trim().split(/\s+/).filter(Boolean);
+    if(!words.length) return [];
+    const esc = w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const res = words.map(w => new RegExp(esc(w), "i"));
+    const match = (text) => res.every(r => r.test(text));          // AND over every word
+    const likeTerm = words.reduce((a, b) => b.length > a.length ? b : a);   // longest word = most selective for the LIKE
+    const bookSet = bookFilter == null ? null
+      : new Set((Array.isArray(bookFilter) ? bookFilter : [bookFilter]).map(Number).filter(n => n > 0));
     let rows;
     if(s.search){
-      rows = s.search(re, term, cap);                 // fast path (SQLite LIKE + refine)
+      rows = s.search(match, likeTerm, cap, bookSet);  // fast path (SQLite LIKE + refine)
     }else{
       rows = [];                                       // generic scan (USFM, in-memory)
       outer: for(const b of s.books){
+        if(bookSet && bookSet.size && !bookSet.has(b)) continue;
         const mc = s.maxChap[b];
         for(let c = 1; c <= mc; c++){
           const vs = s.plain ? s.plain(b, c) : s.getVerses(b, c);
           for(const row of vs){
-            if(re.test(row.text)){ rows.push({ book: b, chap: c, verse: row.v, text: row.text }); if(rows.length >= cap) break outer; }
+            if(match(row.text)){ rows.push({ book: b, chap: c, verse: row.v, text: row.text }); if(rows.length >= cap) break outer; }
           }
         }
       }
