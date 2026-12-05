@@ -6775,6 +6775,34 @@
       return await decrypt3(sk2, peerPub, ct);
     }
   };
+  var _W2D = 2 * 24 * 60 * 60;
+  var _wrapNow = () => Math.round(Date.now() / 1e3 - Math.random() * _W2D);
+  function _nip59Rumor(ev, mySk) {
+    const r = { created_at: Math.round(Date.now() / 1e3), content: "", tags: [], ...ev, pubkey: getPublicKey2(mySk) };
+    r.id = getEventHash2(r);
+    return r;
+  }
+  function _nip59Seal(rumor, mySk, toPub2) {
+    return finalizeEvent2({ kind: 13, content: encrypt(JSON.stringify(rumor), getConversationKey(mySk, toPub2)), created_at: _wrapNow(), tags: [] }, mySk);
+  }
+  function _nip59Wrap(seal, toPub2) {
+    const k = generateSecretKey2();
+    return finalizeEvent2({ kind: 1059, content: encrypt(JSON.stringify(seal), getConversationKey(k, toPub2)), created_at: _wrapNow(), tags: [["p", toPub2]] }, k);
+  }
+  function _unwrapDM(mySk, wrap) {
+    try {
+      if (!wrap || wrap.kind !== 1059 || !verifyEvent2(wrap)) return null;
+      const seal = JSON.parse(decrypt(wrap.content, getConversationKey(mySk, wrap.pubkey)));
+      if (!seal || seal.kind !== 13 || !verifyEvent2(seal)) return null;
+      const rumor = JSON.parse(decrypt(seal.content, getConversationKey(mySk, seal.pubkey)));
+      if (!rumor || rumor.kind !== 14 || rumor.pubkey !== seal.pubkey) return null;
+      if (typeof rumor.content !== "string" || typeof rumor.created_at !== "number" || !Array.isArray(rumor.tags)) return null;
+      if (typeof rumor.id !== "string" || getEventHash2(rumor) !== rumor.id) return null;
+      return { rumor, seal };
+    } catch (e) {
+      return null;
+    }
+  }
   function toPub(npubOrHex) {
     if (!npubOrHex) return null;
     if (/^[0-9a-f]{64}$/i.test(npubOrHex)) return npubOrHex.toLowerCase();
@@ -10708,6 +10736,47 @@
     if (e && e.refused) return "refused";
     return "unconfirmed";
   }
+  var WRAP_AUTH_WAIT_MS = 4e3;
+  async function _awaitWrapAuth(relays) {
+    _needAuth = true;
+    const ok = () => relays.some((u) => {
+      const st = _relayAuth.get(_relayKey2(u));
+      return !!(st && st.okAt);
+    });
+    if (ok()) return true;
+    let sub = null;
+    try {
+      sub = pool.subscribeMany(relays, [{ kinds: [1059], "#p": [pub], limit: 1 }], { onevent() {
+      }, oneose() {
+      } });
+    } catch (e) {
+    }
+    const t0 = Date.now();
+    while (!ok() && Date.now() - t0 < WRAP_AUTH_WAIT_MS) await new Promise((r) => setTimeout(r, 100));
+    try {
+      sub && sub.close();
+    } catch (e) {
+    }
+    return ok();
+  }
+  async function _publishGiftWraps(peerPub, rumor) {
+    const rep = { auth: false, sent: 0, refused: 0 };
+    try {
+      const relays = dmSendRelays(peerPub);
+      const to = peerPub === pub ? [pub] : [peerPub, pub];
+      const wraps = to.map((r) => _nip59Wrap(_nip59Seal(rumor, sk, r), r));
+      rep.auth = await _awaitWrapAuth(relays);
+      if (!rep.auth) return rep;
+      const res = await Promise.allSettled(wraps.map((w) => _publishBounded(relays, w)));
+      for (const r of res) {
+        if (r.status === "fulfilled") rep.sent++;
+        else rep.refused++;
+      }
+    } catch (e) {
+      rep.error = String(e && e.message || e).slice(0, 120);
+    }
+    return rep;
+  }
   function _publishBounded(relays, evt) {
     return Promise.race([
       _publishAny(relays, evt),
@@ -12797,6 +12866,9 @@
       }
       return { text: body, replyTo: null, noReply: false, eventId: null, careOffer: null };
     },
+    _unwrapDM(wrap) {
+      return _unwrapDM(sk, wrap);
+    },
     async sendDM(peerPub, content, replyTo, meta) {
       if (!sk) await window.Fellowship.ready;
       if (_outboxFull()) return { _refused: "queue-full" };
@@ -12809,7 +12881,11 @@
         console.warn("[fellowship] DM encrypt failed", e);
         return null;
       }
-      const evt = finalizeEvent2({ kind: 4, created_at: Math.floor(Date.now() / 1e3), tags: [["p", peerPub]], content: ciphertext }, sk);
+      const _ts = Math.floor(Date.now() / 1e3);
+      const rumor = _nip59Rumor({ kind: 14, created_at: _ts, tags: [["p", peerPub]], content: body }, sk);
+      const evt = finalizeEvent2({ kind: 4, created_at: _ts, tags: [["p", peerPub], ["cid", rumor.id]], content: ciphertext }, sk);
+      const _wrapsP = _publishGiftWraps(peerPub, rumor);
+      Object.defineProperty(evt, "_wraps", { value: _wrapsP, enumerable: false });
       _outbox.push({ evt, groupId: null, peer: peerPub, at: Math.floor(Date.now() / 1e3), tries: 0, relays: dmSendRelays(peerPub) });
       _dmPlain.set(evt.id, content);
       _outboxSave();
@@ -12853,10 +12929,34 @@
         } catch (err) {
         }
       };
+      const cids = /* @__PURE__ */ new Set();
+      const deliverWrap = (e) => {
+        if (seen.has(e.id)) return;
+        seen.add(e.id);
+        const u = window.Fellowship._unwrapDM ? window.Fellowship._unwrapDM(e) : null;
+        if (!u) return;
+        const r = u.rumor, to = (r.tags.find((t) => t[0] === "p") || [])[1];
+        if (!(r.pubkey === peerPub && to === pub || r.pubkey === pub && to === peerPub)) return;
+        const k = r.pubkey + ":" + r.id;
+        if (cids.has(k)) return;
+        cids.add(k);
+        const mine = r.pubkey === pub;
+        if (!mine && window.Fellowship._dmSeen) window.Fellowship._dmSeen({ created_at: r.created_at });
+        const un = window.Fellowship._dmUnwrap(r.content);
+        const m = { id: r.id, mine, content: un.text, replyTo: un.replyTo, noReply: !!un.noReply, eventId: un.eventId || null, careOffer: un.careOffer || null, card: un.card || null, ts: r.created_at, pubkey: r.pubkey };
+        msgs.set(m.id, m);
+        push(m);
+      };
       const deliver = async (e) => {
         if (seen.has(e.id)) return;
         seen.add(e.id);
         const mine = e.pubkey === pub;
+        const cid = (e.tags.find((t) => t[0] === "cid") || [])[1];
+        if (cid) {
+          const k = e.pubkey + ":" + cid;
+          if (cids.has(k)) return;
+          cids.add(k);
+        }
         if (!mine && window.Fellowship._dmSeen) window.Fellowship._dmSeen(e);
         let content = "";
         try {
@@ -12889,10 +12989,13 @@
         // sent by peer to me
         { kinds: [7], authors: [pub], "#p": [peerPub] },
         // my reactions to their DMs
-        { kinds: [7], authors: [peerPub], "#p": [pub] }
+        { kinds: [7], authors: [peerPub], "#p": [pub] },
         // their reactions to my DMs
+        { kinds: [1059], "#p": [pub] }
+        // gift wraps to me (their messages AND my own self-copies); the sender is hidden, so scoped after unwrap
       ], { onevent(e) {
         if (e.kind === 7) deliverRx(e);
+        else if (e.kind === 1059) deliverWrap(e);
         else deliver(e);
       }, oneose() {
       } });
@@ -12924,7 +13027,26 @@
       }
       const byPeer = /* @__PURE__ */ new Map();
       const emit = _coalesce(() => onConvos([...byPeer.values()].sort((a, b) => (b.lastTs || 0) - (a.lastTs || 0))));
+      const handleWrap = (e) => {
+        const u = window.Fellowship._unwrapDM ? window.Fellowship._unwrapDM(e) : null;
+        if (!u) return;
+        const r = u.rumor, to = (r.tags.find((t) => t[0] === "p") || [])[1];
+        if (!(r.pubkey === pub ? !!to : to === pub)) return;
+        if (r.pubkey !== pub && window.Fellowship._dmSeen) window.Fellowship._dmSeen({ created_at: r.created_at });
+        const peer = r.pubkey === pub ? to : r.pubkey;
+        const prev = byPeer.get(peer);
+        if (prev && prev.lastTs >= r.created_at) return;
+        let preview = "";
+        try {
+          preview = window.Fellowship._dmUnwrap(r.content).text;
+        } catch (err) {
+          preview = "\u{1F512}";
+        }
+        byPeer.set(peer, { peer, lastTs: r.created_at, preview: (r.pubkey === pub ? "You: " : "") + preview });
+        emit();
+      };
       const handle = async (e) => {
+        if (e.kind === 1059) return handleWrap(e);
         if (e.pubkey !== pub && window.Fellowship._dmSeen) window.Fellowship._dmSeen(e);
         const peer = e.pubkey === pub ? (e.tags.find((t) => t[0] === "p") || [])[1] : e.pubkey;
         if (!peer) return;
@@ -12953,7 +13075,9 @@
         // make this near-zero on a returning launch. Not attempted here: without the cache first, a cursor
         // turns "slow" into "messages missing", which is the worse failure for a church.
         { kinds: [4], authors: [pub], limit: 1e3 },
-        { kinds: [4], "#p": [pub], limit: 1e3 }
+        { kinds: [4], "#p": [pub], limit: 1e3 },
+        { kinds: [1059], "#p": [pub], limit: 1e3 }
+        // gift wraps to me (incl. my own self-copies); grouped by the DECRYPTED sender
       ], { onevent: handle, oneose() {
         emit();
       } });

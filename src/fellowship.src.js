@@ -15,7 +15,7 @@ import { verifyRelayIdentity, verifyRelayIdentityDetailed } from './relay-identi
 // for the same reason: two surfaces that disagree about who is in the network is worse than either answer.
 // …and C4's gate, which is what actually keeps this church's data off a relay that cannot prove itself.
 import { RELAY_NET_D, CANONICAL_RELAY_PUBS, parseRelayNet, isNetworkRelay as _isNetworkRelay, createRelayGate } from './relay-net.src.js';
-import { finalizeEvent, getPublicKey } from 'nostr-tools/pure';
+import { finalizeEvent, getPublicKey, generateSecretKey as _genSk, verifyEvent as _verifyEvt, getEventHash as _evtHash } from 'nostr-tools/pure';
 import { encrypt as nip44e, decrypt as nip44d, getConversationKey as nip44ck } from 'nostr-tools/nip44';
 // (after the nip44 import on purpose: bundle order follows import order, and the tests that lift a module out of the bundle end their slice at the next `// src/` marker)
 import { NETANN_D, NETEVENT_D, NETKEYC_D, openPost as openNetPost, openHop2 as openNetHop2, netEventFields } from './network-seal.src.js';
@@ -44,6 +44,43 @@ import { readHelperGrant, helperKeyFor, readCheckinHelperCopy, checkinSessionOf,
 // fix that hides it end-to-end.) nip44 encrypt/decrypt are sync (conversation-key based); nip04decrypt is async.
 const _dmEncrypt = (sk, peerPub, text) => nip44e(text, nip44ck(sk, peerPub));
 const _dmDecrypt = async (sk, peerPub, ct) => { try { return nip44d(ct, nip44ck(sk, peerPub)); } catch { return await nip04decrypt(sk, peerPub, ct); } };
+
+// NIP-59 BUILDERS — the same three steps as nostr-tools/nip59 (createRumor / createSeal / createWrap), composed here
+// from the nip44 + pure primitives this file already imports. nip59.js is NOT imported on purpose: it is
+// self-contained and drags a SECOND bundled copy of nip44 and pure into vendor/fellowship.js, which makes esbuild
+// rename the names the existing lifted-bundle tests hard-code (`encrypt`, `finalizeEvent2` ...) — measured: it broke
+// scripts/a-shared-verse-arrives-as-a-card.test.mjs. scripts/nip17-giftwrap-client.test.mjs proves these interoperate
+// with the reference (nip59.unwrapEvent opens our wraps; our _unwrapDM opens nip59's). Seal and wrap times are
+// randomised up to 2 days back (hides send time); the RUMOR keeps the real time.
+const _W2D = 2 * 24 * 60 * 60;
+const _wrapNow = () => Math.round(Date.now() / 1e3 - Math.random() * _W2D);
+function _nip59Rumor(ev, mySk) { const r = { created_at: Math.round(Date.now() / 1e3), content: '', tags: [], ...ev, pubkey: getPublicKey(mySk) }; r.id = _evtHash(r); return r; }
+function _nip59Seal(rumor, mySk, toPub) { return finalizeEvent({ kind: 13, content: nip44e(JSON.stringify(rumor), nip44ck(mySk, toPub)), created_at: _wrapNow(), tags: [] }, mySk); }
+function _nip59Wrap(seal, toPub) { const k = _genSk(); return finalizeEvent({ kind: 1059, content: nip44e(JSON.stringify(seal), nip44ck(k, toPub)), created_at: _wrapNow(), tags: [['p', toPub]] }, k); }
+
+// NIP-17 GIFT-WRAPPED DMs (kind 1059) — the metadata-hiding twin of a kind-4 DM. A wrap is signed by a random
+// one-time key and p-tagged to the recipient only; inside it is a seal (kind 13, signed by the REAL sender) and
+// inside that a rumor (kind 14, unsigned) carrying the _dmWrap body. The kind-4 leg stays the delivery guarantee;
+// the two legs share ONE correlation id: the rumor id, carried on the kind-4 as ['cid', <rumorId>] so a reader
+// that receives both renders one.
+//
+// _unwrapDM IS THE ONLY WAY A WRAP BECOMES A MESSAGE. nostr-tools' unwrapEvent does NOT verify the seal's
+// signature and does NOT bind the seal's key to the rumor's author, so a forged wrap could name anybody as the
+// sender. All five checks below must hold, else the wrap is treated exactly like an undecryptable DM (null, no
+// throw): seal signature valid; seal.kind 13; rumor.kind 14; seal.pubkey === rumor.pubkey (the identity binding);
+// rumor.id === hash(rumor). Callers: subscribeThread, subscribeDMs (and the steward console's copy later).
+function _unwrapDM(mySk, wrap) {
+  try {
+    if (!wrap || wrap.kind !== 1059 || !_verifyEvt(wrap)) return null;
+    const seal = JSON.parse(nip44d(wrap.content, nip44ck(mySk, wrap.pubkey)));
+    if (!seal || seal.kind !== 13 || !_verifyEvt(seal)) return null;
+    const rumor = JSON.parse(nip44d(seal.content, nip44ck(mySk, seal.pubkey)));
+    if (!rumor || rumor.kind !== 14 || rumor.pubkey !== seal.pubkey) return null;
+    if (typeof rumor.content !== 'string' || typeof rumor.created_at !== 'number' || !Array.isArray(rumor.tags)) return null;
+    if (typeof rumor.id !== 'string' || _evtHash(rumor) !== rumor.id) return null;
+    return { rumor, seal };
+  } catch (e) { return null; }
+}
 
 // a church is identified by its npub (or hex pubkey) -- resolve to a 32-byte hex pubkey
 function toPub(npubOrHex) {
@@ -4656,6 +4693,36 @@ function _pubReason(e) {
   if (e && e.refused) return 'refused';
   return 'unconfirmed';
 }
+// NIP-17 send half. Two wraps (peer + a self-copy so the sender's other devices read their sent messages), ONE
+// rumor, each wrap its own fresh key. The relay refuses a 1059 from a socket that has not completed NIP-42, and
+// lazy auth only fires on a read it withholds — so we OPEN the 1059 inbox subscription (the relay now challenges
+// any unauthed REQ naming kind 1059, even on an empty inbox) and wait, BOUNDED, for a relay to accept our AUTH.
+// No auth in time => no wraps, silently: the kind-4 already carries the message. Resolves to a report, never throws.
+const WRAP_AUTH_WAIT_MS = 4000;
+async function _awaitWrapAuth(relays) {
+  _needAuth = true;   // the auth signer declines when we think we hold nothing gated; a wrap is a reason to sign in
+  const ok = () => relays.some(u => { const st = _relayAuth.get(_relayKey(u)); return !!(st && st.okAt); });
+  if (ok()) return true;
+  let sub = null;
+  try { sub = pool.subscribeMany(relays, [{ kinds: [1059], '#p': [pub], limit: 1 }], { onevent() {}, oneose() {} }); } catch (e) {}
+  const t0 = Date.now();
+  while (!ok() && Date.now() - t0 < WRAP_AUTH_WAIT_MS) await new Promise(r => setTimeout(r, 100));
+  try { sub && sub.close(); } catch (e) {}
+  return ok();
+}
+async function _publishGiftWraps(peerPub, rumor) {
+  const rep = { auth: false, sent: 0, refused: 0 };
+  try {
+    const relays = dmSendRelays(peerPub);
+    const to = peerPub === pub ? [pub] : [peerPub, pub];
+    const wraps = to.map(r => _nip59Wrap(_nip59Seal(rumor, sk, r), r));
+    rep.auth = await _awaitWrapAuth(relays);
+    if (!rep.auth) return rep;
+    const res = await Promise.allSettled(wraps.map(w => _publishBounded(relays, w)));
+    for (const r of res) { if (r.status === 'fulfilled') rep.sent++; else rep.refused++; }
+  } catch (e) { rep.error = String((e && e.message) || e).slice(0, 120); }
+  return rep;
+}
 function _publishBounded(relays, evt) {
   return Promise.race([
     _publishAny(relays, evt),
@@ -6710,13 +6777,25 @@ window.Fellowship = {
     } catch (e) {}
     return { text: body, replyTo: null, noReply: false, eventId: null, careOffer: null };
   },
+  _unwrapDM(wrap) { return _unwrapDM(sk, wrap); },
   async sendDM(peerPub, content, replyTo, meta) {
     if (!sk) await window.Fellowship.ready;
     if (_outboxFull()) return { _refused: 'queue-full' };   // see publishMessage: refuse the new one, never drop an old one
     if (_failedFull()) return { _refused: 'failed-full' };
     const body = window.Fellowship._dmWrap(content, replyTo, meta);
     let ciphertext; try { ciphertext = _dmEncrypt(sk, peerPub, body); } catch (e) { console.warn('[fellowship] DM encrypt failed', e); return null; }
-    const evt = finalizeEvent({ kind: 4, created_at: Math.floor(Date.now() / 1000), tags: [['p', peerPub]], content: ciphertext }, sk);
+    const _ts = Math.floor(Date.now() / 1000);
+    // The rumor is built FIRST so its id can ride the kind-4 as the correlation id (['cid', rumorId]). Its p-tag is
+    // INSIDE the encryption (it is how the sender's own self-copy knows which thread it belongs to); the wrap's
+    // outer p-tag is the recipient only.
+    const rumor = _nip59Rumor({ kind: 14, created_at: _ts, tags: [['p', peerPub]], content: body }, sk);
+    const evt = finalizeEvent({ kind: 4, created_at: _ts, tags: [['p', peerPub], ['cid', rumor.id]], content: ciphertext }, sk);
+    // BEST-EFFORT GIFT-WRAP LEGS, started alongside the kind-4 and never awaited by it: a refusal, a timeout or an
+    // auth that never completes is NON-FATAL — the kind-4 below is the delivery guarantee and none of its
+    // queue / refusal handling reads anything from here. Reachable as evt._wraps (non-enumerable, so the outbox
+    // serialiser never sees it) for callers/tests that want to know what happened.
+    const _wrapsP = _publishGiftWraps(peerPub, rumor);
+    Object.defineProperty(evt, '_wraps', { value: _wrapsP, enumerable: false });
     // QUEUE FIRST, THEN ATTEMPT — the same rule as a group message (see the E1 note on the other
     // _outbox.push), and it took until simulation round 6 to apply it here. A DM had no queue at all: the
     // caller cleared the composer, this function computed _delivered, and NOBODY READ IT. Six phones in a
@@ -6775,9 +6854,25 @@ window.Fellowship = {
       const r = rx.get(m.id); const reactions = r ? [...r.values()].filter(Boolean) : [];
       try { onMsg({ ...m, reactions, myReaction: r ? r.get(pub) || '' : '' }); } catch (err) {}
     };
+    const cids = new Set();          // sender:cid — the kind-4 and the 1059 of ONE message share it; render the first to arrive
+    const deliverWrap = (e) => {
+      if (seen.has(e.id)) return; seen.add(e.id);
+      const u = window.Fellowship._unwrapDM ? window.Fellowship._unwrapDM(e) : null;
+      if (!u) return;   // undecryptable, forged or malformed: exactly like a DM we cannot read — nothing drawn
+      const r = u.rumor, to = (r.tags.find(t => t[0] === 'p') || [])[1];
+      if (!((r.pubkey === peerPub && to === pub) || (r.pubkey === pub && to === peerPub))) return;   // someone else's thread: the wrap hid the sender, so scope it HERE
+      const k = r.pubkey + ':' + r.id; if (cids.has(k)) return; cids.add(k);
+      const mine = r.pubkey === pub;
+      if (!mine && window.Fellowship._dmSeen) window.Fellowship._dmSeen({ created_at: r.created_at });   // cursor advances on the REAL time, not the wrap's randomised one
+      const un = window.Fellowship._dmUnwrap(r.content);
+      const m = { id: r.id, mine, content: un.text, replyTo: un.replyTo, noReply: !!un.noReply, eventId: un.eventId || null, careOffer: un.careOffer || null, card: un.card || null, ts: r.created_at, pubkey: r.pubkey };
+      msgs.set(m.id, m); push(m);
+    };
     const deliver = async (e) => {
       if (seen.has(e.id)) return; seen.add(e.id);
       const mine = e.pubkey === pub;
+      const cid = (e.tags.find(t => t[0] === 'cid') || [])[1];
+      if (cid) { const k = e.pubkey + ':' + cid; if (cids.has(k)) return; cids.add(k); }
       if (!mine && window.Fellowship._dmSeen) window.Fellowship._dmSeen(e);   // B6: an incoming DM the foreground app now holds advances the DM-seen marker
       let content = ''; try { content = await _dmDecrypt(sk, peerPub, e.content); } catch (err) { content = '🔒 (could not decrypt)'; }
       const un = window.Fellowship._dmUnwrap(content);
@@ -6796,7 +6891,8 @@ window.Fellowship = {
       { kinds: [4], authors: [peerPub], '#p': [pub] },   // sent by peer to me
       { kinds: [7], authors: [pub], '#p': [peerPub] },   // my reactions to their DMs
       { kinds: [7], authors: [peerPub], '#p': [pub] },   // their reactions to my DMs
-    ], { onevent(e) { if (e.kind === 7) deliverRx(e); else deliver(e); }, oneose() {} });
+      { kinds: [1059], '#p': [pub] },                    // gift wraps to me (their messages AND my own self-copies); the sender is hidden, so scoped after unwrap
+    ], { onevent(e) { if (e.kind === 7) deliverRx(e); else if (e.kind === 1059) deliverWrap(e); else deliver(e); }, oneose() {} });
     return () => { try { sub.close(); } catch {} };
   },
   // react to a DM from a peer (NIP-25 kind-7). emoji '' or '-' retracts.
@@ -6812,7 +6908,21 @@ window.Fellowship = {
     if (!pub) { onConvos([]); return () => {}; }
     const byPeer = new Map();
     const emit = _coalesce(() => onConvos([...byPeer.values()].sort((a, b) => (b.lastTs || 0) - (a.lastTs || 0))));
+    const handleWrap = (e) => {
+      const u = window.Fellowship._unwrapDM ? window.Fellowship._unwrapDM(e) : null;
+      if (!u) return;
+      const r = u.rumor, to = (r.tags.find(t => t[0] === 'p') || [])[1];
+      if (!(r.pubkey === pub ? !!to : to === pub)) return;   // not between me and somebody
+      if (r.pubkey !== pub && window.Fellowship._dmSeen) window.Fellowship._dmSeen({ created_at: r.created_at });
+      const peer = r.pubkey === pub ? to : r.pubkey;
+      const prev = byPeer.get(peer);
+      if (prev && prev.lastTs >= r.created_at) return;
+      let preview = ''; try { preview = window.Fellowship._dmUnwrap(r.content).text; } catch (err) { preview = '🔒'; }
+      byPeer.set(peer, { peer, lastTs: r.created_at, preview: (r.pubkey === pub ? 'You: ' : '') + preview });
+      emit();
+    };
     const handle = async (e) => {
+      if (e.kind === 1059) return handleWrap(e);
       if (e.pubkey !== pub && window.Fellowship._dmSeen) window.Fellowship._dmSeen(e);   // B6: an incoming DM the foreground app now holds advances the DM-seen marker
       const peer = e.pubkey === pub ? (e.tags.find(t => t[0] === 'p') || [])[1] : e.pubkey;
       if (!peer) return;
@@ -6836,6 +6946,7 @@ window.Fellowship = {
       // make this near-zero on a returning launch. Not attempted here: without the cache first, a cursor
       // turns "slow" into "messages missing", which is the worse failure for a church.
       { kinds: [4], authors: [pub], limit: 1000 }, { kinds: [4], '#p': [pub], limit: 1000 },
+      { kinds: [1059], '#p': [pub], limit: 1000 },   // gift wraps to me (incl. my own self-copies); grouped by the DECRYPTED sender
     ], { onevent: handle, oneose() { emit(); } });
     return () => { emit.cancel(); try { sub.close(); } catch {} };   // cancel the queued emit: it would otherwise fire a tick after teardown
   },

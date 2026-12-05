@@ -221,6 +221,7 @@ function phone({ relays, canonical, pins, activeChurch, followed, netdoc, who, r
     decode: nip19decode, nip19decode, performance, normalizeURL2: normalizeURL,
     _noteSendResult: () => {}, _checkIfBlocked: () => {}, _mayCache: () => true, NET: 'trinityone',
     _dmEncrypt: (sk, peer, body) => body, _dmDecrypt: async (sk, peer, c) => c,
+    _nip59Rumor: (e) => ({ ...e, id: '0'.repeat(64), pubkey: '0'.repeat(64) }), _publishGiftWraps: async () => ({ auth: false, sent: 0, refused: 0 }),  // NIP-17 legs: out of scope here — covered by nip17-giftwrap-client.test.mjs
     sk: me.sk, pub: me.pub,
   });
   const api = new Function('scope', `with (scope) { ${body}

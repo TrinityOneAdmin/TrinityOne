@@ -11464,7 +11464,12 @@ wss.on('connection', (ws, req) => {
       // asking for keys, who need to be signed in to use the answer anyway. The EOSE is not held (as for
       // wantsSafetyD): nothing was withheld, so the empty answer is not a lie.
       const wantsKeyD = !ws._auth && filters.some(f => (f['#d'] || []).some(d => typeof d === 'string' && KEY_ENVELOPE_D.some(p => d.startsWith(p))));
-      if (wantsInvite || wantsSafeguard || wantsSafetyD || wantsKeyD) { try { ws.send(JSON.stringify(['AUTH', ws._challenge])); } catch {} }   // safeguarding: challenge so a member's client auths + gets the lists (AUTH-success re-delivers)
+      // NIP-17 GIFT WRAPS (kind 1059) ARE ASKED FOR BY KIND, and the relay refuses a 1059 publish from an unauthed
+      // socket. Without this, a member's FIRST-EVER DM (empty inbox: nothing to withhold) is never challenged, so
+      // the sender could never auth to publish its wrap. Same shape as wantsKeyD: canRead is untouched, so this
+      // changes who is ASKED to sign in, never who is SERVED; the EOSE is not held (nothing was withheld).
+      const wantsWrap = !ws._auth && filters.some(f => Array.isArray(f.kinds) && f.kinds.includes(1059));
+      if (wantsInvite || wantsSafeguard || wantsSafetyD || wantsKeyD || wantsWrap) { try { ws.send(JSON.stringify(['AUTH', ws._challenge])); } catch {} }   // safeguarding: challenge so a member's client auths + gets the lists (AUTH-success re-delivers)
       // NIP-01's `limit` is per-filter. Taking the MAX across the merged union meant a REQ mixing one limited
       // and one unlimited filter was bounded only by the 5,000 default — the shipped client sends two
       // 1000-limit DM filters and could receive 1000 total instead of 1000+1000. Sum the declared limits so a

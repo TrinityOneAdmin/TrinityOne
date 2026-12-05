@@ -44,6 +44,7 @@ function engine({ publishError, failed = 0 }) {
     sk: new Uint8Array(32), toPub: (x) => x,
     console: { warn() {} },
     _dmEncrypt: (_sk, _p, text) => 'ct:' + text,
+    _nip59Rumor: (e) => ({ ...e, id: '0'.repeat(64), pubkey: '0'.repeat(64) }), _publishGiftWraps: async () => ({ auth: false, sent: 0, refused: 0 }),  // NIP-17 legs: out of scope here — covered by nip17-giftwrap-client.test.mjs
     finalizeEvent: (t) => ({ ...t, id: 'ev' + Math.random().toString(36).slice(2), pubkey: 'a'.repeat(64) }),
     _publishBounded: async () => { throw publishError; },
     dmSendRelays: () => ['wss://test.invalid'],   // step 2c: where the DM goes; this test is about the refusal's wording

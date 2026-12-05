@@ -274,6 +274,7 @@ function phone({ relays, canonical, pins, activeChurch, followed, netdoc, who, r
     _noteSendResult: () => {}, _forgetChurch: (cp) => { forgotten.push(cp); }, _checkIfBlocked: () => {}, _mayCache: () => true, NET: 'trinityone', _docsHubs: new Map(), _docsHubOpen: () => {},
     _notePhotoPolicy: () => {}, _recoverOwnProfile: () => {}, _churchPhotosOff: () => false, _myPhotoReset: () => false, _stripPhoto: (p, av) => av, PROFILE_KEY: 'trinityone.profile', saveProfiles: () => {}, setTimeout,
     _dmEncrypt: (sk, peer, body) => body, _dmDecrypt: async (sk, peer, c) => c,
+    _nip59Rumor: (e) => ({ ...e, id: '0'.repeat(64), pubkey: '0'.repeat(64) }), _publishGiftWraps: async () => ({ auth: false, sent: 0, refused: 0 }),  // NIP-17 legs: out of scope here — covered by nip17-giftwrap-client.test.mjs
     sk: me.sk, pub: me.pub,
   });
   void 0;
