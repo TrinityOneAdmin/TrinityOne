@@ -23,7 +23,19 @@ function SearchScreen({ ctx, onBack }) {
   // is what makes these two recompute then, and only then.
   const [modTick, setModTick] = useSrch(0);
   React.useEffect(() => Bible.subscribe(() => setModTick(t => t + 1)), []);
-  const hits = React.useMemo(() => active && !isStrong ? Bible.search(active, 250, ver) : [], [active, ver, modTick]);
+  // Book filter: null = all books; else { label, books } where `books` is a book number or number[] passed to
+  // Bible.search's 4th arg. Section sets are derived from the engine's OWN numbering via bookMeta (group 'ot'/'nt'
+  // and the Gospels' book numbers 40-43 = Matthew–John), NOT hardcoded — and intersected with the books this
+  // version actually carries, so an empty section shows no chip.
+  const [bookFilter, setBookFilter] = useSrch(null);
+  const [pickOpen, setPickOpen] = useSrch(false);
+  const metas = React.useMemo(() => (Bible.bookMeta ? Bible.bookMeta(ver) : []), [ver, modTick]);
+  const sections = React.useMemo(() => [
+    ['OT', m => m.group === 'ot'],
+    ['NT', m => m.group === 'nt'],
+    ['Gospels', m => m.num >= 40 && m.num <= 43],
+  ].map(([label, pred]) => { const books = metas.filter(pred).map(m => m.num); return books.length ? { label, books } : null; }).filter(Boolean), [metas]);
+  const hits = React.useMemo(() => active && !isStrong ? Bible.search(active, 250, ver, bookFilter ? bookFilter.books : null) : [], [active, ver, modTick, bookFilter]);
   // free-text search also scans installed dictionary/lexicon DEFINITIONS (guard in case an older cached engine has no searchDict)
   const dictHits = React.useMemo(() => active && !isStrong && Bible.searchDict ? Bible.searchDict(active, 24) : [], [active, modTick]);
   const [tab, setTab] = useSrch('all');
@@ -38,9 +50,16 @@ function SearchScreen({ ctx, onBack }) {
   const hl = (text) => {
     const t = esc(text);
     if (!active) return t;
-    try { return t.replace(new RegExp('(' + esc(active).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi'),
-      '<mark style="background:var(--hl-yellow);color:inherit;border-radius:3px;padding:0 2px;">$1</mark>'); }
-    catch (e) { return t; }
+    // Highlight EACH word of a multi-word (AND) query, not the phrase. Build one alternation regex from the
+    // words, each HTML-escaped (so `<<` stays `&lt;&lt;`) THEN regex-escaped — the same two-step escape the
+    // single-term path used, so the `<<Come.>>` fix does not regress.
+    const words = active.trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return t;
+    try {
+      const alt = words.map(w => esc(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+      return t.replace(new RegExp('(' + alt + ')', 'gi'),
+        '<mark style="background:var(--hl-yellow);color:inherit;border-radius:3px;padding:0 2px;">$1</mark>');
+    } catch (e) { return t; }
   };
 
   return (
@@ -68,6 +87,19 @@ function SearchScreen({ ctx, onBack }) {
           {versions.map(v => <Chip key={v.abbr} active={v.abbr === ver} onClick={() => setVer(v.abbr)}>{v.abbr}</Chip>)}
         </div>
       ) : null}
+
+      {/* BOOK FILTER — scope verse results to one book or a section. `All books` clears it; sections come from the
+          engine's own book numbering (see `sections` above); `Book` opens a picker of every book in this version. */}
+      <div className="no-scrollbar" style={{ display: 'flex', gap: 8, overflowX: 'auto', margin: '-2px -18px 16px', padding: '0 18px' }}>
+        <Chip active={!bookFilter} onClick={() => setBookFilter(null)}>All books</Chip>
+        {sections.map(sec => (
+          <Chip key={sec.label} active={!!bookFilter && bookFilter.label === sec.label && !bookFilter.single}
+            onClick={() => setBookFilter(sec)}>{sec.label}</Chip>
+        ))}
+        <Chip active={!!bookFilter && !!bookFilter.single} onClick={() => setPickOpen(true)}>
+          {bookFilter && bookFilter.single ? bookFilter.label : 'Book ▾'}
+        </Chip>
+      </div>
 
       {!active ? (
         <div style={{ animation: 'trinityFade .4s ease both' }}>
@@ -172,7 +204,9 @@ function SearchScreen({ ctx, onBack }) {
                   ) : (
                     <React.Fragment>
                       <p style={{ color: 'var(--ink-2)', fontFamily: 'var(--font-read)', fontSize: 16.5, lineHeight: 1.55, marginBottom: 14 }}>
-                        No verses in this translation match "{active}". Try another word, switch translations in the reader, or add another from the catalogue.
+                        {bookFilter
+                          ? 'No verses in ' + bookFilter.label + ' match "' + active + '". Clear the book filter, try another word, or add another translation from the catalogue.'
+                          : 'No verses in this translation match "' + active + '". Try another word, switch translations in the reader, or add another from the catalogue.'}
                       </p>
                       <button onClick={() => ctx.openStore('language', 'bibles')} style={{ display: 'inline-flex', alignItems: 'center', gap: 9,
                         padding: '12px 16px', borderRadius: 14, border: 'none', background: 'var(--clay)', color: 'var(--on-clay)', fontWeight: 700, fontSize: 14.5,
@@ -187,6 +221,29 @@ function SearchScreen({ ctx, onBack }) {
         </div>
       )}
     </ScreenScroll>
+      {pickOpen ? (
+        <div style={{ position: 'absolute', inset: 0, zIndex: 11, display: 'flex', flexDirection: 'column' }}>
+          <div onClick={() => setPickOpen(false)} style={{ flex: '0 0 auto', minHeight: 60, background: 'rgba(20,15,10,.25)' }} />
+          <div style={{ flex: 1, minHeight: 0, background: 'var(--surface)', borderRadius: '18px 18px 0 0',
+            boxShadow: '0 -10px 40px rgba(20,14,8,.22)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 20px 8px', flexShrink: 0 }}>
+              <div style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 700 }}>Filter to a book</div>
+              <IconBtn name="x" onClick={() => setPickOpen(false)} />
+            </div>
+            <div className="no-scrollbar" style={{ flex: 1, overflow: 'auto', padding: '4px 14px 20px' }}>
+              {metas.map(m => (
+                <button key={m.num} onClick={() => { setBookFilter({ label: m.name, books: m.num, single: true }); setPickOpen(false); }}
+                  style={{ display: 'flex', alignItems: 'center', width: '100%', textAlign: 'left', gap: 10, padding: '12px 14px',
+                    borderRadius: 13, border: 'none', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontSize: 15.5,
+                    background: bookFilter && bookFilter.single && bookFilter.books === m.num ? 'var(--clay-soft)' : 'transparent',
+                    color: 'var(--ink)', fontWeight: bookFilter && bookFilter.single && bookFilter.books === m.num ? 700 : 500 }}>
+                  {m.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
       {wordId ? (function() {
         var e = window.Bible.lex(wordId);
         if (!e) return null;
