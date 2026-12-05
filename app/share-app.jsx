@@ -518,25 +518,39 @@ function shareCardDrawDove(cx, W, H, color, alpha, box, k) {
   if (typeof Path2D === 'undefined') return;
   if (box) {
     shareCardStencilScope(cx, W, color, alpha, box, SHARECARD_STENCIL_BOX, () => {
-      cx.lineWidth = 1.6; cx.lineCap = 'round'; cx.lineJoin = 'round';
+      cx.lineWidth = 1.5; cx.lineCap = 'round'; cx.lineJoin = 'round';
+      // body — streamlined, horizontal, facing right
       const body = new Path2D();
-      body.moveTo(22, 58); body.quadraticCurveTo(30, 42, 55, 48); body.quadraticCurveTo(72, 52, 78, 60);
-      body.quadraticCurveTo(72, 68, 55, 66); body.quadraticCurveTo(30, 64, 22, 58); cx.stroke(body);
-      const wL = new Path2D();
-      wL.moveTo(38, 48); wL.quadraticCurveTo(26, 28, 18, 16); wL.quadraticCurveTo(32, 22, 50, 38); cx.stroke(wL);
-      const wR = new Path2D();
-      wR.moveTo(52, 46); wR.quadraticCurveTo(56, 24, 68, 14); wR.quadraticCurveTo(66, 28, 62, 42); cx.stroke(wR);
-      const tail = new Path2D();
-      tail.moveTo(22, 58); tail.quadraticCurveTo(10, 50, 8, 38); cx.stroke(tail);
-      const tail2 = new Path2D();
-      tail2.moveTo(22, 56); tail2.quadraticCurveTo(12, 44, 14, 34); cx.stroke(tail2);
-      cx.stroke(shareCardCircle(70, 54, 1.8));
-      const branch = new Path2D();
-      branch.moveTo(78, 60); branch.quadraticCurveTo(84, 64, 92, 62); cx.stroke(branch);
-      for (const [lx, ly, la] of [[84, 60, -0.6], [88, 58, -0.4], [90, 61, 0.3]]) {
+      body.moveTo(18, 56); body.bezierCurveTo(22, 48, 40, 44, 58, 48);
+      body.bezierCurveTo(66, 50, 70, 54, 68, 58);
+      body.bezierCurveTo(64, 64, 48, 66, 34, 64);
+      body.bezierCurveTo(24, 62, 18, 60, 18, 56); cx.stroke(body);
+      // head — round, sitting above breast
+      const head = new Path2D();
+      head.arc(72, 46, 8, 0, Math.PI * 2); cx.stroke(head);
+      // beak — small, pointing right
+      const beak = new Path2D();
+      beak.moveTo(79, 44); beak.lineTo(88, 46); beak.lineTo(79, 48); cx.stroke(beak);
+      // eye
+      cx.stroke(shareCardCircle(74, 44, 1.2));
+      // left wing — broad, rounded, sweeping UP
+      const wng = new Path2D();
+      wng.moveTo(40, 48); wng.bezierCurveTo(32, 34, 18, 18, 12, 10);
+      wng.bezierCurveTo(22, 12, 36, 20, 46, 32);
+      wng.bezierCurveTo(50, 38, 52, 44, 50, 48); cx.stroke(wng);
+      // right wing — the nearer one, also upward
+      const w2 = new Path2D();
+      w2.moveTo(48, 46); w2.bezierCurveTo(50, 30, 56, 16, 64, 8);
+      w2.bezierCurveTo(60, 16, 56, 28, 56, 40); cx.stroke(w2);
+      // tail — three fanned feathers trailing left
+      for (const [ex, ey] of [[6, 50], [4, 56], [6, 62]]) {
+        const tf = new Path2D(); tf.moveTo(20, 56); tf.quadraticCurveTo(12, ey - 2, ex, ey); cx.stroke(tf);
+      }
+      // olive branch dangling from beak
+      const br = new Path2D(); br.moveTo(88, 46); br.quadraticCurveTo(90, 54, 88, 64); cx.stroke(br);
+      for (const [lx, ly, la] of [[89, 52, 0.7], [87, 58, -0.5], [89, 63, 0.4]]) {
         cx.save(); cx.translate(lx, ly); cx.rotate(la);
-        const lf = new Path2D(); lf.ellipse(0, 0, 4.5, 2, 0, 0, Math.PI * 2); cx.stroke(lf);
-        cx.restore();
+        const lf = new Path2D(); lf.ellipse(0, 0, 3.5, 1.6, 0, 0, Math.PI * 2); cx.stroke(lf); cx.restore();
       }
     });
     return;
@@ -546,39 +560,70 @@ function shareCardDrawDove(cx, W, H, color, alpha, box, k) {
   const A = Math.min(alpha * 3.2, 0.72);
   cx.save(); cx.globalAlpha = A;
   const X = W * 0.28, Y = H * 0.72;
-  const bw = W * 0.28, bh = H * 0.12;
+  const s = W / 340;
+  // body — streamlined horizontal form facing right
   const body = new Path2D();
-  body.moveTo(X - bw * 0.6, Y); body.quadraticCurveTo(X - bw * 0.3, Y - bh * 0.8, X + bw * 0.3, Y - bh * 0.3);
-  body.quadraticCurveTo(X + bw * 0.6, Y - bh * 0.1, X + bw * 0.7, Y + bh * 0.1);
-  body.quadraticCurveTo(X + bw * 0.6, Y + bh * 0.6, X + bw * 0.2, Y + bh * 0.5);
-  body.quadraticCurveTo(X - bw * 0.3, Y + bh * 0.4, X - bw * 0.6, Y); body.closePath();
-  shareCardGrainFill(cx, body, pal.a, pal.grain, 0.12, { x: X - bw * 0.7, y: Y - bh, w: bw * 1.5, h: bh * 2 }, 0xD0E1);
+  body.moveTo(X - s * 56, Y); body.bezierCurveTo(X - s * 48, Y - s * 24, X - s * 16, Y - s * 36, X + s * 24, Y - s * 28);
+  body.bezierCurveTo(X + s * 52, Y - s * 22, X + s * 72, Y - s * 12, X + s * 76, Y);
+  body.bezierCurveTo(X + s * 74, Y + s * 14, X + s * 48, Y + s * 22, X + s * 16, Y + s * 20);
+  body.bezierCurveTo(X - s * 20, Y + s * 18, X - s * 48, Y + s * 12, X - s * 56, Y); body.closePath();
+  shareCardGrainFill(cx, body, pal.a, pal.grain, 0.12, { x: X - s * 60, y: Y - s * 40, w: s * 140, h: s * 66 }, 0xD0E1);
+  // head — round, above and in front of breast
+  const head = new Path2D();
+  head.arc(X + s * 82, Y - s * 22, s * 20, 0, Math.PI * 2);
+  shareCardGrainFill(cx, head, pal.a, pal.grain, 0.12, { x: X + s * 60, y: Y - s * 44, w: s * 44, h: s * 44 }, 0xD0E2);
+  // eye
+  cx.save(); cx.fillStyle = pal.grain === '#ffffff' ? '#cccccc' : '#333333'; cx.globalAlpha = A * 0.8;
+  cx.beginPath(); cx.arc(X + s * 88, Y - s * 26, s * 3, 0, Math.PI * 2); cx.fill(); cx.restore();
+  // beak — small triangle
+  const beak = new Path2D();
+  beak.moveTo(X + s * 100, Y - s * 24); beak.lineTo(X + s * 118, Y - s * 18);
+  beak.lineTo(X + s * 100, Y - s * 16); beak.closePath();
+  cx.save(); cx.fillStyle = pal.c; cx.globalAlpha = A * 0.5; cx.fill(beak); cx.restore();
+  // left wing — broad, rounded, sweeping upward and to the left
   const wingL = new Path2D();
-  wingL.moveTo(X - bw * 0.1, Y - bh * 0.3); wingL.quadraticCurveTo(X - bw * 0.5, Y - bh * 1.8, X - bw * 0.8, Y - bh * 2.6);
-  wingL.quadraticCurveTo(X - bw * 0.3, Y - bh * 2.0, X + bw * 0.1, Y - bh * 0.8);
-  wingL.quadraticCurveTo(X, Y - bh * 0.5, X - bw * 0.1, Y - bh * 0.3); wingL.closePath();
-  shareCardGrainFill(cx, wingL, pal.b, pal.grain, 0.10, { x: X - bw * 0.9, y: Y - bh * 2.8, w: bw * 1.1, h: bh * 2.6 }, 0xD0E3);
+  wingL.moveTo(X - s * 10, Y - s * 32);
+  wingL.bezierCurveTo(X - s * 30, Y - s * 70, X - s * 60, Y - s * 110, X - s * 80, Y - s * 140);
+  wingL.bezierCurveTo(X - s * 70, Y - s * 136, X - s * 48, Y - s * 120, X - s * 30, Y - s * 100);
+  wingL.bezierCurveTo(X - s * 10, Y - s * 76, X + s * 2, Y - s * 56, X + s * 8, Y - s * 36); wingL.closePath();
+  shareCardGrainFill(cx, wingL, pal.b, pal.grain, 0.10, { x: X - s * 85, y: Y - s * 145, w: s * 98, h: s * 118 }, 0xD0E3);
+  // right wing — the nearer one, sweeping upward and to the right
   const wingR = new Path2D();
-  wingR.moveTo(X + bw * 0.2, Y - bh * 0.2); wingR.quadraticCurveTo(X + bw * 0.4, Y - bh * 1.6, X + bw * 0.7, Y - bh * 2.4);
-  wingR.quadraticCurveTo(X + bw * 0.6, Y - bh * 1.6, X + bw * 0.3, Y - bh * 0.5);
-  wingR.quadraticCurveTo(X + bw * 0.25, Y - bh * 0.3, X + bw * 0.2, Y - bh * 0.2); wingR.closePath();
-  shareCardGrainFill(cx, wingR, pal.b, pal.grain, 0.10, { x: X + bw * 0.15, y: Y - bh * 2.6, w: bw * 0.65, h: bh * 2.5 }, 0xD0E5);
-  for (const [tx, ty, ta] of [[X - bw * 0.7, Y - bh * 0.1, -0.3], [X - bw * 0.8, Y + bh * 0.15, -0.15], [X - bw * 0.85, Y - bh * 0.3, -0.5]]) {
-    const tail = new Path2D();
-    tail.moveTo(X - bw * 0.55, Y); tail.quadraticCurveTo(tx - 4, ty, tx, ty);
-    cx.save(); cx.strokeStyle = pal.a; cx.lineWidth = 2.5; cx.lineCap = 'round'; cx.globalAlpha = A * 0.5; cx.stroke(tail); cx.restore();
+  wingR.moveTo(X + s * 30, Y - s * 28);
+  wingR.bezierCurveTo(X + s * 40, Y - s * 60, X + s * 54, Y - s * 100, X + s * 68, Y - s * 130);
+  wingR.bezierCurveTo(X + s * 62, Y - s * 120, X + s * 50, Y - s * 90, X + s * 42, Y - s * 60);
+  wingR.bezierCurveTo(X + s * 36, Y - s * 42, X + s * 34, Y - s * 32, X + s * 36, Y - s * 26); wingR.closePath();
+  shareCardGrainFill(cx, wingR, pal.b, pal.grain, 0.08, { x: X + s * 28, y: Y - s * 135, w: s * 44, h: s * 112 }, 0xD0E4);
+  // wing feather lines
+  cx.save(); cx.strokeStyle = pal.a; cx.lineWidth = 1.5; cx.lineCap = 'round'; cx.globalAlpha = A * 0.2;
+  for (let i = 0; i < 4; i++) {
+    const t = 0.25 + i * 0.18;
+    const fx = X - s * (10 + t * 70), fy = Y - s * (32 + t * 108);
+    const ft = new Path2D(); ft.moveTo(fx, fy); ft.quadraticCurveTo(fx + s * 14, fy + s * 12, fx + s * 28, fy + s * 20); cx.stroke(ft);
   }
-  cx.save(); cx.fillStyle = pal.a; cx.globalAlpha = A * 0.9;
-  cx.beginPath(); cx.arc(X + bw * 0.52, Y - bh * 0.15, bh * 0.18, 0, Math.PI * 2); cx.fill(); cx.restore();
+  cx.restore();
+  // tail — fan of rounded feathers trailing left
+  for (const [ang, len] of [[-0.6, s * 60], [-0.3, s * 65], [0.0, s * 62], [0.3, s * 55]]) {
+    const tx = X - s * 56, ty = Y;
+    const feath = new Path2D();
+    feath.moveTo(tx, ty);
+    feath.bezierCurveTo(tx - len * 0.4, ty + Math.sin(ang) * len * 0.3,
+      tx - len * 0.7, ty + Math.sin(ang) * len * 0.6,
+      tx - len * Math.cos(ang * 0.3), ty + Math.sin(ang) * len * 0.8);
+    cx.save(); cx.strokeStyle = pal.a; cx.lineWidth = 2.5; cx.lineCap = 'round'; cx.globalAlpha = A * 0.35; cx.stroke(feath); cx.restore();
+  }
+  // olive branch dangling from beak
   const branch = new Path2D();
-  branch.moveTo(X + bw * 0.7, Y + bh * 0.1); branch.quadraticCurveTo(X + bw * 0.9, Y + bh * 0.3, X + bw * 1.1, Y + bh * 0.15);
-  cx.save(); cx.strokeStyle = pal.c; cx.lineWidth = 2.5; cx.lineCap = 'round'; cx.globalAlpha = A * 0.7; cx.stroke(branch); cx.restore();
-  for (const [lx, ly, la] of [[X + bw * 0.85, Y + bh * 0.15, -0.5], [X + bw * 0.95, Y + bh * 0.12, -0.3], [X + bw * 1.03, Y + bh * 0.18, 0.4]]) {
-    const leaf = new Path2D(); leaf.ellipse(lx, ly, bh * 0.35, bh * 0.15, la, 0, Math.PI * 2);
-    shareCardGrainFill(cx, leaf, pal.c, pal.grain, 0.10, { x: lx - bh * 0.4, y: ly - bh * 0.4, w: bh * 0.8, h: bh * 0.8 }, 0xD0E7 + Math.round(lx));
+  branch.moveTo(X + s * 118, Y - s * 18); branch.quadraticCurveTo(X + s * 124, Y + s * 4, X + s * 118, Y + s * 24);
+  cx.save(); cx.strokeStyle = pal.c; cx.lineWidth = 2; cx.lineCap = 'round'; cx.globalAlpha = A * 0.7; cx.stroke(branch); cx.restore();
+  for (const [lt, la] of [[0.25, -0.6], [0.5, 0.5], [0.8, -0.4]]) {
+    const lx = X + s * (118 + lt * 6), ly = Y - s * 18 + lt * s * 42;
+    const leaf = new Path2D(); leaf.ellipse(lx, ly, s * 8, s * 3.5, la, 0, Math.PI * 2);
+    shareCardGrainFill(cx, leaf, pal.c, pal.grain, 0.10, { x: lx - s * 10, y: ly - s * 10, w: s * 20, h: s * 20 }, 0xD0E7 + Math.round(lt * 100));
   }
-  cx.save(); cx.globalAlpha = A * 0.08; cx.fillStyle = pal.b;
-  cx.beginPath(); cx.arc(X, Y - bh * 0.5, bw * 0.7, 0, Math.PI * 2); cx.fill(); cx.restore();
+  // soft glow
+  cx.save(); cx.globalAlpha = A * 0.06; cx.fillStyle = pal.b;
+  cx.beginPath(); cx.arc(X + s * 10, Y - s * 30, s * 90, 0, Math.PI * 2); cx.fill(); cx.restore();
   cx.restore();
 }
 function shareCardDrawHolly(cx, W, H, color, alpha, box, k) {
