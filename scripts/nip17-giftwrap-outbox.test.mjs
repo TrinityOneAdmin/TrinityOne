@@ -130,6 +130,7 @@ function phone(who, { auth = true, needAuth = true, relays = [WS_URL], store = n
   sc.isPermanentRefusal = (e) => /^(blocked|invalid|restricted)/i.test(String((e && e.message) || e || ''));
   sc._coalesce = (fn) => { const f = () => fn(); f.cancel = () => {}; return f; };
   sc._dmPlain = new Map();
+  sc.DM_DELETED_KEY = 'trinityone.dm.deleted'; sc.DM_DELETED_MAX = 3000; sc._dmDeleted = null; sc._dmDeletedFor = null; sc._dmIndex = new Map();   // chunk 5: delete tombstones + id index (the shipped fns, lifted below)
   sc._dmEncrypt = (k, p, t) => nip44.encrypt(t, nip44.getConversationKey(k, p));
   sc._dmDecrypt = async (k, p, c) => nip44.decrypt(c, nip44.getConversationKey(k, p));
   // real bundle names for the nostr-tools imports the lifted code calls (esbuild mangles them: verifyEvent2 ...)
@@ -156,6 +157,7 @@ function phone(who, { auth = true, needAuth = true, relays = [WS_URL], store = n
   set('_nip59Rumor', fnSrc('function _nip59Rumor(ev, mySk) {', 'r')); set('_nip59Seal', fnSrc('function _nip59Seal(rumor, mySk, toPub2) {', 's')); set('_nip59Wrap', fnSrc('function _nip59Wrap(seal, toPub2) {', 'w'));
   set('_unwrapDM', fnSrc('function _unwrapDM(mySk, wrap) {', '_unwrapDM'));
   set('_awaitWrapAuth', fnSrc('async function _awaitWrapAuth(relays) {', '_awaitWrapAuth'));
+  set('_dmIdxNote', fnSrc('function _dmIdxNote(cid, kind4Id) {', '_dmIdxNote')); set('_dmDeletedSet', fnSrc('function _dmDeletedSet() {', '_dmDeletedSet')); set('_dmDeletedHas', fnSrc('function _dmDeletedHas() {', '_dmDeletedHas')); set('_dmDeletedAdd', fnSrc('function _dmDeletedAdd() {', '_dmDeletedAdd'));
   set('_mine', fnSrc('function _mine(o) {', '_mine')); set('_itemChurch', fnSrc('function _itemChurch(o) {', '_itemChurch')); set('_outboxRelays', fnSrc('function _outboxRelays(item) {', '_outboxRelays'));
   set('_outboxSave', fnSrc('function _outboxSave() {', '_outboxSave')); set('_outboxLoad', fnSrc('function _outboxLoad() {', '_outboxLoad'));
   set('_outboxFull', fnSrc('function _outboxFull() {', '_outboxFull')); set('_failedCount', fnSrc('function _failedCount() {', '_failedCount')); set('_failedFull', fnSrc('function _failedFull() {', '_failedFull'));

@@ -128,6 +128,7 @@ function phone(who, { auth = true, needAuth = true, relays = [WS_URL], store = n
   sc.isPermanentRefusal = (e) => /^(blocked|invalid|restricted)/i.test(String((e && e.message) || e || ''));
   sc._coalesce = (fn) => { const f = () => fn(); f.cancel = () => {}; return f; };
   sc._dmPlain = new Map();
+  sc.DM_DELETED_KEY = 'trinityone.dm.deleted'; sc.DM_DELETED_MAX = 3000; sc._dmDeleted = null; sc._dmDeletedFor = null; sc._dmIndex = new Map();   // chunk 5: delete tombstones + id index (the shipped fns, lifted below)
   sc._dmEncrypt = (k, p, t) => nip44.encrypt(t, nip44.getConversationKey(k, p));
   sc._dmDecrypt = async (k, p, c) => nip44.decrypt(c, nip44.getConversationKey(k, p));
   // real bundle names for the nostr-tools imports the lifted code calls (esbuild mangles them: verifyEvent2 ...)
@@ -154,6 +155,7 @@ function phone(who, { auth = true, needAuth = true, relays = [WS_URL], store = n
   set('_nip59Rumor', fnSrc('function _nip59Rumor(ev, mySk) {', 'r')); set('_nip59Seal', fnSrc('function _nip59Seal(rumor, mySk, toPub2) {', 's')); set('_nip59Wrap', fnSrc('function _nip59Wrap(seal, toPub2) {', 'w'));
   set('_unwrapDM', fnSrc('function _unwrapDM(mySk, wrap) {', '_unwrapDM'));
   set('_awaitWrapAuth', fnSrc('async function _awaitWrapAuth(relays) {', '_awaitWrapAuth'));
+  set('_dmIdxNote', fnSrc('function _dmIdxNote(cid, kind4Id) {', '_dmIdxNote')); set('_dmDeletedSet', fnSrc('function _dmDeletedSet() {', '_dmDeletedSet')); set('_dmDeletedHas', fnSrc('function _dmDeletedHas() {', '_dmDeletedHas')); set('_dmDeletedAdd', fnSrc('function _dmDeletedAdd() {', '_dmDeletedAdd'));
   set('_mine', fnSrc('function _mine(o) {', '_mine')); set('_itemChurch', fnSrc('function _itemChurch(o) {', '_itemChurch')); set('_outboxRelays', fnSrc('function _outboxRelays(item) {', '_outboxRelays'));
   set('_outboxSave', fnSrc('function _outboxSave() {', '_outboxSave')); set('_outboxLoad', fnSrc('function _outboxLoad() {', '_outboxLoad'));
   set('_outboxFull', fnSrc('function _outboxFull() {', '_outboxFull')); set('_failedCount', fnSrc('function _failedCount() {', '_failedCount')); set('_failedFull', fnSrc('function _failedFull() {', '_failedFull'));
@@ -300,10 +302,15 @@ test('seal check: a FORGED wrap (seal signed by M, rumor claiming to be A) is NO
   const badSig = mk(null, (s) => ({ ...s, sig: s.sig.replace(/^./, (c) => (c === 'a' ? 'b' : 'a')) }));
   const wrongSealKind = mk(null, (s) => { const e = finalizeEvent({ kind: 14, content: s.content, created_at: s.created_at, tags: [] }, M.sk); return e; });
   const badRumorId = mk((r) => ({ ...r, id: 'f'.repeat(64) }));
-  const wrongRumorKind = mk((r) => { const x = { ...r, kind: 7 }; x.id = getEventHash(x); return x; });
+  const wrongRumorKind = mk((r) => { const x = { ...r, kind: 1 }; x.id = getEventHash(x); return x; });
   for (const [n, w] of Object.entries({ forgedIdentity, badSig, wrongSealKind, badRumorId, wrongRumorKind })) {
     assert.equal(b.sc._unwrapDM(B.sk, w), null, n + ' must be rejected');
   }
+  // kind 7 (a wrapped reaction, chunk 5) is the ONE other rumor kind _unwrapDM now opens; a kind-7 rumor is bound to its seal author like any other
+  const rx7 = mk((r) => { const x = { ...r, kind: 7 }; x.id = getEventHash(x); return x; }, null, A);
+  assert.ok(b.sc._unwrapDM(B.sk, rx7) && b.sc._unwrapDM(B.sk, rx7).rumor.kind === 7, 'a wrapped reaction (kind 7) unwraps');
+  const rx7forged = mk((r) => { const x = { ...r, kind: 7, pubkey: A.pub }; x.id = getEventHash(x); return x; });
+  assert.equal(b.sc._unwrapDM(B.sk, rx7forged), null, 'a kind-7 rumor claiming to be A under M\'s seal is rejected');
   // control: the honest one is accepted
   const ok = b.sc._unwrapDM(B.sk, mk(null, null, A));
   assert.ok(ok && ok.rumor.pubkey === A.pub, 'control: an honest wrap from A must unwrap (else every rejection above is vacuous)');
