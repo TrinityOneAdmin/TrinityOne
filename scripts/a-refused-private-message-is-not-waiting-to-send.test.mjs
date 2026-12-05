@@ -44,7 +44,7 @@ function engine({ publishError, failed = 0 }) {
     sk: new Uint8Array(32), toPub: (x) => x,
     console: { warn() {} },
     _dmEncrypt: (_sk, _p, text) => 'ct:' + text,
-    _nip59Rumor: (e) => ({ ...e, id: '0'.repeat(64), pubkey: '0'.repeat(64) }), _nip59Seal: () => ({}), _nip59Wrap: () => ({ kind: 1059, id: 'w' + Math.random().toString(36).slice(2), pubkey: 'f'.repeat(64) }), _outboxFlush: async () => {},  // NIP-17 legs (queued as `wrap` items; never sent here): out of scope — covered by nip17-giftwrap-outbox.test.mjs
+    _nip59Rumor: (e) => ({ ...e, id: '0'.repeat(64), pubkey: '0'.repeat(64) }), _nip59Seal: () => ({}), _dmIndex: new Map(), _dmIdxNote: () => ({}), _dmDeletedHas: () => false, _wrapSenderAllowed: async () => true, _nip59Wrap: () => ({ kind: 1059, id: 'w' + Math.random().toString(36).slice(2), pubkey: 'f'.repeat(64) }), _outboxFlush: async () => {},  // NIP-17 legs (queued as `wrap` items; never sent here): out of scope — covered by nip17-giftwrap-outbox.test.mjs
     finalizeEvent: (t) => ({ ...t, id: 'ev' + Math.random().toString(36).slice(2), pubkey: 'a'.repeat(64) }),
     _publishBounded: async () => { throw publishError; },
     dmSendRelays: () => ['wss://test.invalid'],   // step 2c: where the DM goes; this test is about the refusal's wording

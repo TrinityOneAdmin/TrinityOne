@@ -98,7 +98,7 @@ function engine({ gkey = null } = {}) {
 }
 const dmLift = () => {
   const make = new Function('pool', 'window', 'pub', 'sk', '_dmDecrypt', 'dmReadRelays',
-    `return ({ ${lift('_dmWrap(text, replyTo, meta) {')}, ${lift('_dmUnwrap(body) {')}, ${lift('subscribeThread(peerPub, onMsg) {')} });`);
+    `const _dmIdxNote = () => ({}), _dmDeletedHas = () => false, _wrapSenderAllowed = async () => true;\nreturn ({ ${lift('_dmWrap(text, replyTo, meta) {')}, ${lift('_dmUnwrap(body) {')}, ${lift('subscribeThread(peerPub, onMsg) {')} });`);
   let handler = null;
   const pool = { subscribeMany: (_u, _f, h) => { handler = h.onevent; return { close() {} }; } };
   const window = { Fellowship: {} };

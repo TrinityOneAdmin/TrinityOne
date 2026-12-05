@@ -166,7 +166,7 @@ test('POINT OF USE: the SHIPPED subscribeThread calls window.Fellowship._dmSeen 
   const seen = [];
   const window = { Fellowship: { relays: [], _dmSeen: (e) => seen.push(e.created_at), _dmUnwrap: (t) => ({ text: t }) } };
   const make = new Function('pool', 'window', 'pub', 'sk', '_dmDecrypt', 'dmReadRelays',
-    'return ({ ' + sub + ' });');
+    'const _dmIdxNote = () => ({}), _dmDeletedHas = () => false, _wrapSenderAllowed = async () => true;\nreturn ({ ' + sub + ' });');
   const o = make(pool, window, ME, new Uint8Array(32), async (_s, _p, ct) => ct, () => []);
   o.subscribeThread(PEER, () => {});
   await handler({ id: 'e1', kind: 4, pubkey: PEER, tags: [['p', ME]], created_at: 111, content: 'hi' });
@@ -184,7 +184,7 @@ test('POINT OF USE: the SHIPPED subscribeDMs calls window.Fellowship._dmSeen for
   const seen = [];
   const window = { Fellowship: { relays: [], _dmSeen: (e) => seen.push(e.created_at), _dmUnwrap: (t) => ({ text: t }) } };
   const make = new Function('pool', 'window', 'pub', 'sk', '_dmDecrypt', 'dmReadRelays',
-    coalesce[0] + '\nreturn ({ ' + sub + ' });');
+    coalesce[0] + '\nconst _dmIdxNote = () => ({}), _dmDeletedHas = () => false, _wrapSenderAllowed = async () => true;\nreturn ({ ' + sub + ' });');
   const o = make(pool, window, ME, new Uint8Array(32), async (_s, _p, ct) => ct, () => []);
   o.subscribeDMs(() => {});
   await handler({ id: 'e1', kind: 4, pubkey: PEER, tags: [['p', ME]], created_at: 333, content: 'hi' });

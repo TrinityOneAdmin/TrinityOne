@@ -222,6 +222,9 @@ function phone({ relays, canonical, pins, activeChurch, followed, netdoc, who, r
     _noteSendResult: () => {}, _checkIfBlocked: () => {}, _mayCache: () => true, NET: 'trinityone',
     _dmEncrypt: (sk, peer, body) => body, _dmDecrypt: async (sk, peer, c) => c,
     _nip59Rumor: (e) => ({ ...e, id: '0'.repeat(64), pubkey: '0'.repeat(64) }), _publishGiftWraps: async () => ({ auth: false, sent: 0, refused: 0 }),  // NIP-17 legs: out of scope here — covered by nip17-giftwrap-client.test.mjs
+    // NIP-17 module-scope helpers (chunks 3-5) that sendDM/reactDM/subscribeThread/subscribeDMs now reach. Faithful no-op shapes: the
+    // 1059 legs, the id index and delete tombstones are out of scope here (nip17-giftwrap-*.test.mjs run the real ones).
+    _nip59Seal: (r) => r, _nip59Wrap: (s) => s, _dmIndex: new Map(), _dmIdxNote: () => ({}), _dmDeletedHas: () => false, _wrapSenderAllowed: async () => true, _awaitWrapAuth: async () => false,
     sk: me.sk, pub: me.pub,
   });
   const api = new Function('scope', `with (scope) { ${body}
@@ -288,7 +291,7 @@ test('point of use: sendDM / reactDM / the outbox use the DM relay sets, never t
   assert.equal(sd.split('relays: dmSendRelays(peerPub)').length - 1, 2, 'the kind-4 entry AND the gift-wrap-leg entry each carry the DM set');
   assert.equal(sd.split('window.Fellowship.relays').length - 1, 0, 'sendDM still names the whole candidate list');
   const rd = fnBody(FELLOW, 'async reactDM(peerPub, msgId, emoji) {', 'reactDM');
-  assert.equal(rd.split('_publishAny(dmSendRelays(peerPub), evt)').length - 1, 1);
+  assert.equal(rd.split('_publishAny(dmSendRelays(peer), evt)').length - 1, 1);   // chunk-4 renamed the local (`peer = toPub(peerPub) || peerPub`); the DM relay set is unchanged
   const fl = fnBody(FELLOW, 'async function _outboxFlush', '_outboxFlush');
   assert.equal(fl.split('_publishBounded(_outboxRelays(item), item.evt)').length - 1, 1);
   assert.equal(fl.split('window.Fellowship.relays').length - 1, 0, 'the flush still falls back to the whole list');
