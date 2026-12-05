@@ -972,6 +972,37 @@ async function _withoutBlocked(cp, list) {
   const keep = new Set([String(cp).toLowerCase(), String(pub || '').toLowerCase()]);
   return list.filter(p => { const k = String(p || '').toLowerCase(); return keep.has(k) || !blocked.has(k); });
 }
+// NIP-17 BLOCKED-SENDER CHECK FOR A GIFT WRAP. A kind-1059 hides its sender from the relay, so the relay's read gate (which
+// withholds a blocked pair's kind-4s) CANNOT withhold a wrap: the only place the real sender is known is HERE, after
+// _unwrapDM has recovered it from the seal. This is the church's own blocklist (same document the kind-4 path is gated by on
+// the relay, same one _withoutBlocked reads). It closes the sync / import bypass of the write gate: a wrap that reached the
+// relay by any path other than an authed publish is dropped at the reader. Callers: subscribeThread.deliverWrap and
+// subscribeDMs.handleWrap. A message from myself is never dropped. FAILS CLOSED when a blocklist exists but cannot be
+// parsed or read (throws); no church selected / no blocklist document = nobody is blocked. Cached for 60s so a thread of wraps
+// is one read, not one per wrap; a block therefore takes up to a minute to bite on an already-open screen (the write gate and
+// the relay's kind-4 gate act at once).
+let _blkCache = null;   // { cp, at, set }
+async function _blockedSenderSet(cp) {
+  if (_blkCache && _blkCache.cp === cp && Date.now() - _blkCache.at < 60000) return _blkCache.set;
+  let set = null;
+  try {
+    const evs = await pool.querySync(churchRelays(), [{ kinds: [30078], authors: [cp], '#d': [BLOCKED_DOC + cp] }]);
+    let best = null;
+    for (const e of (evs || [])) { if (e.pubkey !== cp || ((e.tags || []).find(t => t[0] === 'd') || [])[1] !== BLOCKED_DOC + cp) continue; if (!best || (e.created_at || 0) > (best.created_at || 0)) best = e; }
+    set = new Set();
+    if (best) { const o = JSON.parse(best.content || '{}'); for (const p of (Array.isArray(o.pubkeys) ? o.pubkeys : [])) set.add(String(p || '').toLowerCase()); }
+  } catch (e) { set = null; }
+  if (set) _blkCache = { cp, at: Date.now(), set };
+  return set;
+}
+async function _wrapSenderAllowed(senderHex) {
+  const s = String(senderHex || '').toLowerCase();
+  if (!s || s === String(pub || '').toLowerCase()) return true;
+  const cp = window.Fellowship.churchPub;
+  if (!cp) return true;
+  const set = await _blockedSenderSet(cp);
+  return !!set && !set.has(s);
+}
 async function _fetchCareThreadAudience(cp, reqId, requesterPub) {
   if (!cp || !reqId || !requesterPub) return null;
   try {
@@ -6922,12 +6953,13 @@ window.Fellowship = {
       const cur = m.get(who); if (!cur || t >= cur.t) m.set(who, { e: (emoji === '-' || emoji === '') ? '' : emoji, t });
       const msg = alias.get(tid); if (msg) push(msg);
     };
-    const deliverWrap = (e) => {
+    const deliverWrap = async (e) => {
       if (seen.has(e.id)) return; seen.add(e.id);
       const u = window.Fellowship._unwrapDM ? window.Fellowship._unwrapDM(e) : null;
       if (!u) return;   // undecryptable, forged or malformed: exactly like a DM we cannot read — nothing drawn
       const r = u.rumor, to = (r.tags.find(t => t[0] === 'p') || [])[1];
       if (!((r.pubkey === peerPub && to === pub) || (r.pubkey === pub && to === peerPub))) return;   // someone else's thread: the wrap hid the sender, so scope it HERE
+      if (!(await _wrapSenderAllowed(r.pubkey))) return;   // the sender is blocked: the relay could not see it was theirs, so the reader refuses it
       const k = r.pubkey + ':' + r.id; if (cids.has(k)) return; cids.add(k);
       if (r.kind === 7) {   // a reaction carried inside the wrap (the real reactor is r.pubkey, bound to the seal by _unwrapDM)
         const tid = (r.tags.find(t => t[0] === 'e') || [])[1]; if (tid) foldRx(tid, r.pubkey, r.content, r.created_at);
@@ -7014,12 +7046,13 @@ window.Fellowship = {
     if (!pub) { onConvos([]); return () => {}; }
     const byPeer = new Map();
     const emit = _coalesce(() => onConvos([...byPeer.values()].sort((a, b) => (b.lastTs || 0) - (a.lastTs || 0))));
-    const handleWrap = (e) => {
+    const handleWrap = async (e) => {
       const u = window.Fellowship._unwrapDM ? window.Fellowship._unwrapDM(e) : null;
       if (!u) return;
       const r = u.rumor, to = (r.tags.find(t => t[0] === 'p') || [])[1];
       if (r.kind !== 14) return;   // a wrapped reaction is not a message: it must not become an inbox row or a preview
       if (!(r.pubkey === pub ? !!to : to === pub)) return;   // not between me and somebody
+      if (!(await _wrapSenderAllowed(r.pubkey))) return;   // the sender is blocked (the relay could not tell): no inbox row, no cursor advance
       if (_dmDeletedHas(r.id)) return;   // deleted here: the self-wrap persists on the relay
       if (r.pubkey !== pub && window.Fellowship._dmSeen) window.Fellowship._dmSeen({ created_at: r.created_at });
       const peer = r.pubkey === pub ? to : r.pubkey;

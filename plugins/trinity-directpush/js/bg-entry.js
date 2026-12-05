@@ -14,7 +14,7 @@ import { privateKeyFromSeedWords } from 'nostr-tools/nip06';
 // (DP_DEBUG is an esbuild `define`, substituted textually, so `DP_DEBUG && x` is folded away in release.)
 // Release reports ONLY the two terminal stages the worker needs; nothing else leaves the page (no pub, relays, frames).
 const rep = (o) => { try { if (DP_DEBUG || o.stage === 'summary' || o.stage === 'fatal') window.__dpRep(o); } catch (e) {} };
-const DM_KIND = 4, GROUP_KIND = 1;   // DMs are #p-tagged to the member; group chat is #t-tagged to the group id (Deliverable 1)
+const DM_KIND = 4, GROUP_KIND = 1, WRAP_KIND = 1059;   // DMs are #p-tagged to the member; group chat is #t-tagged to the group id (Deliverable 1)
 const SINCE_SLOP = 3 * 86400;            // fellowship's own overlap (SINCE_SLOP); kept equal, see summary
 const lsJson = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
 
@@ -103,6 +103,40 @@ function parseBlocked(doc) {
     return out;
   } catch (e) { return null; }
 }
+// WHICH COLLECTED EVENTS COUNT (NIP-17, §3b). Pure; lifted and run by tests. `unwrap(wrapEvent)` is Fellowship._unwrapDM (it
+// returns { rumor, seal } or null, and has already verified the seal signature and the seal<->rumor identity binding).
+//   * A kind-1059 hides its sender from the relay, so the relay's read gate CANNOT apply a block to it. The block is applied
+//     HERE, to the sender recovered from the seal. An undecryptable / forged / malformed wrap is dropped (it is not ours).
+//   * Wraps that are not an incoming MESSAGE are dropped: my own self-copy (sender == me), a wrapped reaction (rumor kind 7).
+//   * A wrap is re-expressed as the message it carries: pubkey = the REAL sender, created_at = the RUMOR's time (the wrap's own
+//     time is randomised up to two days back, so it must never be compared with the cursor), cid = the rumor id.
+//   * ONE message arrives as a kind-4 (carrying ['cid', rumorId]) AND a 1059 (rumor id): they share sender:cid and count ONCE.
+//     A kind-4 without a cid keys on its own id (an old client's message has no twin).
+//   * `bl` null (blocklist doc unparseable) fails CLOSED: nothing counts. Same rule the kind-4 / group path always had.
+// Not done: delete tombstones. A message deleted before this run still wakes the phone (the foreground app drops it on open).
+function selectCountable(events, bl, unwrap, me) {
+  const out = []; const keys = new Set();
+  const stats = { droppedBlocked: 0, wrapsUndecryptable: 0, wrapsNotAMessage: 0, deduped: 0 };
+  const myHex = String(me || '').toLowerCase();
+  for (const e of events || []) {
+    if (bl === null) { stats.droppedBlocked++; continue; }
+    let item = e, cid = null;
+    if (e.kind === WRAP_KIND) {
+      let u = null; try { u = unwrap(e); } catch (x) { u = null; }
+      if (!u || !u.rumor || !u.seal) { stats.wrapsUndecryptable++; continue; }
+      const r = u.rumor;
+      if (r.kind !== 14 || String(r.pubkey || '').toLowerCase() === myHex) { stats.wrapsNotAMessage++; continue; }
+      cid = r.id;
+      item = { id: e.id, kind: WRAP_KIND, pubkey: r.pubkey, created_at: r.created_at, tags: e.tags, cid };
+    } else if (e.kind === DM_KIND) {
+      cid = ((e.tags || []).find((t) => t[0] === 'cid') || [])[1] || e.id;
+    }
+    if (bl.has(String(item.pubkey || '').toLowerCase())) { stats.droppedBlocked++; continue; }
+    if (cid) { const k = String(item.pubkey || '').toLowerCase() + ':' + cid; if (keys.has(k)) { stats.deduped++; continue; } keys.add(k); }
+    out.push(item);
+  }
+  return { evs: out, stats };
+}
 window.__dpStart = async function (mnemonic, opts) {
   opts = opts || {};
   try {
@@ -183,7 +217,7 @@ window.__dpStart = async function (mnemonic, opts) {
     try { minor = !!(await F.assumeMinor(np)); } catch (e) { minor = true; }
     const groupIds = visibleGroupIds(rawGroups, pub, minor);
     const dirSize = Array.isArray(rawGroups) ? rawGroups.length : 0;
-    const filters = [{ kinds: [DM_KIND], '#p': [pub], since: reqSince }];
+    const filters = [{ kinds: [DM_KIND], '#p': [pub], since: reqSince }, { kinds: [WRAP_KIND], '#p': [pub], since: reqSince }];   // + the gift-wrapped twin of a DM (NIP-17)
     if (groupIds.length) filters.push({ kinds: [GROUP_KIND], '#t': groupIds, since: reqSince });
     else rep({ stage: 'groups', ok: false, why: 'no visible groups (no cache, none for me, or all adults-only for a minor); DM-only', dirSize, minor });
     // BLOCKED SENDERS (audit L2): the church's own signed blocklist (kind 30078, author = church key, d = blocked:<cp>;
@@ -191,7 +225,7 @@ window.__dpStart = async function (mnemonic, opts) {
     // A member may read it (the relay serves it to the church's members and to a blocked reader of their own entry).
     const BLOCKED_D = 'trinityone/blocked:' + cp;
     filters.push({ kinds: [30078], authors: [cp], '#d': [BLOCKED_D] });
-    let KINDS = [DM_KIND, GROUP_KIND];
+    let KINDS = [DM_KIND, GROUP_KIND, WRAP_KIND];
     if (DP_DEBUG) {
       // debug-build aids only (adb --es debug); compiled out of release. The relay set is never touched.
       const dbg = opts.debug || {};
@@ -238,12 +272,8 @@ window.__dpStart = async function (mnemonic, opts) {
     // Drop anything authored by a blocked sender (DMs and group chat alike). The blocklist arrives in the same stream, in any
     // order, so it is applied AFTER collection. No doc at all = nobody blocked; a doc we cannot parse fails CLOSED (count nothing).
     const bl = parseBlocked(blockDoc);
-    let droppedBlocked = 0;
-    const evs = [...seen.values()].filter((e) => {
-      if (bl === null) { droppedBlocked++; return false; }
-      if (bl.has(String(e.pubkey || '').toLowerCase())) { droppedBlocked++; return false; }
-      return true;
-    });
+    const sel = selectCountable([...seen.values()], bl, (w) => F._unwrapDM(w), pub);
+    const evs = sel.evs; const droppedBlocked = sel.stats.droppedBlocked;
     const newer = evs.filter((e) => e.created_at > since);
     const authProblem = stats.closed.some((r) => /auth|restricted|blocked/i.test(r));
     const skewBad = typeof skew === 'number' && Math.abs(skew) > 600;

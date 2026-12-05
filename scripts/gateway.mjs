@@ -4244,8 +4244,23 @@ function displayName(pubkey) {
 // fire a closed-app push for a new chat message: 1:1 DMs (to the recipient) and broadcast/announcement
 // posts (to every member). Ordinary group chatter is intentionally NOT pushed — the in-app Community
 // dot already covers it; only personal DMs and church announcements escalate to a phone notification.
-function maybePushMessage(evt) {
+function maybePushMessage(evt, authedHex) {
   try {
+    // NIP-17 GIFT WRAP (1059). The wrap's author is a RANDOM one-time key and its only readable fact is the p-tag, so there is
+    // nothing to name: no sender, no `dm=<key>` deep link (it would be garbage), no sender-derived tag. The push is the same
+    // generic words the kind-4 push uses, to the p-tag recipient, landing on the plain chat tab.
+    //   * SELF-COPY: every message also wraps a copy to the SENDER. The relay cannot tell that from a real wrap by the event
+    //     alone, but the connection that published it is NIP-42-authed as the sender: authed === recipient means "I am
+    //     writing to myself", which must never ring my own phone. Unauthed (no authedHex) pushes anyway: fail toward notify.
+    //   * Only reached from the accept/store path (the call site is after store.put and the refusals, incl. the minor<->adult
+    //     R1 write gate and the rate limit). A synced/imported wrap never passes through here, so it never pushes.
+    if (evt.kind === 1059) {
+      const target = wrapRecipientHex(evt);
+      if (!target) return;
+      if (authedHex && String(authedHex).toLowerCase() === target) return;
+      pushTo(target, { title: 'New message', body: 'You have a new direct message', url: '/?tab=chat', tag: 'dm-wrap-' + target.slice(0, 8) }, 'dm');
+      return;
+    }
     if (evt.kind === 4) {                                          // NIP-04 direct message (content encrypted)
       const target = (evt.tags.find(t => t[0] === 'p') || [])[1];
       if (!target || target === evt.pubkey) return;               // needs a distinct recipient
@@ -11388,7 +11403,7 @@ wss.on('connection', (ws, req) => {
       if (++_putsSinceCull >= 256) { _putsSinceCull = 0; store.cull(); }   // E6: throttle the GROUP BY cull off the per-event hot path (was every stored event)
       maybePush(evt);   // notify the targeted member if this is a serving request
       maybePushJoin(evt, wasMember);   // notify the steward's phone if this is a fresh church join
-      maybePushMessage(evt);   // notify on a new DM (recipient) or church announcement (members)
+      maybePushMessage(evt, ws._auth);   // notify on a new DM (recipient) or church announcement (members)
       maybePushSermon(evt);    // notify members when the church features a new sermon (video/audio)
       maybePushCancel(evt, wasEvent);   // notify an event's own audience when the church cancels it
       maybePushSafety(evt);    // safety check: alert members on open, nudge the creator on responses

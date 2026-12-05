@@ -51,7 +51,8 @@ const widgetCountAction = new Function(fnBody(SRC, 'function widgetCountAction('
 const parseBlocked = new Function(fnBody(SRC, 'function parseBlocked(', 'parseBlocked') + '\nreturn parseBlocked;')();
 const isBlockDoc = new Function(SRC.match(/const isBlockDoc = [^\n]+;\n/)[0] + 'return isBlockDoc;')();
 const lsJsonSrc = SRC.match(/const lsJson = [^\n]+;\n/)[0];
-const [, DM_KIND, GROUP_KIND] = SRC.match(/const DM_KIND = (\d+), GROUP_KIND = (\d+)/).map(Number);
+const [, DM_KIND, GROUP_KIND, WRAP_KIND] = SRC.match(/const DM_KIND = (\d+), GROUP_KIND = (\d+), WRAP_KIND = (\d+)/).map(Number);
+const selectCountable = new Function('DM_KIND', 'WRAP_KIND', fnBody(SRC, 'function selectCountable(', 'selectCountable') + '\nreturn selectCountable;')(DM_KIND, WRAP_KIND);   // NIP-17: the unwrap/dedup/block step, shipped
 const SINCE_SLOP = new Function('return ' + SRC.match(/const SINCE_SLOP = ([^;]+);/)[1] + ';')();
 
 // GATE 3 of __dpStart, verbatim: from the cursor read to the `return finish({...})` the worker consumes.
@@ -64,7 +65,7 @@ const G3 = fn.slice(g3at, fn.indexOf(endAnchor) + endAnchor.length);
 const runGate3 = new Function(
   'F', 'cp', 'np', 'pub', 'sk', 'opts', 'set', 'rep', 'finish', 'setTimeout',
   'SimplePool', 'finalizeEvent', 'lsJson', 'visibleGroupIds', 'watchAuthOutcome', 'readerVerdict', 'readerCursor',
-  'isBlockDoc', 'parseBlocked', 'DP_DEBUG', 'DM_KIND', 'GROUP_KIND', 'SINCE_SLOP',
+  'isBlockDoc', 'parseBlocked', 'DP_DEBUG', 'DM_KIND', 'GROUP_KIND', 'WRAP_KIND', 'selectCountable', 'SINCE_SLOP',
   'return (async () => {\n' + G3 + '\n})();'
 );
 
@@ -106,10 +107,11 @@ async function runReader(cursor) {
     measureRelaySkew: async () => 0,
     relayVerified: (u) => un(u) === un(relay.wsUrl),        // only the spawned relay is admitted (rule 10 shape)
     assumeMinor: async () => true,                          // the reader's fail-closed default before the authed REQ
+    _unwrapDM: () => null,                                  // this file stores only a kind-4; the wrap path is tested in nip17-giftwrap-notify.test.mjs
   };
   return runGate3(F, cp, np, member.pub, member.sk, {}, [relay.wsUrl], () => {}, (o) => o, trackingSetTimeout,
     SimplePool, finalizeEvent, lsJson, visibleGroupIds, watchAuthOutcome, readerVerdict, readerCursor,
-    isBlockDoc, parseBlocked, false, DM_KIND, GROUP_KIND, SINCE_SLOP);
+    isBlockDoc, parseBlocked, false, DM_KIND, GROUP_KIND, WRAP_KIND, selectCountable, SINCE_SLOP);
 }
 
 // ── (a) the control: the rig is genuinely gated, or everything after this is vacuous ─────────────────────

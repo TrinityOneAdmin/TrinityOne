@@ -7524,6 +7524,36 @@
       return keep.has(k) || !blocked.has(k);
     });
   }
+  var _blkCache = null;
+  async function _blockedSenderSet(cp) {
+    if (_blkCache && _blkCache.cp === cp && Date.now() - _blkCache.at < 6e4) return _blkCache.set;
+    let set = null;
+    try {
+      const evs = await pool.querySync(churchRelays(), [{ kinds: [30078], authors: [cp], "#d": [BLOCKED_DOC + cp] }]);
+      let best = null;
+      for (const e of evs || []) {
+        if (e.pubkey !== cp || ((e.tags || []).find((t) => t[0] === "d") || [])[1] !== BLOCKED_DOC + cp) continue;
+        if (!best || (e.created_at || 0) > (best.created_at || 0)) best = e;
+      }
+      set = /* @__PURE__ */ new Set();
+      if (best) {
+        const o = JSON.parse(best.content || "{}");
+        for (const p of Array.isArray(o.pubkeys) ? o.pubkeys : []) set.add(String(p || "").toLowerCase());
+      }
+    } catch (e) {
+      set = null;
+    }
+    if (set) _blkCache = { cp, at: Date.now(), set };
+    return set;
+  }
+  async function _wrapSenderAllowed(senderHex) {
+    const s = String(senderHex || "").toLowerCase();
+    if (!s || s === String(pub || "").toLowerCase()) return true;
+    const cp = window.Fellowship.churchPub;
+    if (!cp) return true;
+    const set = await _blockedSenderSet(cp);
+    return !!set && !set.has(s);
+  }
   async function _fetchCareThreadAudience(cp, reqId, requesterPub) {
     if (!cp || !reqId || !requesterPub) return null;
     try {
@@ -13002,13 +13032,14 @@
         const msg = alias.get(tid);
         if (msg) push(msg);
       };
-      const deliverWrap = (e) => {
+      const deliverWrap = async (e) => {
         if (seen.has(e.id)) return;
         seen.add(e.id);
         const u = window.Fellowship._unwrapDM ? window.Fellowship._unwrapDM(e) : null;
         if (!u) return;
         const r = u.rumor, to = (r.tags.find((t) => t[0] === "p") || [])[1];
         if (!(r.pubkey === peerPub && to === pub || r.pubkey === pub && to === peerPub)) return;
+        if (!await _wrapSenderAllowed(r.pubkey)) return;
         const k = r.pubkey + ":" + r.id;
         if (cids.has(k)) return;
         cids.add(k);
@@ -13144,12 +13175,13 @@
       }
       const byPeer = /* @__PURE__ */ new Map();
       const emit = _coalesce(() => onConvos([...byPeer.values()].sort((a, b) => (b.lastTs || 0) - (a.lastTs || 0))));
-      const handleWrap = (e) => {
+      const handleWrap = async (e) => {
         const u = window.Fellowship._unwrapDM ? window.Fellowship._unwrapDM(e) : null;
         if (!u) return;
         const r = u.rumor, to = (r.tags.find((t) => t[0] === "p") || [])[1];
         if (r.kind !== 14) return;
         if (!(r.pubkey === pub ? !!to : to === pub)) return;
+        if (!await _wrapSenderAllowed(r.pubkey)) return;
         if (_dmDeletedHas(r.id)) return;
         if (r.pubkey !== pub && window.Fellowship._dmSeen) window.Fellowship._dmSeen({ created_at: r.created_at });
         const peer = r.pubkey === pub ? to : r.pubkey;
