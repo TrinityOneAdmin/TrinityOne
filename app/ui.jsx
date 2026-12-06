@@ -674,4 +674,56 @@ function TagFilterMenu({ tags, selected, onChange, label = 'Filter by tag' }) {
   );
 }
 
-Object.assign(window, { cx, makeNameDisambiguator, PhoneFrame, TabBar, BottomSheet, Overlay, IconBtn, Chip, SectionLabel, Toast, toastKind, useBackLayer, FeatureTrouble, TagFilterMenu });
+// ── BOOKMARK TAG EDITOR: edit / rename / remove the tags on an EXISTING bookmark (2026-12-06) ──
+// Same look as the create-time picker in ReadScreen (screens-read.jsx) but bound to its own state, so it can be drawn
+// from the Study panel's Bookmarks tab (CommentaryPanel) AND Library > Bookmarks (CollectionView). It never writes:
+// Done / tapping outside hands the final array to onDone(tags), and the caller persists it through the ONE existing
+// path ctx.setBookmarkTags. A selected tag: tap = remove; pen = rename in place on THIS bookmark only (the text box
+// takes the old text, Save swaps it where it stood; renaming onto a tag already on the bookmark merges the two).
+function BookmarkTagEditor({ initial, allTags, onDone, title = 'Edit tags' }) {
+  const [tags, setTags] = useU(() => [...new Set((initial || []).map(String).filter(Boolean))]);
+  const [txt, setTxt] = useU('');
+  const [renaming, setRenaming] = useU(null);
+  const offered = (allTags || []).map(String).filter(t => tags.indexOf(t) < 0);
+  const commit = () => {
+    const t = txt.trim().toLowerCase();
+    if (!t) return;
+    if (renaming != null) {
+      const next = tags.map(x => (x === renaming ? t : x));
+      setTags(next.filter((x, i) => next.indexOf(x) === i));
+      setRenaming(null);
+    } else if (tags.indexOf(t) < 0) setTags([...tags, t]);
+    setTxt('');
+  };
+  const done = () => onDone(tags);
+  return (
+    <React.Fragment>
+      <div data-edit-tags-backdrop onClick={done} style={{ position: 'fixed', inset: 0, zIndex: 52, background: 'rgba(20,15,10,.32)' }} />
+      <div data-edit-tags-sheet style={{ position: 'fixed', left: 16, right: 16, bottom: 'calc(env(safe-area-inset-bottom, 0px) + 80px)', zIndex: 53, background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 18, boxShadow: 'var(--shadow-lg)', padding: '18px 18px 14px', maxHeight: '60vh', overflowY: 'auto' }}>
+        <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 17, marginBottom: 14 }}>{title}</div>
+        {tags.length > 0 || offered.length > 0 ? (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+            {tags.map(t => (
+              <span key={t} style={{ display: 'inline-flex', alignItems: 'center', borderRadius: 999, background: renaming === t ? 'var(--clay-ink, var(--clay))' : 'var(--clay)', color: 'var(--on-clay)' }}>
+                <button data-edit-tag={t} onClick={() => { setTags(tags.filter(x => x !== t)); if (renaming === t) { setRenaming(null); setTxt(''); } }} aria-label={'Remove tag ' + t} style={{ padding: '6px 6px 6px 14px', border: 'none', background: 'none', color: 'inherit', fontSize: 13, fontWeight: 700, fontFamily: 'var(--font-ui)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <Icon name="check" size={12} stroke={2.4} color="var(--on-clay)" />{t}</button>
+                <button data-edit-tag-rename={t} onClick={() => { setRenaming(t); setTxt(t); }} aria-label={'Rename tag ' + t} style={{ padding: '6px 11px 6px 4px', border: 'none', background: 'none', color: 'inherit', cursor: 'pointer', display: 'inline-flex' }}><Icon name="pen" size={12} color="var(--on-clay)" /></button>
+              </span>
+            ))}
+            {offered.map(t => (
+              <button key={t} data-edit-tag-offer={t} onClick={() => setTags([...tags, t])} style={{ padding: '6px 14px', borderRadius: 999, border: '1px solid var(--line)', background: 'var(--surface-2)', color: 'var(--ink-2)', fontSize: 13, fontWeight: 700, fontFamily: 'var(--font-ui)', cursor: 'pointer' }}>{t}</button>
+            ))}
+          </div>
+        ) : null}
+        <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+          <input data-edit-tag-input value={txt} onChange={e => setTxt(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') commit(); }}
+            placeholder={renaming != null ? 'Rename tag' : 'New tag'} style={{ flex: 1, minWidth: 0, height: 40, padding: '0 12px', borderRadius: 11, border: '1px solid var(--line)', background: 'var(--surface-2)', outline: 'none', fontSize: 14, fontWeight: 600, color: 'var(--ink)', fontFamily: 'var(--font-ui)' }} />
+          <button data-edit-tag-add onClick={commit} disabled={!txt.trim()} style={{ padding: '0 16px', height: 40, borderRadius: 11, border: 'none', background: txt.trim() ? 'var(--clay)' : 'var(--surface-2)', color: txt.trim() ? 'var(--on-clay)' : 'var(--ink-3)', fontWeight: 700, fontSize: 13, fontFamily: 'var(--font-ui)', cursor: txt.trim() ? 'pointer' : 'default' }}>{renaming != null ? 'Save' : 'Add'}</button>
+        </div>
+        <button data-edit-tags-done onClick={done} style={{ width: '100%', padding: '12px 0', borderRadius: 13, border: 'none', background: 'var(--clay)', color: 'var(--on-clay)', fontWeight: 700, fontSize: 15, fontFamily: 'var(--font-ui)', cursor: 'pointer' }}>Done</button>
+      </div>
+    </React.Fragment>
+  );
+}
+
+Object.assign(window, { cx, makeNameDisambiguator, PhoneFrame, TabBar, BottomSheet, Overlay, IconBtn, Chip, SectionLabel, Toast, toastKind, useBackLayer, FeatureTrouble, TagFilterMenu, BookmarkTagEditor });
