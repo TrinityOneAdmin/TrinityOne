@@ -254,7 +254,8 @@ function PlansScreen({ ctx }) {
   );
 
   return (
-    <ScreenScroll top="calc(env(safe-area-inset-top, 0px) + 8px)">
+    <React.Fragment>
+    <ScreenScroll top="calc(env(safe-area-inset-top, 0px) + 8px)" bottom={tab === 'browse' ? 168 : 96}>
       <ReadPlansTabs ctx={ctx} style={{ marginBottom: 18 }} />
       <h1 style={{ margin: '0 0 4px', fontFamily: 'var(--font-display)', fontSize: 30, fontWeight: 700, letterSpacing: '-.5px', animation: 'trinityFade .5s ease both' }}>Reading Plans</h1>
       <p style={{ margin: '0 0 20px', color: 'var(--ink-2)', fontSize: 14.5, lineHeight: 1.4 }}>A little every day. Pick a path and let it carry you.</p>
@@ -332,7 +333,6 @@ function PlansScreen({ ctx }) {
         );
       })() : (
         <React.Fragment>
-          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 6 }}><UpfAddFromFile ctx={ctx} onAdded={() => setTab('mine')} /></div>
           {churchPlans.length ? (
             <CollapsibleSection label={`Plans from ${churchName}`} count={churchPlans.length} defaultOpen={churchPlans.length <= 6}>
               <div style={grid}>
@@ -348,8 +348,11 @@ function PlansScreen({ ctx }) {
           ) : null}
         </React.Fragment>
       )}
-      <UpfDeleteSheet plan={delPlan} onClose={() => setDelPlan(null)} onConfirm={(p) => { ctx.deleteMyPlan(p.id); setDelPlan(null); ctx.toast && ctx.toast('Plan deleted'); }} />
     </ScreenScroll>
+    {/* the floating + lives OUTSIDE the scroller so it stays put, and only on Browse (owner: bottom-LEFT, above the tab bar); Browse gets extra bottom padding so the last card clears it */}
+    {tab === 'browse' ? <UpfAddFromFile ctx={ctx} onAdded={() => setTab('mine')} /> : null}
+    <UpfDeleteSheet plan={delPlan} onClose={() => setDelPlan(null)} onConfirm={(p) => { ctx.deleteMyPlan(p.id); setDelPlan(null); ctx.toast && ctx.toast('Plan deleted'); }} />
+    </React.Fragment>
   );
 }
 

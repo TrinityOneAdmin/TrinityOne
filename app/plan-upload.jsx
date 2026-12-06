@@ -16,7 +16,7 @@
 //
 // Globals this file adds (app/*.jsx share ONE scope — a repeat of any of these in another file blanks the APK):
 // UPF_MAX_BYTES, UPF_MAX_DAYS, UPF_MAX_REF, UPF_MAX_LABEL, UPF_MAX_PLANS, UPF_MAX_TOTAL, UPF_ACCENTS, upfClean, upfHash,
-// upfParsePlan, upfParseCsv, upfCsvRows, upfIsRef, UPF_NOTBOOK, UPF_REF_RX, UPF_DAYLIKE_RX, UPF_HEADER_RX, UPF_MAX_CSV_ROWS, upfUnresolved, upfAddMyPlan, upfDeleteMyPlan, upfReasonText, UpfAddSheet, UpfDeleteSheet, UpfAddFromFile.
+// upfParsePlan, upfParseCsv, upfCsvRows, upfIsRef, UPF_NOTBOOK, UPF_REF_RX, UPF_DAYLIKE_RX, UPF_HEADER_RX, UPF_MAX_CSV_ROWS, upfUnresolved, upfAddMyPlan, upfDeleteMyPlan, upfReasonText, UPF_MAX_FILES, upfReadFile, UpfBatchSheet, UpfAddSheet, UpfDeleteSheet, UpfAddFromFile.
 
 const UPF_MAX_BYTES = 256 * 1024;     // a 1,000-day plan is ~40 KB; refuse anything past this BEFORE reading
 const UPF_MAX_DAYS = 400;
@@ -331,43 +331,106 @@ function UpfDeleteSheet({ plan, onConfirm, onClose }) {
   );
 }
 
-// The quiet one-line button, the hidden file input and the sheet. `onAdded(plan)` runs after a plan is stored.
+// Several files at once: each is listed as a plan (title + days) or as a refusal (file name + why). No title editing here.
+function UpfBatchSheet({ state, onConfirm, onClose }) {
+  const open = !!state;
+  const items = (state && state.batch) || [];
+  const good = items.filter(x => x.plan), bad = items.filter(x => !x.plan);
+  const btn = (primary) => ({ width: '100%', padding: 14, borderRadius: 15, cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 15,
+    border: primary ? 'none' : '1px solid var(--line)', background: primary ? 'var(--clay)' : 'var(--surface)', color: primary ? 'var(--on-clay)' : 'var(--ink-2)' });
+  return (
+    <BottomSheet open={open} onClose={onClose} maxHeight="82%" z={70}>
+      {state ? (
+        <div data-upf-batch="" style={{ padding: '6px 4px 4px' }}>
+          <div style={{ fontFamily: 'var(--font-display)', fontSize: 21, fontWeight: 700, lineHeight: 1.2, marginBottom: 10 }}>{good.length ? 'Add ' + good.length + (good.length === 1 ? ' reading plan?' : ' reading plans?') : 'No reading plans found'}</div>
+          {good.map((x, i) => (
+            <div key={'g' + i} data-upf-batch-good="" style={{ padding: '8px 0', borderTop: i ? '1px solid var(--line)' : 'none' }}>
+              <div style={{ fontWeight: 700, fontSize: 15, overflowWrap: 'anywhere' }}>{x.plan.title}</div>
+              <div style={{ fontSize: 13, color: 'var(--clay)', fontWeight: 600 }}>{x.plan.days.length} {x.plan.days.length === 1 ? 'day' : 'days'}</div>
+            </div>
+          ))}
+          {bad.length ? <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink-3)', margin: '12px 0 4px' }}>Couldn{'’'}t add</div> : null}
+          {bad.map((x, i) => (
+            <div key={'b' + i} data-upf-batch-bad="" style={{ padding: '6px 0', fontSize: 13.5, color: 'var(--ink-2)', overflowWrap: 'anywhere' }}>{x.name} · {upfReasonText(x.reason)[0]}</div>
+          ))}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 9, marginTop: 16 }}>
+            {good.length ? <button data-upf-batch-confirm="" onClick={() => onConfirm && onConfirm(good)} style={btn(true)}>{'Add ' + good.length + (good.length === 1 ? ' plan' : ' plans')}</button> : null}
+            <button data-upf-cancel="" onClick={() => onClose && onClose()} style={btn(!good.length)}>{good.length ? 'Cancel' : 'OK'}</button>
+          </div>
+        </div>
+      ) : null}
+    </BottomSheet>
+  );
+}
+
+const UPF_MAX_FILES = 50;      // files read from one pick: more than a member can store anyway
+// -> Promise<{ok:true,text}|{ok:false,reason}>. The size is refused BEFORE the file is read.
+function upfReadFile(f) {
+  return new Promise((res) => {
+    if (!f) { res({ ok: false, reason: 'unreadable' }); return; }
+    if (f.size > UPF_MAX_BYTES) { res({ ok: false, reason: 'too-big' }); return; }
+    const r = new FileReader();
+    r.onload = () => res({ ok: true, text: String(r.result == null ? '' : r.result) });
+    r.onerror = () => res({ ok: false, reason: 'unreadable' });
+    r.readAsText(f);
+  });
+}
+
+// The floating "+" (bottom-left, above the tab bar), the hidden multi-file input and the sheets. `onAdded(plans)` runs after plans are stored.
+// Rendered by PlansScreen OUTSIDE its scroller, only on the Browse tab, so it floats instead of scrolling away.
 function UpfAddFromFile({ ctx, onAdded }) {
-  const [st, setSt] = React.useState(null);     // null | {reason} | {plan, warnings, unresolved}
+  const [st, setSt] = React.useState(null);     // null | {reason} | {plan, warnings, unresolved} | {batch:[{name, plan?|reason?}]}
   const inputRef = React.useRef(null);
   const pick = (e) => {
-    const f = e.target && e.target.files && e.target.files[0];
+    const list = e.target && e.target.files ? Array.prototype.slice.call(e.target.files, 0, UPF_MAX_FILES) : [];
     if (e.target) e.target.value = '';           // so the same file can be picked again
-    if (!f) return;
-    if (f.size > UPF_MAX_BYTES) { setSt({ reason: 'too-big' }); return; }   // refused BEFORE the file is read
-    const r = new FileReader();
-    r.onload = () => {
-      const res = upfParsePlan(f.name, String(r.result == null ? '' : r.result));
-      if (!res.ok) { setSt({ reason: res.reason }); return; }
-      setSt({ plan: res.plan, warnings: res.warnings, unresolved: upfUnresolved(res.plan, window.Bible) });
-    };
-    r.onerror = () => setSt({ reason: 'unreadable' });
-    r.readAsText(f);
+    if (!list.length) return;
+    Promise.all(list.map(upfReadFile)).then((reads) => {
+      const items = reads.map((rd, i) => {
+        const name = upfClean(list[i] && list[i].name, 60) || 'file';
+        if (!rd.ok) return { name, reason: rd.reason };
+        const res = upfParsePlan(list[i].name, rd.text);
+        return res.ok ? { name, plan: res.plan, warnings: res.warnings } : { name, reason: res.reason };
+      });
+      if (items.length === 1) {                  // ONE file: the preview with an editable name
+        const it = items[0];
+        setSt(it.plan ? { plan: it.plan, warnings: it.warnings, unresolved: upfUnresolved(it.plan, window.Bible) } : { reason: it.reason });
+      } else setSt({ batch: items });
+    });
   };
   const confirm = () => {
     const res = ctx.addMyPlan(st.plan);
     if (!res || !res.ok) { setSt({ reason: (res && res.reason) || 'unreadable' }); return; }
     setSt(null);
     ctx.toast && ctx.toast('Added “' + res.plan.title + '” to My Plans');
-    onAdded && onAdded(res.plan);
+    onAdded && onAdded([res.plan]);
+  };
+  const confirmBatch = (good) => {
+    const added = []; let skipped = 0, full = false, lastReason = null;
+    for (let i = 0; i < good.length; i++) {
+      if (full) { skipped++; continue; }                                 // the cap is hit: stop adding, count the rest
+      const res = ctx.addMyPlan(good[i].plan);
+      if (res && res.ok) added.push(res.plan);
+      else { skipped++; lastReason = (res && res.reason) || 'unreadable'; if (lastReason === 'full') full = true; }
+    }
+    if (!added.length) { setSt({ reason: lastReason || 'unreadable' }); return; }
+    setSt(null);
+    ctx.toast && ctx.toast('Added ' + added.length + (added.length === 1 ? ' plan' : ' plans') + (skipped ? ', ' + skipped + ' skipped' + (full ? ' — you have a lot of plans' : '') : ''));
+    onAdded && onAdded(added);
   };
   return (
     <React.Fragment>
-      <button onClick={() => inputRef.current && inputRef.current.click()} data-plan-from-file="" style={{
-        display: 'flex', alignItems: 'center', gap: 7, minHeight: 44, boxSizing: 'border-box', maxWidth: '100%', margin: '0 auto', padding: '0 2px',
-        border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left',
-        fontFamily: 'var(--font-ui)', fontSize: 13, fontWeight: 600, color: 'var(--clay-text, var(--clay))' }}>
-        <Icon name="file" size={16} stroke={2} />
-        <span>Have a reading plan file? Add it</span>
+      <button onClick={() => inputRef.current && inputRef.current.click()} data-plan-from-file="" aria-label="Add a reading plan from a file" title="Add a reading plan from a file" style={{
+        position: 'absolute', left: 'calc(16px + env(safe-area-inset-left, 0px))', zIndex: 24,
+        bottom: 'max(calc(max(12px, env(safe-area-inset-bottom)) + 74px), var(--trinity-player-h, 0px))',   // above the 66px tab bar + 8px gap, and above the mini-player
+        width: 56, height: 56, borderRadius: 999, border: 'none', background: 'var(--clay)', color: 'var(--on-clay, #fff)', cursor: 'pointer',
+        boxShadow: '0 4px 16px rgba(0,0,0,.22)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <Icon name="plus" size={24} color="currentColor" />
       </button>
-      <input ref={inputRef} data-plan-file-input="" type="file" accept=".md,.markdown,.txt,.json,.csv,.tsv,text/plain,text/markdown,application/json,text/csv,text/tab-separated-values" onChange={pick} style={{ display: 'none' }} />
-      <UpfAddSheet state={st} onClose={() => setSt(null)} onConfirm={confirm}
+      <input ref={inputRef} data-plan-file-input="" type="file" multiple accept=".md,.markdown,.txt,.json,.csv,.tsv,text/plain,text/markdown,application/json,text/csv,text/tab-separated-values" onChange={pick} style={{ display: 'none' }} />
+      <UpfAddSheet state={st && !st.batch ? st : null} onClose={() => setSt(null)} onConfirm={confirm}
         onTitle={(v) => setSt(cur => (cur && cur.plan ? { ...cur, plan: { ...cur.plan, title: v } } : cur))} />
+      <UpfBatchSheet state={st && st.batch ? st : null} onClose={() => setSt(null)} onConfirm={confirmBatch} />
     </React.Fragment>
   );
 }
