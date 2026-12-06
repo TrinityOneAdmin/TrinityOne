@@ -421,7 +421,7 @@ function UpfAddFromFile({ ctx, onAdded }) {
   return (
     <React.Fragment>
       <button onClick={() => inputRef.current && inputRef.current.click()} data-plan-from-file="" aria-label="Add a reading plan from a file" title="Add a reading plan from a file" style={{
-        position: 'absolute', left: 'calc(16px + env(safe-area-inset-left, 0px))', zIndex: 24,
+        position: 'absolute', right: 'calc(16px + env(safe-area-inset-right, 0px))', zIndex: 24,
         bottom: 'max(calc(max(12px, env(safe-area-inset-bottom)) + 74px), var(--trinity-player-h, 0px))',   // above the 66px tab bar + 8px gap, and above the mini-player
         width: 56, height: 56, borderRadius: 999, border: 'none', background: 'var(--clay)', color: 'var(--on-clay, #fff)', cursor: 'pointer',
         boxShadow: '0 4px 16px rgba(0,0,0,.22)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>

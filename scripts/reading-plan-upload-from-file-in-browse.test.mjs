@@ -222,7 +222,7 @@ test('POINT OF USE: the Browse tab carries the floating "+" (add a reading plan 
   assert.equal(has(empty, 'data-plan-from-file'), 1, 'no add-from-file button in the EMPTY Browse state');
   const fab = find(empty, n => n.type === 'button' && 'data-plan-from-file' in n.props)[0];
   assert.equal(fab.props['aria-label'], 'Add a reading plan from a file');
-  assert.equal(fab.props.style.position, 'absolute'); assert.match(fab.props.style.left, /16px/); assert.equal(fab.props.style.right, undefined, 'the FAB must be bottom-LEFT');
+  assert.equal(fab.props.style.position, 'absolute'); assert.match(fab.props.style.right, /16px/); assert.equal(fab.props.style.left, undefined, 'the FAB must be bottom-RIGHT');
   assert.match(fab.props.style.bottom, /74px/, 'the FAB does not clear the 66px tab bar + gap'); assert.equal(fab.props.style.width, 56);
   const inp = find(empty, n => n.type === 'input' && 'data-plan-file-input' in n.props)[0];
   assert.match(inp.props.accept, /\.md/); assert.match(inp.props.accept, /\.json/); assert.equal(inp.props.type, 'file'); assert.equal(inp.props.multiple, true);
