@@ -252,6 +252,26 @@ function _mergeChurchProfile(cs, id, p){
   if (!changed) return cs;
   const out = cs.slice(); out[i] = next; return out;
 }
+// BEGIN global-bookmark-tags
+// Rename (newTag = text) or delete (newTag = null) ONE tag on EVERY bookmark that carries it. Writes through MD.put,
+// the same path as ctx.setBookmarkTags; only bookmarks whose tags actually change are written. Tags are stored
+// trimmed + lower-cased (as BookmarkTagEditor does), compared as text; renaming onto a tag the bookmark already has
+// merges them (no duplicate). Returns how many bookmarks were changed.
+function retagBookmarks(MD, oldTag, newTag) {
+  const o = String(oldTag == null ? '' : oldTag);
+  const n = newTag == null ? null : String(newTag).trim().toLowerCase();
+  if (!o || n === '' || n === o) return 0;
+  let changed = 0;
+  MD.list('bookmarks').forEach(b => {
+    const cur = Array.isArray(b.tags) ? b.tags.filter(Boolean).map(String) : [];
+    if (cur.indexOf(o) < 0) return;
+    const mapped = n == null ? cur.filter(t => t !== o) : cur.map(t => (t === o ? n : t));
+    MD.put('bookmarks', { ...b, tags: mapped.filter((t, i) => mapped.indexOf(t) === i) });
+    changed++;
+  });
+  return changed;
+}
+// END global-bookmark-tags
 function useSettings(){
   const [s, setS] = useA(() => Object.assign({}, SETTINGS_DEFAULTS, lsGet('trinityone.settings', {})));
   const set = (k, v) => setS(prev => { const n = { ...prev, [k]: v }; lsSet('trinityone.settings', n); return n; });
@@ -2648,6 +2668,8 @@ function App() {
       const existing = MD.list('bookmarks').find(b => b.ref === ref || b.id === ref);
       if (existing) MD.put('bookmarks', { ...existing, tags: tags.filter(Boolean) });
     },
+    renameBookmarkTag: (oldTag, newTag) => retagBookmarks(MD, oldTag, newTag),
+    deleteBookmarkTag: (tag) => retagBookmarks(MD, tag, null),
     toggleBookmark: (k) => { if (MD.has('bookmarks', k)) { MD.remove('bookmarks', k); return false; } else { MD.put('bookmarks', { id: k, ref: k }); return true; } },
     addPassageBookmark: (keys, rangeLabel) => { const id = 'p:' + keys.join('+'); MD.put('bookmarks', { id, ref: keys[0], refs: keys, rangeLabel }); return id; },
     removePassageBookmark: (id) => { MD.remove('bookmarks', id); },

@@ -721,7 +721,12 @@ function CollectionView({ coll, open, onClose, ctx }) {
   const [tagFilter, setTagFilter] = React.useState([]);
   // Bookmarks only: the bookmark whose tags are being edited (its id, or ref). Saved through ctx.setBookmarkTags.
   const [editTagFor, setEditTagFor] = React.useState(null);
-  React.useEffect(() => { if (open) { setEditNote(null); setQ(''); setAdding(false); setPWho(''); setPText(''); setTagFilter([]); setEditTagFor(null); } }, [open, coll && coll.id]);
+  // Bookmarks only: the global tag manager (rename / delete a tag on EVERY bookmark). tagRen = tag being renamed, tagDel = tag awaiting delete confirm.
+  const [mgrOpen, setMgrOpen] = React.useState(false);
+  const [tagRen, setTagRen] = React.useState(null);
+  const [tagTxt, setTagTxt] = React.useState('');
+  const [tagDel, setTagDel] = React.useState(null);
+  React.useEffect(() => { if (open) { setEditNote(null); setQ(''); setAdding(false); setPWho(''); setPText(''); setTagFilter([]); setEditTagFor(null); setMgrOpen(false); setTagRen(null); setTagDel(null); } }, [open, coll && coll.id]);
   React.useEffect(() => MD.on(() => force(x => x + 1)), []);
   if (!coll) return null;
 
@@ -798,8 +803,9 @@ function CollectionView({ coll, open, onClose, ctx }) {
 
       {/* bookmark tag filter: the shared "Tags" tick-box dropdown (app/ui.jsx TagFilterMenu); draws nothing with no tags */}
       {isBookmarks && allTags.length > 0 ? (
-        <div style={{ padding: '0 16px 12px', flexShrink: 0 }}>
+        <div style={{ padding: '0 16px 12px', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 10 }}>
           <TagFilterMenu tags={allTags} selected={ticked} onChange={setTagFilter} />
+          <button data-manage-tags onClick={() => setMgrOpen(true)} style={{ padding: '7px 14px', borderRadius: 999, border: '1px solid var(--line)', background: 'var(--surface-2)', color: 'var(--ink-2)', fontSize: 13, fontWeight: 700, fontFamily: 'var(--font-ui)', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}><Icon name="pen" size={12} />Manage tags</button>
         </div>
       ) : null}
 
@@ -880,6 +886,46 @@ function CollectionView({ coll, open, onClose, ctx }) {
           </div>
         )}
       </div>
+      {isBookmarks && mgrOpen ? (() => {
+        const mgrTags = ctx.allBookmarkTags || [];
+        const closeMgr = () => { setMgrOpen(false); setTagRen(null); setTagDel(null); setTagTxt(''); };
+        const saveRen = () => { const t = tagTxt.trim().toLowerCase(); if (t && t !== tagRen) { ctx.renameBookmarkTag(tagRen, t); ctx.toast && ctx.toast('Tag renamed'); } setTagRen(null); setTagTxt(''); };
+        const btn = { padding: '6px 12px', borderRadius: 999, border: '1px solid var(--line)', background: 'var(--surface-2)', color: 'var(--ink-2)', fontSize: 12.5, fontWeight: 700, fontFamily: 'var(--font-ui)', cursor: 'pointer' };
+        return (
+          <React.Fragment>
+            <div data-manage-tags-backdrop onClick={closeMgr} style={{ position: 'fixed', inset: 0, zIndex: 52, background: 'rgba(20,15,10,.32)' }} />
+            <div data-manage-tags-sheet style={{ position: 'fixed', left: 16, right: 16, bottom: 'calc(env(safe-area-inset-bottom, 0px) + 80px)', zIndex: 53, background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 18, boxShadow: 'var(--shadow-lg)', padding: '18px 18px 14px', maxHeight: '60vh', overflowY: 'auto' }}>
+              <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 17, marginBottom: 4 }}>Manage tags</div>
+              <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginBottom: 14 }}>Changes apply to every bookmark with the tag.</div>
+              {mgrTags.length === 0 ? <div style={{ color: 'var(--ink-3)', fontSize: 14, marginBottom: 14 }}>No tags yet.</div> : null}
+              {mgrTags.map(t => (
+                <div key={t} data-mgr-tag-row={t} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderTop: '1px solid var(--line)' }}>
+                  {tagRen === t ? (
+                    <React.Fragment>
+                      <input data-mgr-tag-input value={tagTxt} onChange={e => setTagTxt(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') saveRen(); }} style={{ flex: 1, minWidth: 0, height: 38, padding: '0 12px', borderRadius: 11, border: '1px solid var(--line)', background: 'var(--surface-2)', outline: 'none', fontSize: 14, fontWeight: 600, color: 'var(--ink)', fontFamily: 'var(--font-ui)' }} />
+                      <button data-mgr-tag-save={t} onClick={saveRen} style={{ ...btn, background: 'var(--clay)', color: 'var(--on-clay)', border: 'none' }}>Save</button>
+                      <button data-mgr-tag-cancel={t} onClick={() => { setTagRen(null); setTagTxt(''); }} style={btn}>Cancel</button>
+                    </React.Fragment>
+                  ) : tagDel === t ? (
+                    <React.Fragment>
+                      <span style={{ flex: 1, fontSize: 13.5, color: 'var(--ink)' }}>Remove “{t}” from every bookmark?</span>
+                      <button data-mgr-tag-confirm-delete={t} onClick={() => { ctx.deleteBookmarkTag(t); setTagDel(null); ctx.toast && ctx.toast('Tag deleted'); }} style={{ ...btn, background: 'var(--clay)', color: 'var(--on-clay)', border: 'none' }}>Delete</button>
+                      <button data-mgr-tag-cancel={t} onClick={() => setTagDel(null)} style={btn}>Cancel</button>
+                    </React.Fragment>
+                  ) : (
+                    <React.Fragment>
+                      <span style={{ flex: 1, fontSize: 14.5, fontWeight: 700, color: 'var(--ink)' }}>{t}</span>
+                      <button data-mgr-tag-rename={t} onClick={() => { setTagRen(t); setTagTxt(t); setTagDel(null); }} aria-label={'Rename tag ' + t} style={btn}>Rename</button>
+                      <button data-mgr-tag-delete={t} onClick={() => { setTagDel(t); setTagRen(null); }} aria-label={'Delete tag ' + t} style={btn}>Delete</button>
+                    </React.Fragment>
+                  )}
+                </div>
+              ))}
+              <button data-mgr-tags-done onClick={closeMgr} style={{ width: '100%', marginTop: 12, padding: '12px 0', borderRadius: 13, border: 'none', background: 'var(--clay)', color: 'var(--on-clay)', fontWeight: 700, fontSize: 15, fontFamily: 'var(--font-ui)', cursor: 'pointer' }}>Done</button>
+            </div>
+          </React.Fragment>
+        );
+      })() : null}
       {isBookmarks && editTagFor != null ? (() => {
         const editing = raw.find(b => (b.id || b.ref) === editTagFor);
         return <BookmarkTagEditor key={String(editTagFor)} initial={editing ? tagsOf(editing) : []} allTags={allTags}
