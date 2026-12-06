@@ -209,24 +209,31 @@ function world({ churchPlans = [], settings = {} } = {}) {
   const tab = (label) => { button(screen(), label)[0].props.onClick(); return screen(); };
   const inputOf = (tree) => find(tree, n => n.type === 'input' && 'data-plan-file-input' in n.props)[0];
   const tick = () => new Promise(r => setTimeout(r, 5));
-  const pick = async (name, text, size) => { inputOf(screen()).props.onChange({ target: { files: [{ name, size: size == null ? text.length : size, __text: text }], value: 'x' } }); await tick(); return screen(); };
-  return { S, ctx, sc, screen, tab, pick, toasts, win, draw, React, Icon, inputOf };
+  const fileOf = (name, text, size) => ({ name, size: size == null ? text.length : size, __text: text });
+  const pick = async (name, text, size) => { inputOf(screen()).props.onChange({ target: { files: [fileOf(name, text, size)], value: 'x' } }); await tick(); return screen(); };
+  const pickMany = async (files) => { inputOf(screen()).props.onChange({ target: { files: files.map(f => fileOf(...f)), value: 'x' } }); await tick(); return screen(); };
+  return { S, ctx, sc, screen, tab, pick, pickMany, toasts, win, draw, React, Icon, inputOf };
 }
 const has = (tree, attr) => find(tree, n => n.props && attr in n.props).length;
 
-test('POINT OF USE: the Browse tab carries the "Have a reading plan file? Add it" button with a file input, in BOTH the empty and the church-plans state', () => {
+test('POINT OF USE: the Browse tab carries the floating "+" (add a reading plan from a file) with a multi-file input, in BOTH the empty and the church-plans state, and no other tab does', () => {
   const empty = world().tab('Browse');
   assert.equal(has(empty, 'data-plans-empty'), 1, 'not the empty state');
   assert.equal(has(empty, 'data-plan-from-file'), 1, 'no add-from-file button in the EMPTY Browse state');
-  assert.match(texts(empty).join(' | '), /Have a reading plan file\? Add it/);
+  const fab = find(empty, n => n.type === 'button' && 'data-plan-from-file' in n.props)[0];
+  assert.equal(fab.props['aria-label'], 'Add a reading plan from a file');
+  assert.equal(fab.props.style.position, 'absolute'); assert.match(fab.props.style.left, /16px/); assert.equal(fab.props.style.right, undefined, 'the FAB must be bottom-LEFT');
+  assert.match(fab.props.style.bottom, /74px/, 'the FAB does not clear the 66px tab bar + gap'); assert.equal(fab.props.style.width, 56);
   const inp = find(empty, n => n.type === 'input' && 'data-plan-file-input' in n.props)[0];
-  assert.match(inp.props.accept, /\.md/); assert.match(inp.props.accept, /\.json/); assert.equal(inp.props.type, 'file');
+  assert.match(inp.props.accept, /\.md/); assert.match(inp.props.accept, /\.json/); assert.equal(inp.props.type, 'file'); assert.equal(inp.props.multiple, true);
   const CH = { id: 'church-1', title: 'Advent at Grace', sub: '', tag: 'A', accent: 'var(--sage)', len: 1, days: [{ d: 1, ref: 'John 1', label: 'x' }] };
   const withPlans = world({ churchPlans: [CH] }).tab('Browse');
   assert.equal(has(withPlans, 'data-plans-empty'), 0);
   assert.equal(has(withPlans, 'data-plan-from-file'), 1, 'no add-from-file button when the church HAS plans');
-  const mine = world().screen();
-  assert.equal(has(mine, 'data-plan-from-file'), 0, 'the button belongs on Browse only');
+  const w3 = world({ churchPlans: [CH] });
+  assert.equal(has(w3.screen(), 'data-plan-from-file'), 0, 'the + floats on My Plans');
+  assert.equal(has(w3.tab('Devotionals'), 'data-plan-from-file'), 0, 'the + floats on Devotionals');
+  assert.equal(has(w3.tab('Browse'), 'data-plan-from-file'), 1);
 });
 test('POINT OF USE: pick a .md -> preview (title, day count, readings) -> editable title -> Add -> My Plans, toast, stored', async () => {
   const w = world();
@@ -254,7 +261,7 @@ test('POINT OF USE: after Add the screen switches to My Plans and lists the plan
   find(t, n => n.type === 'button' && 'data-upf-confirm' in n.props)[0].props.onClick();
   const s = texts(w.screen()).join(' | ');
   assert.match(s, /Three Psalms/); assert.match(s, /Begin · Day 1/, 'not on My Plans / not listed there');
-  assert.doesNotMatch(s, /Have a reading plan file/);
+  assert.equal(has(w.screen(), 'data-plan-from-file'), 0, 'the + is still showing on My Plans');
 });
 test('errors reach the member in words: too big BEFORE the read, unreadable, no readings, too many days, already added', async () => {
   const w = world(); w.tab('Browse');
@@ -468,4 +475,61 @@ test('NIT 4: a corrupted/hostile myPlans entry (null, number, no days) does not 
 test('the file input accepts .csv and .tsv', () => {
   const inp = find(world().tab('Browse'), n => n.type === 'input' && 'data-plan-file-input' in n.props)[0];
   assert.match(inp.props.accept, /\.csv/); assert.match(inp.props.accept, /\.tsv/); assert.match(inp.props.accept, /text\/csv/); assert.match(inp.props.accept, /tab-separated-values/);
+});
+
+// ── 8. MULTI-SELECT ──
+const GOOD2 = ['two.md', '# Second plan\nJohn 1\nJohn 2\n'];
+test('MULTI: two valid files -> ONE batch sheet listing both with day counts -> Add 2 plans -> both in My Plans, tab switched, toast', async () => {
+  const w = world(); w.tab('Browse');
+  const t = await w.pickMany([['one.md', MD_FILE], ['two.json', JSON_FILE]]);
+  assert.equal(has(t, 'data-upf-batch'), 1, 'no batch sheet'); assert.equal(has(t, 'data-upf-preview'), 0, 'the single preview opened for two files');
+  const r = reads(t);
+  assert.match(r, /Advent at Home 3 days/); assert.match(r, /Three Psalms 3 days/);
+  assert.equal(find(t, n => n.type === 'input' && 'data-upf-title' in n.props).length, 0, 'batch mode must not edit titles');
+  assert.equal(w.S.o.myPlans, undefined, 'stored before confirm');
+  const b = find(t, n => n.type === 'button' && 'data-upf-batch-confirm' in n.props)[0];
+  assert.match(texts(b).join(''), /Add 2 plans/);
+  b.props.onClick();
+  assert.deepEqual(w.S.o.myPlans.map(p => p.title).sort(), ['Advent at Home', 'Three Psalms']);
+  assert.ok(w.toasts.some(m => /Added 2 plans/.test(m)), w.toasts.join('|'));
+  const s = reads(w.screen());
+  assert.match(s, /Advent at Home|Three Psalms/); assert.equal(has(w.screen(), 'data-plan-from-file'), 0, 'not switched to My Plans');
+});
+test('MULTI: one good + one unreadable -> the failure is reported with its file name and reason, and "Add 1 plan" adds only the good one', async () => {
+  const w = world(); w.tab('Browse');
+  const t = await w.pickMany([['good.md', MD_FILE], ['bad.json', '{nope']]);
+  const r = reads(t);
+  assert.match(r, /bad\.json · TrinityOne can.t read that file/); assert.equal(has(t, 'data-upf-batch-bad'), 1); assert.equal(has(t, 'data-upf-batch-good'), 1);
+  const b = find(t, n => n.type === 'button' && 'data-upf-batch-confirm' in n.props)[0];
+  assert.match(texts(b).join(''), /Add 1 plan$/);
+  b.props.onClick();
+  assert.equal(w.S.o.myPlans.length, 1); assert.equal(w.S.o.myPlans[0].title, 'Advent at Home');
+  assert.ok(w.toasts.some(m => /Added 1 plan$/.test(m)), w.toasts.join('|'));
+});
+test('MULTI: an oversize file in a batch is refused before it is read; all-bad batch offers no Add button', async () => {
+  const w = world(); w.tab('Browse');
+  let reads_ = 0; const orig = FakeFileReader.prototype.readAsText; FakeFileReader.prototype.readAsText = function (f) { reads_++; return orig.call(this, f); };
+  try {
+    const t = await w.pickMany([['big.md', 'John 1', 300 * 1024], ['empty.txt', '']]);
+    assert.equal(reads_, 1, 'the oversize file was read'); assert.match(reads(t), /big\.md · That file is too big/); assert.match(reads(t), /empty\.txt · No readings found/);
+    assert.equal(find(t, n => n.type === 'button' && 'data-upf-batch-confirm' in n.props).length, 0);
+  } finally { FakeFileReader.prototype.readAsText = orig; }
+});
+test('MULTI: a batch past the 30-plan cap adds up to the cap and reports the rest skipped; duplicates count as skipped too', async () => {
+  const w = world({ settings: { myPlans: Array.from({ length: 28 }, (_, i) => ({ id: 'mine-' + i, title: 'T' + i, sub: 's', tag: 't', accent: 'var(--clay)', len: 1, days: [{ d: 1, ref: 'Psalm ' + (i + 1), label: 'x' }] })), plansFollowed: [] } });
+  w.tab('Browse');
+  const t = await w.pickMany([['a.md', '# A\nJohn 1\n'], ['b.md', '# B\nJohn 2\n'], ['c.md', '# C\nJohn 3\n'], ['d.md', '# D\nJohn 4\n']]);
+  find(t, n => n.type === 'button' && 'data-upf-batch-confirm' in n.props)[0].props.onClick();
+  assert.equal(w.S.o.myPlans.length, 30, 'went past the cap or stopped short');
+  assert.ok(w.toasts.some(m => /Added 2 plans, 2 skipped/.test(m) && /a lot of plans/.test(m)), w.toasts.join('|'));
+  const w2 = world(); w2.tab('Browse');
+  let t2 = await w2.pickMany([['a.md', '# A\nJohn 1\n'], ['a-again.md', '# A\nJohn 1\n']]);
+  find(t2, n => n.type === 'button' && 'data-upf-batch-confirm' in n.props)[0].props.onClick();
+  assert.equal(w2.S.o.myPlans.length, 1); assert.ok(w2.toasts.some(m => /Added 1 plan, 1 skipped/.test(m)), w2.toasts.join('|'));
+});
+test('MULTI: ONE picked file still opens the single editable preview (unchanged)', async () => {
+  const w = world(); w.tab('Browse');
+  const t = await w.pickMany([['one.md', MD_FILE]]);
+  assert.equal(has(t, 'data-upf-preview'), 1); assert.equal(has(t, 'data-upf-batch'), 0);
+  assert.equal(find(t, n => n.type === 'input' && 'data-upf-title' in n.props)[0].props.value, 'Advent at Home');
 });
