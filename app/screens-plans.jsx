@@ -12,7 +12,7 @@ function planReadBarShown(ctx, loc) {
   // the plan context is only for the exact location the plan day opened, in the church it was opened in, while the plan still exists
   if (pr.loc !== loc || pr.church !== ctx.planChurch) return false;
   const _D = window.TrinityData;
-  const still = (ctx.churchPlans || []).concat(ctx.myPlans || [], (_D && _D.PLANS) || []).some(p => p.id === pr.plan.id);
+  const still = (ctx.churchPlans || []).concat(ctx.myPlans || [], (_D && _D.PLANS) || []).some(p => p && p.id === pr.plan.id);
   if (!still) return false;
   const B = window.Bible;
   const at = B && B.parseRef ? B.parseRef(pr.day.ref) : null;
@@ -218,11 +218,11 @@ function PlansScreen({ ctx }) {
   // owner 2026-10-19: the built-in plans (D.PLANS) are steward-pushed only; a member is offered just what the church shared.
   // (A built-in the member already has progress on still resolves via PlanDetail/Today, which read D.PLANS directly.)
   // A built-in the member ALREADY follows stays in My Plans (nothing they had is taken away); none is offered fresh.
-  const mineFiles = ctx.myPlans || [];                  // plans the member added from a file (app/plan-upload.jsx)
-  const isFile = (p) => mineFiles.some(c => c.id === p.id);
+  const mineFiles = (ctx.myPlans || []).filter(c => c && c.id && Array.isArray(c.days));   // a corrupted/hostile backup entry is skipped, never thrown on                  // plans the member added from a file (app/plan-upload.jsx)
+  const isFile = (p) => mineFiles.some(c => c && c.id === p.id);
   const [delPlan, setDelPlan] = useP(null);
   const allPlans = [...churchPlans, ...mineFiles, ...((D.PLANS || []).filter(p => (ctx.plansFollowed || []).includes(p.id)))];
-  const isChurch = (p) => churchPlans.some(c => c.id === p.id);
+  const isChurch = (p) => churchPlans.some(c => c && c.id === p.id);
   const followed = ctx.plansFollowed || [], hidden = ctx.plansHidden || [];
   // My Plans = church plans (unless the member removed one) + discover plans the member added
   const inMine = (p) => isFile(p) ? true : isChurch(p) ? !hidden.includes(p.id) : followed.includes(p.id);
@@ -357,7 +357,7 @@ function PlansScreen({ ctx }) {
 function PlanDetail({ plan, open, onClose, ctx }) {
   const [askDel, setAskDel] = useP(false);
   if (!plan) return null;
-  const isFileP = (ctx.myPlans || []).some(c => c.id === plan.id);
+  const isFileP = (ctx.myPlans || []).some(c => c && c.id === plan.id);
   const doneSet = new Set(doneDays(ctx, plan.id));
   const today = plan.days.find(d => !doneSet.has(d.d));
   const pct = plan.len ? doneSet.size / plan.len : 0;

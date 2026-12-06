@@ -16,7 +16,7 @@
 //
 // Globals this file adds (app/*.jsx share ONE scope — a repeat of any of these in another file blanks the APK):
 // UPF_MAX_BYTES, UPF_MAX_DAYS, UPF_MAX_REF, UPF_MAX_LABEL, UPF_MAX_PLANS, UPF_MAX_TOTAL, UPF_ACCENTS, upfClean, upfHash,
-// upfParsePlan, upfUnresolved, upfAddMyPlan, upfDeleteMyPlan, upfReasonText, UpfAddSheet, UpfDeleteSheet, UpfAddFromFile.
+// upfParsePlan, upfParseCsv, upfCsvRows, upfIsRef, UPF_NOTBOOK, UPF_REF_RX, UPF_DAYLIKE_RX, UPF_HEADER_RX, UPF_MAX_CSV_ROWS, upfUnresolved, upfAddMyPlan, upfDeleteMyPlan, upfReasonText, UpfAddSheet, UpfDeleteSheet, UpfAddFromFile.
 
 const UPF_MAX_BYTES = 256 * 1024;     // a 1,000-day plan is ~40 KB; refuse anything past this BEFORE reading
 const UPF_MAX_DAYS = 400;
@@ -30,7 +30,7 @@ const UPF_ACCENTS = ['var(--clay)', 'var(--sage)', 'var(--gold)'];
 // collapses whitespace, and cuts at `max` characters (by code point, so no surrogate is split).
 function upfClean(s, max) {
   const t = String(s == null ? '' : s)
-    .replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g, ' ')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffd]/g, ' ')
     .replace(/\s+/g, ' ').trim();
   const a = Array.from(t);
   return a.length > max ? a.slice(0, max).join('').trim() : t;
@@ -51,7 +51,75 @@ const upfPlanHash = (p) => upfHash(String(p.title).toLowerCase() + '\n' + (p.day
 const upfAccentFor = (title) => UPF_ACCENTS[parseInt(upfHash(String(title)).split('.')[0], 36) % UPF_ACCENTS.length];
 
 function upfBaseTitle(name) {
-  return upfClean(String(name || '').replace(/^.*[\\/]/, '').replace(/\.(txt|md|markdown|json)$/i, '').replace(/[-_]+/g, ' '), 80) || 'My reading plan';
+  return upfClean(String(name || '').replace(/^.*[\\/]/, '').replace(/\.(txt|md|markdown|json|csv|tsv)$/i, '').replace(/[-_]+/g, ' '), 80) || 'My reading plan';
+}
+
+// ── CSV / TSV (a plan tool's export: day or date, reference, maybe a title). Pure: the reference column is chosen by SHAPE,
+// never by asking window.Bible, so this stays testable. ──
+const UPF_NOTBOOK = /^(?:day|week|month|date|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december)\b/i;
+const UPF_REF_RX = /^(?:[1-3]\s*)?[A-Za-z][A-Za-z.]*(?:\s+(?:of\s+)?[A-Za-z][A-Za-z.]*){0,2}\s+\d{1,3}(?:\s*:\s*\d{1,3})?(?:\s*-\s*(?:[1-3]\s*)?(?:[A-Za-z][A-Za-z.]*\s+)?\d{1,3}(?:\s*:\s*\d{1,3})?)?(?:\s*,\s*\d{1,3}(?:\s*:\s*\d{1,3})?(?:\s*-\s*\d{1,3})?)*$/;
+const UPF_DAYLIKE_RX = /^(?:day\s*)?\d{1,3}$|^\d{4}-\d{2}-\d{2}$|^\d{1,2}\/\d{1,2}(?:\/\d{2,4})?$/i;
+const UPF_HEADER_RX = /^(?:day|date|reference|ref|passage|reading|readings|title|label|scripture|verse|verses|chapter|description|notes?|week|#|no\.?)$/i;
+const UPF_MAX_CSV_ROWS = 2000;      // rows tokenised at most: a CSV past this is "too many days" long before 256 KB is spent
+const upfIsRef = (c) => c.length > 0 && c.length <= 60 && UPF_REF_RX.test(upfDash(c)) && !UPF_NOTBOOK.test(c);
+
+// quote-aware tokeniser: "a, b" is one field, "" inside quotes is a quote. Stops (tooMany) past UPF_MAX_CSV_ROWS rows.
+function upfCsvRows(src, delim) {
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (q) { if (c === '"') { if (src[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; continue; }
+    if (c === '"' && cell === '') q = true;
+    else if (c === delim) { row.push(cell); cell = ''; }
+    else if (c === '\n') { row.push(cell); cell = ''; if (row.some(x => x.trim())) rows.push(row); row = []; if (rows.length > UPF_MAX_CSV_ROWS) return { rows, tooMany: true }; }
+    else cell += c;
+  }
+  row.push(cell); if (row.some(x => x.trim())) rows.push(row);
+  return { rows, tooMany: rows.length > UPF_MAX_CSV_ROWS };
+}
+// -> null (not a CSV plan) | {tooMany:true} | {days, skipped}.   explicit = the file is .csv/.tsv; otherwise (a .txt/.md) the shape must be convincing.
+function upfParseCsv(src, ext, explicit) {
+  const sample = src.split('\n').filter(l => l.trim()).slice(0, 30).join('\n');
+  const n = (ch) => sample.split(ch).length - 1;
+  const tabs = n('\t'), commas = n(','), semis = n(';');
+  let delim = null;
+  if (ext === 'tsv' && tabs) delim = '\t';
+  else if (tabs && tabs >= commas) delim = '\t';
+  else if (commas) delim = ',';
+  else if (semis) delim = ';';
+  if (!delim && explicit) delim = ',';        // a one-column .csv: just the references
+  if (!delim) return null;
+  const tk = upfCsvRows(src, delim);
+  if (tk.tooMany) return { tooMany: true };
+  let rows = tk.rows.map(r => r.map(c => upfClean(c, 200)));
+  if (rows.length < (explicit ? 1 : 2)) return null;
+  // a header row: no reference-shaped cell, at least one header word
+  if (!rows[0].some(upfIsRef) && rows[0].some(c => UPF_HEADER_RX.test(c))) rows = rows.slice(1);
+  if (!rows.length) return null;
+  const width = Math.max(...rows.map(r => r.length));
+  if (!explicit && rows.filter(r => r.length >= 2).length < rows.length * 0.8) return null;
+  // the reference column = the one whose cells most look like references (leftmost wins a tie)
+  let col = -1, best = 0;
+  for (let c = 0; c < width; c++) { const k = rows.filter(r => upfIsRef(r[c] || '')).length; if (k > best) { best = k; col = c; } }
+  if (col < 0 || best < rows.length * 0.5) return null;
+  const nonEmpty = (c) => rows.filter(r => (r[c] || '') !== '');
+  const dayCol = (c) => c !== col && nonEmpty(c).length > 0 && nonEmpty(c).every(r => UPF_DAYLIKE_RX.test(r[c]));
+  const labCols = [];
+  for (let c = 0; c < width; c++) if (c !== col && !dayCol(c) && nonEmpty(c).some(r => !upfIsRef(r[c]))) labCols.push(c);
+  if (!explicit) {
+    // a plain list like "Genesis 1-2, 4" is two columns too, but it has no day column BEFORE the reference and no title column
+    const dayBefore = Array.from({ length: col }, (_, c) => c).some(dayCol);
+    if (!dayBefore && !labCols.length) return null;
+  }
+  const days = []; let skipped = 0;
+  for (const r of rows) {
+    const ref = upfClean(upfDash(r[col] || ''), UPF_MAX_REF);
+    if (!upfIsRef(ref)) { skipped++; continue; }
+    if (days.length >= UPF_MAX_DAYS) return { tooMany: true };       // capped while building, not after
+    const lc = labCols.find(c => (r[c] || '') !== '' && !upfIsRef(r[c]));
+    days.push({ ref, label: lc != null ? upfClean(r[lc], UPF_MAX_LABEL) : ref });
+  }
+  return { days, skipped };
 }
 
 // text -> {ok:true, plan, warnings} | {ok:false, reason}.  reason: 'too-big' | 'unreadable' | 'no-readings' | 'too-many-days'
@@ -66,13 +134,18 @@ function upfParsePlan(name, text) {
   const bad = (src.match(/[\u0001-\u0008\u000b\u000c\u000e-\u001f\ufffd]/g) || []).length;
   if (bad > 8 && bad / src.length > 0.02) return { ok: false, reason: 'unreadable' };
   const ext = (/\.([a-z0-9]+)$/i.exec(String(name || '')) || [])[1];
-  const isJson = (ext && ext.toLowerCase() === 'json') || (!/^(txt|md|markdown)$/i.test(ext || '') && /^\s*\{/.test(src));
+  const extL = (ext || '').toLowerCase();
+  // JSON: a .json file, or ANY file whose content opens with `{` and really is our JSON. A .txt/.md that merely starts with `{` and is not
+  // plan JSON falls through to the text readers below instead of being refused.
+  let jsonObj = null;
+  if (extL === 'json' || /^\s*\{/.test(src)) { try { jsonObj = JSON.parse(src); } catch (e) { jsonObj = null; } }
+  const isPlanJson = !!jsonObj && typeof jsonObj === 'object' && !Array.isArray(jsonObj) && jsonObj['trinityone-plan'] === 1 && Array.isArray(jsonObj.days);
+  if (extL === 'json' && !isPlanJson) return { ok: false, reason: 'unreadable' };
+  const isJson = isPlanJson;
   let meta, days, warnings = [];
 
   if (isJson) {
-    let o;
-    try { o = JSON.parse(src); } catch (e) { return { ok: false, reason: 'unreadable' }; }
-    if (!o || typeof o !== 'object' || Array.isArray(o) || o['trinityone-plan'] !== 1 || !Array.isArray(o.days)) return { ok: false, reason: 'unreadable' };
+    const o = jsonObj;
     if (o.days.length > UPF_MAX_DAYS) return { ok: false, reason: 'too-many-days' };
     const raw = [];
     let skipped = 0;
@@ -103,9 +176,19 @@ function upfParsePlan(name, text) {
       const rm = i + 1 < lines.length ? readRx.exec(lines[i + 1]) : null;
       const ref = rm ? upfClean(upfDash(rm[1]), UPF_MAX_REF) : '';
       if (ref) rich.push({ ref, label: upfClean(dm[2], UPF_MAX_LABEL) || ref });
+      if (rich.length > UPF_MAX_DAYS) return { ok: false, reason: 'too-many-days' };
     }
     let sub = '', tag = 'Custom', blurb = '';
-    if (rich.length) {
+    const csvExplicit = extL === 'csv' || extL === 'tsv';
+    // the steward template wins; then a CSV (explicit by extension, or a .txt/.md whose shape is convincing); then one reference per line
+    const csv = rich.length ? null : upfParseCsv(src, extL, csvExplicit);
+    if (csv && csv.tooMany) return { ok: false, reason: 'too-many-days' };
+    if (csvExplicit && !rich.length && !csv) return { ok: false, reason: 'no-readings' };
+    if (csv) {
+      days = csv.days;
+      title = upfBaseTitle(name);
+      if (csv.skipped) warnings.push(csv.skipped + ' row' + (csv.skipped === 1 ? '' : 's') + ' without a reading skipped');
+    } else if (rich.length) {
       days = rich;
       const subLine = lines.find(l => /^#{2,3}\s+Series\s+/i.test(l));
       if (subLine) { sub = upfClean(subLine.replace(/^#+\s*/, ''), 120); const tm = /of\s+"([^"]+)"/.exec(subLine); if (tm) tag = upfClean(tm[1], 24) || 'Custom'; }
@@ -115,7 +198,12 @@ function upfParsePlan(name, text) {
       // one reference per line (headings and *blurb* lines are not readings)
       const bare = lines.filter(l => !/^#/.test(l) && !/^\*[^*]/.test(l));
       days = [];
-      bare.forEach((l) => { const ref = upfClean(upfDash(l), UPF_MAX_REF); if (ref) days.push({ ref, label: ref }); });
+      for (const l of bare) {
+        const ref = upfClean(upfDash(l), UPF_MAX_REF);
+        if (!ref) continue;
+        if (days.length >= UPF_MAX_DAYS) return { ok: false, reason: 'too-many-days' };   // capped while building, not after
+        days.push({ ref, label: ref });
+      }
       const bl = lines.find(l => /^\*[^*]/.test(l) && l.endsWith('*'));
       if (bl) blurb = upfClean(bl.replace(/^\*|\*$/g, ''), 500);
     }
@@ -140,7 +228,7 @@ function upfUnresolved(plan, B) {
 // `S` is anything with get(key, fallback) / set(key, value) — MD.settings in the app.
 function upfAddMyPlan(S, plan, now, rnd) {
   const prev = S.get('myPlans', []);
-  const list = Array.isArray(prev) ? prev : [];
+  const list = Array.isArray(prev) ? prev.filter(p => p && typeof p === 'object') : [];
   if (list.length >= UPF_MAX_PLANS) return { ok: false, reason: 'full' };
   // rebuilt from scratch: nothing the caller (or an edited title) carries survives except the whitelisted text
   const days = (Array.isArray(plan && plan.days) ? plan.days : []).slice(0, UPF_MAX_DAYS)
@@ -166,7 +254,7 @@ function upfAddMyPlan(S, plan, now, rnd) {
 function upfDeleteMyPlan(S, id) {
   const list = S.get('myPlans', []) || [];
   if (!list.some(p => p && p.id === id)) return false;
-  S.set('myPlans', list.filter(p => p.id !== id));
+  S.set('myPlans', list.filter(p => p && p.id !== id));
   S.set('plansFollowed', (S.get('plansFollowed', []) || []).filter(x => x !== id));
   const pr = { ...(S.get('plans', {}) || {}) }; delete pr[id]; S.set('plans', pr);
   const pl = { ...(S.get('plansLast', {}) || {}) }; delete pl[id]; S.set('plansLast', pl);
@@ -277,7 +365,7 @@ function UpfAddFromFile({ ctx, onAdded }) {
         <Icon name="file" size={16} stroke={2} />
         <span>Have a reading plan file? Add it</span>
       </button>
-      <input ref={inputRef} data-plan-file-input="" type="file" accept=".md,.markdown,.txt,.json,text/plain,text/markdown,application/json" onChange={pick} style={{ display: 'none' }} />
+      <input ref={inputRef} data-plan-file-input="" type="file" accept=".md,.markdown,.txt,.json,.csv,.tsv,text/plain,text/markdown,application/json,text/csv,text/tab-separated-values" onChange={pick} style={{ display: 'none' }} />
       <UpfAddSheet state={st} onClose={() => setSt(null)} onConfirm={confirm}
         onTitle={(v) => setSt(cur => (cur && cur.plan ? { ...cur, plan: { ...cur.plan, title: v } } : cur))} />
     </React.Fragment>

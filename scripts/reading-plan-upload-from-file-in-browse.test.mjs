@@ -370,3 +370,102 @@ test('backup round trip: an uploaded plan (and its progress) survives collectMem
   const back = S.get('myPlans', []);
   assert.equal(back.length, 1); assert.equal(back[0].id, r.plan.id); assert.equal(back[0].title, 'Advent at Home'); assert.deepEqual(S.get('plans', {}), { [r.plan.id]: [1] });
 });
+
+// ── 7. CSV / TSV, and the four audit nits ──
+const refs = (r) => r.plan.days.map(d => d.ref);
+test('CSV: with a header row (Day, Reference, Title) -> reference column by shape, day column ignored and renumbered, title column becomes the label', () => {
+  const r = parse('plan.csv', 'Day,Reference,Title\n5,John 1,The Word\n9,John 2:1-11,A wedding\n12,"Genesis 1-2, 4",Beginnings\n');
+  assert.equal(r.ok, true);
+  assert.deepEqual(refs(r), ['John 1', 'John 2:1-11', 'Genesis 1-2, 4'], 'the quoted comma split the reference');
+  assert.deepEqual(r.plan.days.map(d => d.d), [1, 2, 3]);
+  assert.deepEqual(r.plan.days.map(d => d.label), ['The Word', 'A wedding', 'Beginnings']);
+  assert.equal(r.plan.title, 'plan'); assert.equal(r.plan.len, 3);
+});
+test('CSV: no header, reference only; and a date column AND a day column are both ignored', () => {
+  assert.deepEqual(refs(parse('p.csv', 'John 1\nJohn 2\nJohn 3\n')), ['John 1', 'John 2', 'John 3']);
+  const r = parse('p.csv', 'Date,Day,Passage\n2026-01-05,Day 1,Psalm 1\n2026-01-06,Day 2,Psalm 23\n');
+  assert.deepEqual(refs(r), ['Psalm 1', 'Psalm 23']);
+  assert.deepEqual(r.plan.days.map(d => d.label), ['Psalm 1', 'Psalm 23'], 'a date/day column became the label');
+  const r2 = parse('p.csv', '1,John 1\n2,John 2\n');
+  assert.deepEqual(refs(r2), ['John 1', 'John 2']);
+});
+test('CSV: escaped quotes ("") and a quoted label with a comma', () => {
+  const r = parse('p.csv', 'Reference,Title\nJohn 1,"He said ""hi"", then left"\nJohn 2,Plain\n');
+  assert.equal(r.plan.days[0].label, 'He said "hi", then left');
+});
+test('TSV (by extension and by content) and semicolon (no commas)', () => {
+  assert.deepEqual(refs(parse('p.tsv', 'Day\tReference\n1\tJohn 1\n2\tJohn 2\n')), ['John 1', 'John 2']);
+  assert.deepEqual(refs(parse('p.txt', '1\tJohn 1\tIn the beginning\n2\tJohn 2\tCana\n')), ['John 1', 'John 2'], 'a TSV saved as .txt');
+  assert.deepEqual(refs(parse('p.csv', 'Day;Reference\n1;John 1\n2;Luke 2\n')), ['John 1', 'Luke 2']);
+  assert.deepEqual(refs(parse('p.txt', '1;John 1;Word\n2;Luke 2;Birth\n')), ['John 1', 'Luke 2']);
+});
+test('CSV saved as .txt/.md is detected; but a plain ref list, a ref list with commas, and the steward template are NOT taken for CSV', () => {
+  assert.deepEqual(refs(parse('p.txt', 'Day,Reference\n1,John 1\n2,John 2\n')), ['John 1', 'John 2']);
+  assert.deepEqual(refs(parse('p.md', '1,John 1,Word\n2,John 2,Cana\n')), ['John 1', 'John 2']);
+  const list = parse('p.txt', 'John 1\nJohn 2\nJohn 3\n');
+  assert.deepEqual(refs(list), ['John 1', 'John 2', 'John 3']);
+  const commas = parse('p.txt', 'Genesis 1-2, 4\nExodus 3, 5\nPsalm 1, 2\n');
+  assert.deepEqual(refs(commas), ['Genesis 1-2, 4', 'Exodus 3, 5', 'Psalm 1, 2'], 'a bare list with commas was read as a CSV');
+  const semi = parse('p.txt', 'John 3:16; Romans 5:8\nPsalm 23; Psalm 24\n');
+  assert.deepEqual(refs(semi), ['John 3:16; Romans 5:8', 'Psalm 23; Psalm 24'], 'a multi-reference line was split as a CSV');
+  const tpl = parse('a.md', MD_FILE);
+  assert.deepEqual(refs(tpl), ['Isaiah 9:1-7', 'Luke 1:26-38', 'Luke 1:46-55']); assert.equal(tpl.plan.title, 'Advent at Home');
+  // a template whose day titles contain commas is still the template
+  const tpl2 = parse('a.md', '# T\n### Day 1 — Hello, world\n**Read: John 1**\n### Day 2 — Again, again\n**Read: John 2**\n');
+  assert.deepEqual(refs(tpl2), ['John 1', 'John 2']); assert.equal(tpl2.plan.title, 'T');
+});
+test('CSV: hostile cells stay sanitised, accent stays on the palette, no id', () => {
+  const r = parse('p.csv', 'Day,Reference,Title,Accent\n1,John‮ 1,"<script>alert(1)</script>​",url(https://evil.example/x)\n2,Luke 2,javascript:alert(1),red\n');
+  assert.equal(r.ok, true);
+  assert.ok(['var(--clay)', 'var(--sage)', 'var(--gold)'].includes(r.plan.accent));
+  assert.ok(!('id' in r.plan)); assert.equal(r.plan.len, 2);
+  assert.doesNotMatch(JSON.stringify(r.plan), /[‮​]/);
+  assert.equal(r.plan.days[0].ref, 'John 1');
+  assert.equal(r.plan.days[0].label, '<script>alert(1)</script>', 'markup is inert text, not interpreted');
+  assert.deepEqual(Object.keys(r.plan).sort(), ['accent', 'blurb', 'days', 'len', 'sub', 'tag', 'title']);
+});
+test('CSV: 400 days ok, 401 refused, a huge row count refused without building a day array', () => {
+  const rows = (n) => 'Day,Reference\n' + Array.from({ length: n }, (_, i) => (i + 1) + ',John ' + (i + 1)).join('\n');
+  assert.equal(parse('p.csv', rows(400)).ok, true);
+  assert.equal(parse('p.csv', rows(401)).reason, 'too-many-days');
+  assert.equal(parse('p.csv', rows(6000)).reason, 'too-many-days');
+  assert.equal(parse('p.csv', 'a,b\nc,d\n').reason, 'no-readings');
+  assert.equal(parse('p.csv', '').reason, 'no-readings');
+});
+test('NIT 1: the bare-reference path refuses a 401-day list while it is being built (and the template path too)', () => {
+  const orig = Array.prototype.push; let max = 0;
+  const lines = Array.from({ length: 5000 }, (_, i) => 'John ' + (i + 1)).join('\n');
+  Array.prototype.push = function (...a) { if (this.length > max && this.every && this.length && this[0] && this[0].label !== undefined) max = this.length; return orig.apply(this, a); };
+  let r; try { r = parse('a.txt', lines); } finally { Array.prototype.push = orig; }
+  assert.equal(r.reason, 'too-many-days');
+  assert.ok(max <= 401, 'the day array was built to ' + max + ' entries before the cap');
+  const tpl = Array.from({ length: 450 }, (_, i) => '### Day ' + (i + 1) + ' — t\n**Read: John ' + (i + 1) + '**').join('\n');
+  assert.equal(parse('a.md', tpl).reason, 'too-many-days');
+});
+test('NIT 2: U+FFFD (a stray replacement character) is stripped from the title and refs, not shown as a glyph', () => {
+  const r = parse('a.json', JSON.stringify({ 'trinityone-plan': 1, title: 'Ti�tle', days: [{ ref: 'John� 1', label: 'L�' }] }));
+  assert.equal(r.plan.title, 'Ti tle'); assert.equal(r.plan.days[0].ref, 'John 1'); assert.equal(r.plan.days[0].label, 'L');
+});
+test('NIT 3: our JSON saved as .txt/.md parses as JSON; a .txt that merely starts with { falls back to the text reader', () => {
+  assert.equal(parse('p.txt', JSON_FILE).plan.title, 'Three Psalms');
+  assert.equal(parse('p.md', JSON_FILE).plan.days.length, 3);
+  const f = parse('p.txt', '{ not json at all\nJohn 1\nJohn 2\n');
+  assert.equal(f.ok, true); assert.deepEqual(refs(f), ['{ not json at all', 'John 1', 'John 2'], 'the md path was broken by the JSON attempt');
+  assert.equal(parse('p.json', '{ not json').reason, 'unreadable', '.json still refuses a bad file');
+  assert.equal(parse('p.json', '{"title":"x","days":[{"ref":"John 1"}]}').reason, 'unreadable');
+});
+test('NIT 4: a corrupted/hostile myPlans entry (null, number, no days) does not throw on Browse, My Plans, the detail or storage', async () => {
+  const w = world({ settings: { myPlans: [null, 7, { title: 'no id' }, { id: 'mine-x', title: 'ok', sub: 's', tag: 't', accent: 'var(--clay)', len: 1, days: [{ d: 1, ref: 'John 1', label: 'L' }] }], plansFollowed: [] } });
+  assert.doesNotThrow(() => w.screen());
+  assert.match(texts(w.screen()).join(' '), /ok/);
+  assert.doesNotThrow(() => w.tab('Browse'));
+  const good = w.S.o.myPlans[3];
+  assert.doesNotThrow(() => w.draw(w.sc.PlanDetail, { plan: good, open: true, onClose() {}, ctx: w.ctx }));
+  assert.doesNotThrow(() => w.sc.planReadBarShown({ ...w.ctx, planRead: { plan: good, day: good.days[0], loc: {}, church: 'A' }, planChurch: 'A' }, {}));
+  assert.equal(U.upfAddMyPlan(w.S, { title: 'new', days: [{ ref: 'John 3' }] }).ok, true);
+  assert.equal(U.upfDeleteMyPlan(w.S, 'mine-x'), true);
+});
+test('the file input accepts .csv and .tsv', () => {
+  const inp = find(world().tab('Browse'), n => n.type === 'input' && 'data-plan-file-input' in n.props)[0];
+  assert.match(inp.props.accept, /\.csv/); assert.match(inp.props.accept, /\.tsv/); assert.match(inp.props.accept, /text\/csv/); assert.match(inp.props.accept, /tab-separated-values/);
+});
