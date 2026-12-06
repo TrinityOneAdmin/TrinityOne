@@ -440,7 +440,11 @@ function NotifSettingsScreen({ open, onClose, ctx }) {
   React.useEffect(() => { if (open && N) { setPrefs(N.get()); setPerm(N.permission()); } }, [open]);
   const native = !!(N && N.isNative && N.isNative());
   const denied = perm === 'denied';
-  const apply = async (patch) => { if (!N) return; const next = await N.set(patch); setPrefs(next); setPerm(N.permission()); };
+  const apply = async (patch) => {
+    if (!N) return; const next = await N.set(patch); setPrefs(next); setPerm(N.permission());
+    // plans/planTime live in localStorage, which the app does not watch, so re-sync the plan nudge here (asks for permission only when a plan is started)
+    if (('plans' in patch || 'planTime' in patch || 'enabled' in patch) && ctx && ctx.syncPlanReminders) { await ctx.syncPlanReminders(); setPerm(N.permission()); }
+  };
   // turning the master switch on asks for OS permission first; if it's blocked, leave it off
   const flipMaster = async () => {
     if (prefs.enabled) { apply({ enabled: false }); return; }
@@ -539,7 +543,16 @@ function NotifSettingsScreen({ open, onClose, ctx }) {
           <NotifToggleRow icon="bell" accent="var(--gold)" label="Church announcements" sub="Posts in your church’s announcement channel" on={!!prefs.announce} disabled={off} onFlip={() => apply({ announce: !prefs.announce })} />
           <NotifToggleRow icon="users" accent="var(--sage)" label="Serving requests" sub="When your church asks you to serve" on={!!prefs.serving} disabled={off} onFlip={() => apply({ serving: !prefs.serving })} />
           <NotifToggleRow icon="calendar" accent="var(--clay)" label="Serving reminders" sub="A nudge the evening before you serve" on={!!prefs.reminders} disabled={off} onFlip={() => apply({ reminders: !prefs.reminders })} />
+          <NotifToggleRow icon="read" accent="var(--gold)" label="Reading plan reminders" sub="A daily nudge to keep up with a plan you’ve started" on={!!prefs.plans} disabled={off} onFlip={() => apply({ plans: !prefs.plans })} />
         </Group>
+        {prefs.plans && !off ? (
+          <div data-plan-time-presets="" style={{ display: 'flex', gap: 8, margin: '-6px 0 14px' }}>
+            {[['Morning', '08:00'], ['Midday', '12:00'], ['Evening', '20:00']].map(([nm, t]) => (
+              <button key={t} onClick={() => apply({ planTime: t })} style={{ flex: 1, padding: '10px 6px', borderRadius: 12, cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 13,
+                border: (prefs.planTime || '08:00') === t ? '1.5px solid var(--gold)' : '1px solid var(--line)', background: (prefs.planTime || '08:00') === t ? 'color-mix(in oklab, var(--gold) 14%, var(--surface))' : 'var(--surface)', color: 'var(--ink)' }}>{nm}<div style={{ fontWeight: 500, fontSize: 11.5, color: 'var(--ink-3)' }}>{t.replace(/^0/, '')}</div></button>
+            ))}
+          </div>
+        ) : null}
 
         {native ? (
           <React.Fragment>

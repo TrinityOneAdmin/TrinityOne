@@ -10,7 +10,7 @@
   // ── notification preferences (which kinds the member wants) — read by the settings UI, the reminder
   // scheduler, and the push registration (categories are forwarded to the relay so it filters there). ──
   const NPREFS = 'trinityone.notif';
-  const NDEFAULTS = { enabled: true, dm: true, announce: true, serving: true, reminders: true };
+  const NDEFAULTS = { enabled: true, dm: true, announce: true, serving: true, reminders: true, plans: false, planTime: '08:00' };
   function getPrefs() { try { return { ...NDEFAULTS, ...(JSON.parse(localStorage.getItem(NPREFS) || '{}')) }; } catch { return { ...NDEFAULTS }; } }
   function savePrefs(p) { try { localStorage.setItem(NPREFS, JSON.stringify(p)); } catch {} }
   function hashId(s) { let h = 0; for (let i = 0; i < (s || '').length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return (h % 2000000000) + 1; }
@@ -76,6 +76,42 @@
     save(done);
   }
 
+  // ── reading-plan daily nudge: ONE repeating local notification, its OWN store and id, so nothing here can
+  // cancel a serving reminder and cancelAll() above can never cancel this. Default OFF (opt-in). ──
+  const PLANS_LS = 'trinityone.reminders.plans';       // { id, time } while scheduled
+  const PLAN_NOTIF_ID = 2100000001;                    // serving ids are (h % 2e9)+1, so this can never collide
+  const loadPlans = () => { try { return JSON.parse(localStorage.getItem(PLANS_LS) || 'null'); } catch { return null; } };
+  async function cancelPlans() {
+    const LN = cap();
+    if (LN) { try { await LN.cancel({ notifications: [{ id: PLAN_NOTIF_ID }] }); } catch {} }
+    try { localStorage.removeItem(PLANS_LS); } catch {}
+  }
+  function planClock(time) { const m = /^(\d{1,2}):(\d{2})$/.exec(String(time || '')); const h = m ? +m[1] : 8, mi = m ? +m[2] : 0; return { hour: h > 23 ? 8 : h, minute: mi > 59 ? 0 : mi }; }
+  async function syncPlans(startedCount, time) {
+    const p = getPrefs();
+    if (!p.enabled || !p.plans || !startedCount) { await cancelPlans(); return; }
+    time = time || p.planTime || '08:00';
+    const cur = loadPlans();
+    if (cur && cur.time === time) return;                       // already scheduled at this time
+    if (!perm) { if (!(await ensurePerm())) return; }           // asked ONLY here, when there is a plan to remind about
+    const LN = cap();
+    if (!LN) return;                                            // web: no reliable daily repeat from a closed tab, so none is faked
+    if (cur) await cancelPlans();
+    const { hour, minute } = planClock(time);
+    try {
+      await LN.schedule({ notifications: [{ id: PLAN_NOTIF_ID, title: 'Your reading plan', body: 'Time for today’s reading', schedule: { on: { hour, minute }, repeats: true }, smallIcon: 'ic_stat_icon' }] });
+      localStorage.setItem(PLANS_LS, JSON.stringify({ id: PLAN_NOTIF_ID, time }));
+    } catch (e) { /* leave unsaved so the next sync retries */ }
+  }
+  // tapping the nudge opens Plans (native only; registered once)
+  let tapWired = false;
+  function onPlanNudgeTap(fn) {
+    const LN = cap();
+    if (tapWired || !LN || !LN.addListener || typeof fn !== 'function') return;
+    tapWired = true;
+    try { LN.addListener('localNotificationActionPerformed', (e) => { if (e && e.notification && e.notification.id === PLAN_NOTIF_ID) fn(); }); } catch (e) { tapWired = false; }
+  }
+
   // ---- web push registration (PWA only; Capacitor uses local notifications) ----
   function b64ToU8(base64) {
     const pad = '='.repeat((4 - base64.length % 4) % 4);
@@ -138,7 +174,7 @@
     } catch (e) { /* push not available — local reminders still work */ }
   }
 
-  window.TrinityReminders = { sync, ensurePerm, registerPush };
+  window.TrinityReminders = { sync, ensurePerm, registerPush, syncPlans, cancelPlans, onPlanNudgeTap };
   // settings hook: read/update prefs; a change re-syncs the push subscription with the relay
   window.TrinityNotif = {
     get: getPrefs,
@@ -150,6 +186,7 @@
       savePrefs(p);
       try { await registerPush(null, true); } catch {}
       if (!p.enabled || !p.reminders) { try { await cancelAll(); } catch {} }
+      if (!p.enabled || !p.plans) { try { await cancelPlans(); } catch {} }
       return p;
     },
   };

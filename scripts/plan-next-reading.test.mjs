@@ -50,7 +50,7 @@ function world() {
   const toast = m => st.said.push(m);
   // re-lifted per call so the church the app is on NOW is the one the shipped code reads
   const openPlanDay = (plan, day) => lift('openPlanDay', 'openJournal', { Bible, toast, activeChurch: st.church, setPlanRead: v => { st.planRead = v; }, setLoc: v => { st.loc = v; }, setReadView() {}, setTab() {} })(plan, day);
-  const togglePlanDay = lift('togglePlanDay', 'toggleDevoDay', { MD: { settings } });
+  const togglePlanDay = lift('togglePlanDay', 'toggleDevoDay', { MD: { settings }, plrNotePlanStart() {} });
   const ctx = {
     get loc() { return st.loc; }, get planRead() { return st.planRead; }, get planProgress() { return st.plans; }, get planChurch() { return st.church; }, get churchPlans() { return st.churchPlans; },
     version: 'WEB', setLoc: l => { st.loc = l; }, toast, openPlanDay, togglePlanDay,
