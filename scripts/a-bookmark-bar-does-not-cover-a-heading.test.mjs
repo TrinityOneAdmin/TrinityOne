@@ -89,7 +89,7 @@ async function openChapter(book, chap) {
 const bars = () => evalIn(`(() => {
   const body = document.querySelector('.reader-body');
   const bars = [...body.querySelectorAll('span')].filter(e => { const c = getComputedStyle(e); return c.borderLeftStyle === 'solid' && parseFloat(c.borderLeftWidth) >= 1.5; });
-  return { bars: bars.map(b => ({ text: b.textContent, secInside: [...b.querySelectorAll('.sec, .parref')].map(h => h.textContent.trim()) })),
+  return { bars: bars.map(b => ({ text: b.textContent, secInside: [...b.querySelectorAll('.sec, .parref')].map(h => h.textContent.trim()), breaksInside: b.querySelectorAll('.pp, br').length })),
            secs: [...body.querySelectorAll('.sec, .parref')].map(h => h.textContent.trim()) };
 })()`);
 async function bookmarkAndOpen(keys, book, chap) {
@@ -127,5 +127,17 @@ test('John 1:1 bookmarked (it OPENS with a heading): the heading is outside the 
   assert.equal(r.bars.length, 1, 'expected one bar for the single bookmark, got ' + r.bars.length);
   assert.deepEqual(r.bars[0].secInside, [], 'THE FINDING: the bar is drawn over the heading John 1:1 opens with: ' + JSON.stringify(r.bars[0].secInside));
   assert.ok(r.bars[0].text.includes('In the beginning'), 'the bar does not cover verse 1’s words: ' + r.bars[0].text.slice(0, 60));
+  assert.deepEqual(errors, [], `the app threw:\n  ${errors.join('\n  ')}`);
+});
+
+test('Nehemiah 2:19 bookmarked (it ENDS a paragraph): the bar stops at the verse, the paragraph break is OUTSIDE it', { skip: !CHROME ? 'no chromium' : false, timeout: 180000 }, async () => {
+  // Nehemiah 2:19 ends a paragraph, so its html ends with a <br> + <span class="pp"> break. That trailing block
+  // sat INSIDE the inline bar span and the clay bar bled down over the whole of verse 20 (which is NOT bookmarked).
+  await bookmarkAndOpen(['16.2.19'], 16, 2);
+  const r = await bars();
+  assert.equal(r.bars.length, 1, 'expected one bar for the single bookmark, got ' + r.bars.length);
+  assert.ok(r.bars[0].text.includes('rebelling against the king'), 'CONTROL: verse 19 is not on screen, so this tests nothing: ' + r.bars[0].text.slice(0, 60));
+  assert.ok(!r.bars[0].text.includes('So I answered'), 'verse 20 is not bookmarked but its text is inside the bar: ' + r.bars[0].text.slice(-80));
+  assert.equal(r.bars[0].breaksInside, 0, 'THE FINDING: the trailing paragraph break (<br>/.pp) is inside the bar span, so the inline clay bar bleeds down over verse 20');
   assert.deepEqual(errors, [], `the app threw:\n  ${errors.join('\n  ')}`);
 });
