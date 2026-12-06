@@ -719,7 +719,9 @@ function CollectionView({ coll, open, onClose, ctx }) {
   // Bookmarks only: the tags ticked in the shared TagFilterMenu (app/ui.jsx). [] = show all; several = OR (a
   // bookmark shows if it has ANY ticked tag). Per view, reset on open, never persisted (as the old pill row was).
   const [tagFilter, setTagFilter] = React.useState([]);
-  React.useEffect(() => { if (open) { setEditNote(null); setQ(''); setAdding(false); setPWho(''); setPText(''); setTagFilter([]); } }, [open, coll && coll.id]);
+  // Bookmarks only: the bookmark whose tags are being edited (its id, or ref). Saved through ctx.setBookmarkTags.
+  const [editTagFor, setEditTagFor] = React.useState(null);
+  React.useEffect(() => { if (open) { setEditNote(null); setQ(''); setAdding(false); setPWho(''); setPText(''); setTagFilter([]); setEditTagFor(null); } }, [open, coll && coll.id]);
   React.useEffect(() => MD.on(() => force(x => x + 1)), []);
   if (!coll) return null;
 
@@ -869,6 +871,7 @@ function CollectionView({ coll, open, onClose, ctx }) {
                         <Icon name="check" size={11} stroke={2.6} color="currentColor" />{it.answered ? 'Answered' : 'Mark answered'}</button>
                     ) : null}
                     <div style={{ flex: 1 }} />
+                    {isBookmarks ? <button onClick={() => setEditTagFor(it.id || it.ref)} data-bookmark-edit-tags={it.id || it.ref} aria-label="Edit tags" title="Edit tags" style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', display: 'flex', padding: 3 }}><Icon name="pen" size={16} /></button> : null}
                     <button onClick={() => del(it)} aria-label="Delete" style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', display: 'flex', padding: 3 }}><Icon name="trash" size={16} /></button>
                   </div>
                 ) : null}
@@ -877,6 +880,11 @@ function CollectionView({ coll, open, onClose, ctx }) {
           </div>
         )}
       </div>
+      {isBookmarks && editTagFor != null ? (() => {
+        const editing = raw.find(b => (b.id || b.ref) === editTagFor);
+        return <BookmarkTagEditor key={String(editTagFor)} initial={editing ? tagsOf(editing) : []} allTags={allTags}
+          onDone={(tags) => { ctx.setBookmarkTags(editTagFor, tags); setEditTagFor(null); ctx.toast && ctx.toast('Tags updated'); }} />;
+      })() : null}
       {isNotes ? (
         <BottomSheet open={!!editNote} onClose={() => setEditNote(null)}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>

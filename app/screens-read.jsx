@@ -1318,7 +1318,7 @@ function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, read
         out.push({ raw: item.id, key: item.id, b: +m[1], c: +m[2], v: +m[3],
           label: item.rangeLabel || verseRefLabel(firstRef),
           refs: item.refs,
-          tags, isPassage: true });
+          tags, isPassage: true, editable: true });
       } else {
         // single-verse bookmark
         const raw = item.ref;
@@ -1329,7 +1329,7 @@ function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, read
         const tags = [...new Set((tagsByKey[item.id || item.ref] || []).concat(tagsByKey[c] || []))];
         out.push({ raw, key: c, b: +m[1], c: +m[2], v: +m[3],
           label: verseRefLabel(c),
-          tags, isPassage: false });
+          tags, isPassage: false, editable: true });
       }
     });
     // Fallback: any ref in ctx.bookmarks not yet seen (backward compat when bookmarkItems is sparse/empty)
@@ -1347,6 +1347,8 @@ function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, read
   // A tick is kept only while some bookmark still carries that tag, so (with no search box here) a filter can never
   // match nothing — every offered tag is on a drawn bookmark — and the tab needs no "no matches" state.
   const [markTagSel, setMarkTagSel] = useS([]);
+  // Edit the tags on an EXISTING bookmark (distinct from ReadScreen's create-time tagPick): editTagRef = the bm.raw being edited.
+  const [editTagRef, setEditTagRef] = useS(null);
   const markTags = [...new Set(myMarks.flatMap(bm => bm.tags.map(String)))].sort();
   const markTicked = markTagSel.filter(t => markTags.indexOf(t) >= 0);
   // A tick whose tag has gone is forgotten, not just hidden, so it cannot come back if the tag returns later.
@@ -1476,9 +1478,15 @@ function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, read
                     {bm.tags.map(t => <span key={String(t)} data-bookmark-tag={String(t)} style={{ padding: '2px 9px', borderRadius: 999, background: 'color-mix(in oklab, var(--clay) 12%, var(--surface))', color: 'var(--clay)', fontSize: 11, fontWeight: 700, fontFamily: 'var(--font-ui)', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{String(t)}</span>)}
                   </span> : null}
                 </button>
+                {bm.editable ? <button onClick={() => setEditTagRef(bm.raw)} data-bookmark-edit-tags={bm.key} aria-label={'Edit tags ' + bm.label} title="Edit tags" style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', display: 'flex', padding: 8 }}><Icon name="pen" size={16} /></button> : null}
                 <button onClick={() => bm.isPassage ? ctx.removePassageBookmark(bm.raw) : ctx.toggleBookmark(bm.raw)} aria-label={'Remove bookmark ' + bm.label} title="Remove bookmark" style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', display: 'flex', padding: 8 }}><Icon name="x" size={16} /></button>
               </div>
               ))}
+              {editTagRef != null ? (() => {
+                const editing = myMarks.find(bm => bm.raw === editTagRef);
+                return <BookmarkTagEditor key={String(editTagRef)} initial={editing ? editing.tags : []} allTags={ctx.allBookmarkTags || []}
+                  onDone={(tags) => { ctx.setBookmarkTags(editTagRef, tags); setEditTagRef(null); ctx.toast && ctx.toast('Tags updated'); }} />;
+              })() : null}
             </React.Fragment> : (
               <div style={{ textAlign: 'center', padding: '40px 16px', color: 'var(--ink-3)' }}>
                 <div style={{ width: 52, height: 52, borderRadius: 15, background: 'color-mix(in oklab, var(--clay) 12%, var(--surface))', color: 'var(--clay)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 14px' }}><Icon name="bookmark" size={24} /></div>
