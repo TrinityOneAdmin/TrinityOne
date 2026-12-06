@@ -71,7 +71,7 @@ function card({ minorState, isMinor = false, embedded = true, slots = [], focus 
 
 test('CONTROL: an ADULT on the Care tab is offered the sign-up list and "I’ll help"', () => {
   const c = card({ minorState: 'adult' });
-  assert.match(c.words, /If you can help/);
+  assert.match(c.words, /Ways to help/);
   assert.match(c.words, /Sign up for a day/);
   assert.ok(button(c.tree, 'I’ll help').length >= 1, 're-anchor: the adult sees no "I’ll help" at all, so the absences below are vacuous. Screen read: ' + c.words);
 });
@@ -82,13 +82,13 @@ test('CONTROL: a ctx from a shell too old to say (no minorState) behaves as an a
 });
 
 for (const [label, args] of [['a confirmed MINOR', { minorState: 'minor', isMinor: true }], ['a MAYBE-child (clearance not yet heard)', { minorState: 'maybe' }]]) {
-  test(`${label} on the Care tab is offered NO sign-up: no list, no "I’ll help", no "If you can help" heading`, () => {
+  test(`${label} on the Care tab is offered NO sign-up: no list, no "I’ll help", no "Ways to help" heading`, () => {
     const c = card(args);
     assert.equal(button(c.tree, 'I’ll help').length, 0,
       'A CHILD WAS OFFERED "I’LL HELP" ON SOMEONE ELSE’S NEED. Screen read: ' + c.words);
     assert.doesNotMatch(c.words, /Sign up for a day/, 'the sign-up invitation reached a child');
     assert.doesNotMatch(c.words, /Meals for the Okafor family/, 'an adult’s care need was listed to a child');
-    assert.doesNotMatch(c.words, /If you can help/, 'a "If you can help" heading is left over an empty section');
+    assert.doesNotMatch(c.words, /Ways to help/, 'a "Ways to help" heading is left over an empty section');
     assert.match(c.words, /If you need help/, 'the half they ARE offered — asking for help — went with it');
   });
 
@@ -165,7 +165,7 @@ test('ENGINE CONTROL: a confirmed adult, and a member whose answer has not arriv
 test('both care sections start COLLAPSED for a fresh user — the headings appear but the sign-up content does not', () => {
   const c = card({ minorState: 'adult', freshLocalStorage: true });
   assert.match(c.words, /If you need help/, 'the section heading must still render when collapsed');
-  assert.match(c.words, /If you can help/, 'the section heading must still render when collapsed');
+  assert.match(c.words, /Ways to help/, 'the section heading must still render when collapsed');
   assert.doesNotMatch(c.words, /Sign up for a day/,
     'a collapsed section rendered its children — CareSection.defaultOpen is not false');
   assert.doesNotMatch(c.words, /Meals for the Okafor family/,
