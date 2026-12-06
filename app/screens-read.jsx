@@ -71,6 +71,36 @@ function splitVerseLead(html) {
   }
   return sawHead ? [s.slice(0, i), s.slice(i)] : ['', s];
 }
+// The end-of-string mirror of splitVerseLead. The USFM parser hangs a section heading (and its parallel reference)
+// on the END of the verse before it (Philippians 4:9 ends with "The Generosity of the Philippians"), so a bookmarked
+// verse's html carries the heading inside it and the clay bookmark bar was drawn down over it. Returns [body, trail];
+// trail is the trailing run of whole heading / parallel-reference spans plus the <br>, whitespace and pp gaps that
+// bind them, '' when the verse does not end with a heading. body + trail === html always; an unbalanced span
+// leaves everything in the body. A heading in the MIDDLE of a verse (neither prefix nor suffix) is not peeled:
+// rare, and out of scope here.
+function splitVerseTrail(html) {
+  const s = String(html || '');
+  const isHead = (cls) => /(^|\s)(sec|parref)(\s|$)/.test(cls);
+  let i = 0, stretch = -1, sawHead = false;   // stretch = where the current run of gaps/headings began
+  while (i < s.length) {
+    const rest = s.slice(i);
+    const gap = rest.match(/^(?:\s+|<br\s*\/?>|<span class="pp"><\/span>)/i);
+    if (gap) { if (stretch < 0) { stretch = i; sawHead = false; } i += gap[0].length; continue; }
+    const open = rest.match(/^<span class="([^"]*)">/);
+    if (open) {
+      const re = /<(\/?)span\b[^>]*>/gi;
+      re.lastIndex = i;
+      let depth = 0, end = -1, m;
+      while ((m = re.exec(s))) { if (!m[1]) depth++; else if (--depth === 0) { end = re.lastIndex; break; } }
+      if (end < 0) return [s, ''];
+      if (isHead(open[1])) { if (stretch < 0) { stretch = i; sawHead = false; } sawHead = true; }
+      else stretch = -1;
+      i = end; continue;
+    }
+    stretch = -1; i += 1;   // any other character is verse body
+  }
+  return (stretch >= 0 && sawHead) ? [s.slice(0, stretch), s.slice(stretch)] : [s, ''];
+}
 // ── one verse: real markup HTML, tappable Strong's superscripts, highlight + selection ──
 function VerseRow({ n, html, hl, note, bookmarked, bmIcon, selected, reading, onSelect, onWord, tour }) {
   // a heading the verse opens with is drawn BEFORE its number (see splitVerseLead), still inside this verse's row
@@ -1959,19 +1989,17 @@ function ReadScreen({ ctx }) {
                 // Group contiguous bookmarked verses into wrapper spans with a continuous left bar.
                 // Non-bookmarked verses render individually as before.
                 const els = [];
-                let runStart = -1;
+                let run = [], runStart = -1;
                 const renderVerse = (row, i, bm, isFirst) => (
                   <VerseRow key={row.v} n={row.v} html={row.html} tour={i === 0 ? 'verse' : undefined}
                     hl={ctx.highlights[keyOf(row.v)]} note={notes[keyOf(row.v)]} bookmarked={bm}
                     bmIcon={bm && isFirst}
                     selected={selSorted.some(v => String(v) === String(row.v))} reading={(narrateState !== 'idle' && String(narrateV) === String(row.v)) || inArrived(row.v)} onSelect={selectVerse} onWord={openWord} />
                 );
-                const flush = (upTo) => {
-                  if (runStart < 0) return;
-                  const runVerses = [];
-                  for (let j = runStart; j < upTo; j++) {
-                    runVerses.push(renderVerse(verses[j], j, true, j === runStart));
-                  }
+                // the bar wraps heading-free verse BODIES only; a heading a bookmarked verse opens or ends with is drawn
+                // OUTSIDE the bar and ends the run (see splitVerseTrail)
+                const flush = () => {
+                  if (!run.length) return;
                   els.push(
                     <span key={'bm-run-' + runStart} style={{
                       borderLeft: '2px solid var(--clay)',
@@ -1981,22 +2009,29 @@ function ReadScreen({ ctx }) {
                       WebkitBoxDecorationBreak: 'clone',
                       boxDecorationBreak: 'clone',
                     }}>
-                      {runVerses}
+                      {run}
                     </span>
                   );
-                  runStart = -1;
+                  run = []; runStart = -1;
                 };
+                const outside = (key, h) => els.push(<span key={key} dangerouslySetInnerHTML={{ __html: window.sanitizeHtml(h) }} />);
                 verses.forEach((row, i) => {
                   const k = keyOf(row.v);
                   const bm = ctx.bookmarks.includes(k);
                   if (bm) {
-                    if (runStart < 0) runStart = i;
+                    const [lead, rest] = splitVerseLead(row.html);
+                    const [core, trail] = splitVerseTrail(rest);
+                    if (lead) { flush(); outside('bm-lead-' + i, lead); }
+                    if (!run.length) runStart = i;
+                    // the icon lands on the first body of each (possibly restarted) run
+                    run.push(renderVerse({ ...row, html: core }, i, true, run.length === 0));
+                    if (trail) { flush(); outside('bm-trail-' + i, trail); }
                   } else {
-                    flush(i);
+                    flush();
                     els.push(renderVerse(row, i, false, false));
                   }
                 });
-                flush(verses.length);
+                flush();
                 return els;
               })()}
             </p>
