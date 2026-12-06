@@ -61,6 +61,13 @@ export function loadScreen(relPath, exportNames, globals) {
   if (relPath !== 'app/linkify.jsx' && !names.includes('TrinityLinkify') && js.includes('TrinityLinkify')) {
     js = compileScreen('app/linkify.jsx') + '\n' + js;
   }
+  // app/plan-upload.jsx (UpfAddFromFile, UpfDeleteSheet: the "add a reading plan from a file" pieces) is a classic-script global used by
+  // screens-plans.jsx. Prepend the REAL file unless the test injects its own; BottomSheet is stubbed (open ? children : null) unless supplied.
+  // Callers: every test that loadScreen()s app/screens-plans.jsx (a-church-card-colour-paints-its-devotional-cards, a-plan-range-lights-the-whole-range,
+  // builtin-plans-are-steward-pushed-only, devo-and-plan-swipe-to-turn-the-day, plan-next-reading, verse-ref-opens-a-card-not-the-reader).
+  if (relPath !== 'app/plan-upload.jsx' && !names.includes('UpfDeleteSheet') && js.includes('UpfDeleteSheet')) {
+    js = (names.includes('BottomSheet') ? '' : 'const BottomSheet = ({ open, children }) => (open ? children : null);\n') + compileScreen('app/plan-upload.jsx') + '\n' + js;
+  }
   if (relPath !== 'app/reply-kit.jsx' && !names.includes('TrinityReplyKit') && js.includes('TrinityReplyKit')) {
     js = compileScreen('app/reply-kit.jsx') + '\n' + js;
   }

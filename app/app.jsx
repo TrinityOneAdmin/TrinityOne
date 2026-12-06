@@ -580,6 +580,7 @@ function App() {
   const devoProgress = MD.settings.get('devos', {});                                            // devoId -> [done days]
   const plansFollowed = MD.settings.get('plansFollowed', []);                                   // discover-plan ids the member added to My Plans
   const plansHidden = MD.settings.get('plansHidden', []);                                       // church-plan ids the member removed from My Plans
+  const myPlansList = MD.settings.get('myPlans', []);                                           // plans the member added from a file (app/plan-upload.jsx); device-only, rides the backup
 
   // overlays
   const [share, setShare] = useA(null);
@@ -2680,6 +2681,9 @@ function App() {
     planChurch: activeChurch,
     devoProgress,
     churchPlans: churchPlans.map(p => (typeof p.len === 'number') ? p : { ...p, len: (p.days || []).length }),
+    myPlans: Array.isArray(myPlansList) ? myPlansList : [],
+    addMyPlan: (plan) => upfAddMyPlan(MD.settings, plan),
+    deleteMyPlan: (id) => upfDeleteMyPlan(MD.settings, id),
     churchDevos,
     churchPeople, churchPeopleLoading,   // prefetched at app load so the People screen is instant
     myPubkey: (window.Fellowship && window.Fellowship.myPubkey) || null,
@@ -2999,6 +3003,8 @@ function App() {
     // add/remove a plan from "My Plans". Church plans are followed by default, so removing one hides it
     // (recorded in plansHidden); discover plans are opt-in (recorded in plansFollowed). Re-addable either way.
     setPlanInMine: (id, inMine, isChurch) => {
+      // a plan the member added from a file is never merely un-followed: it is deleted (ctx.deleteMyPlan), or left alone
+      if ((MD.settings.get('myPlans', []) || []).some(p => p && p.id === id)) { if (!inMine) upfDeleteMyPlan(MD.settings, id); return; }
       const key = isChurch ? 'plansHidden' : 'plansFollowed';
       const prev = MD.settings.get(key, []);
       // plansHidden stores the REMOVED church plans, so its membership is inverted vs. plansFollowed

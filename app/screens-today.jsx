@@ -2717,7 +2717,7 @@ function TodayScreen({ ctx }) {
   // the plan read MOST RECENTLY (built-in or church-uploaded); ties / no stamp (older data) fall back to most days done; John only when nothing is started
   const _last = ctx.planLast || {};
   const _prog = (p) => (ctx.planProgress[p.id] || []).length;
-  const started = (D.PLANS || []).concat(ctx.churchPlans || []).filter(p => p && p.days && _prog(p) > 0);
+  const started = (D.PLANS || []).concat(ctx.churchPlans || [], ctx.myPlans || []).filter(p => p && p.days && _prog(p) > 0);
   const plan = started.sort((a, b) => ((_last[b.id] || 0) - (_last[a.id] || 0)) || (_prog(b) - _prog(a)))[0] || null;   // owner 2026-10-19: no built-in fallback - a member who has started no plan sees no plan card
   const pDone = plan ? (ctx.planProgress[plan.id] || []).length : 0;
   const pDoneSet = new Set(plan ? (ctx.planProgress[plan.id] || []) : []);
