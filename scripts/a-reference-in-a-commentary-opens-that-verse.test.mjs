@@ -1,0 +1,53 @@
+// VERSE REFERENCES IN COMMENTARY PROSE ARE TAPPABLE — preview the verse, then "Open in reader".
+// Run: node --test scripts/a-reference-in-a-commentary-opens-that-verse.test.mjs
+// Commentary refs are plain text (sanitizeHtml drops <a>); CommentaryPanel now wraps them after sanitising.
+// Rule 3: nothing here matches text in app/*.jsx. The helper is the real compiled one, the panel is the real
+// panel, the tap is a real handler call, and parseRef/BOOK_NAMES are lifted from engine.js.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { find, button, reads } from './render-jsx-screen.mjs';
+import { panel } from './commentary-panel-fixture.mjs';
+
+const ONE = [{ abbr: 'MHC', name: 'Matthew Henry', license: '', rows: [{ v: 16, html: '<p class="x">See John 3:16 and cf. v17, but not verse 18 or chapter 3 verse 5.</p>' }] }];
+const LIST = [{ abbr: 'MHC', name: 'Matthew Henry' }];
+
+test('1. unit: linkifyCommentaryRefs wraps John 3:16 and v16, keeps markup intact, skips bare "verse 16"', () => {
+  const { linkify } = panel({ commentary: ONE, commList: LIST });
+  const out = linkify('<p class="a">See John 3:16 and v16.</p><span data-s="G25">love</span>', 43, 3);
+  assert.match(out, /<span class="comm-ref" data-ref="John 3:16">John 3:16<\/span>/);
+  assert.match(out, /<span class="comm-ref" data-ref="John 3:16">v16<\/span>/, 'same-chapter v16 should resolve against the panel chapter');
+  assert.ok(out.startsWith('<p class="a">'), 'a tag piece was altered');
+  assert.ok(out.includes('<span data-s="G25">love</span>'), 'a data-s span was altered');
+  const bare = linkify('<p>chapter 3 verse 16 and the verse 16</p>', 43, 3);
+  assert.equal(bare, '<p>chapter 3 verse 16 and the verse 16</p>', 'bare "verse 16" must not be linked');
+  assert.equal(linkify('<p>Hobbiton 3:16</p>', 43, 3), '<p>Hobbiton 3:16</p>');
+  assert.match(linkify('<p>1 John 4:8-10 and Psalm 23</p>', 43, 3), /data-ref="1 John 4:8-10">1 John 4:8-10<\/span>.*data-ref="Psalms 23">Psalm 23</s);
+  assert.equal(linkify('<p>v16</p>', 'John', 3), '<p>v16</p>', 'a non-numeric panel location must not mint a ref');
+});
+
+test('2. POINT OF USE: the rendered commentary body carries the linked refs', () => {
+  const { tree } = panel({ commentary: ONE, commList: LIST });
+  const body = find(tree, n => n.props && n.props.className === 'commentary-body');
+  assert.equal(body.length, 1, 'no .commentary-body on the screen');
+  const html = body[0].props.dangerouslySetInnerHTML.__html;
+  assert.ok(html.includes('data-ref="John 3:16"'), html);
+  assert.ok(html.includes('data-ref="John 3:17"'), 'cf. v17 not resolved against the panel chapter: ' + html);
+  assert.ok(!html.includes('data-ref="John 3:18"') && !html.includes('John 3:5'), 'bare "verse N" was linked: ' + html);
+});
+
+test('3. POINT OF USE: tapping a linked ref PREVIEWS the verse, then Open in reader calls gotoRef', () => {
+  const { tree, render, gotoCalls } = panel({ commentary: ONE, commList: LIST, verseText: { '43.3': [{ v: 16, text: 'For God so loved the world.' }] } });
+  const body = find(tree, n => n.props && n.props.className === 'commentary-body')[0];
+  const target = { closest: sel => (sel === '[data-ref]' ? { getAttribute: a => (a === 'data-ref' ? 'John 3:16' : null) } : null) };
+  let prevented = 0;
+  body.props.onClick({ target, preventDefault() { prevented++; }, stopPropagation() {} });
+  const after = render();
+  assert.deepEqual(gotoCalls, [], 'tapping navigated immediately instead of previewing');
+  assert.match(reads(after), /For God so loved the world/, 'preview did not show the verse');
+  const go = button(after, 'Open in reader');
+  assert.equal(go.length, 1);
+  go[0].props.onClick();
+  assert.deepEqual(gotoCalls, [{ book: 43, chap: 3, verse: 16 }]);
+  // a tap on plain text (no data-ref ancestor) does nothing
+  body.props.onClick({ target: { closest: () => null }, preventDefault() {}, stopPropagation() {} });
+});

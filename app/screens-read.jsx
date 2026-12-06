@@ -1174,6 +1174,43 @@ function commentaryInAppCredit(abbr, license, imported) {
   return l;
 }
 
+// Make scripture references in commentary prose tappable. Commentary refs are PLAIN TEXT (sanitizeHtml keeps only
+// class + data-s and drops <a>), so this runs AFTER window.sanitizeHtml on the sanitised string: it splits on
+// tags with a CAPTURING group (tag pieces are re-emitted verbatim, so no markup is ever touched or written
+// into) and wraps matches in <span class="comm-ref" data-ref="John 3:16"> - no href; a delegated onClick on
+// .commentary-body reads data-ref. Names come from the engine's own BOOK_NAMES (+ the Psalm / Song of Songs
+// aliases its NAME_TO_NUM accepts); every candidate is validated by the engine's parseRef; no book numbers here.
+// Conservative: a match needs a book name or a "v"+digits token. Bare "verse 16" is NOT linked (it mis-resolves
+// inside "chapter 3 verse 16"). A chapter-only ref ("John 3") links and previews with verse undefined: accepted.
+// No regex lookbehind (older iOS WebViews throw at parse time): the preceding character is a captured group.
+function linkifyCommentaryRefs(html, curBook, curChap) {
+  var B = window.Bible;
+  if (typeof html !== 'string' || html.length > 200000 || !B || !B.BOOK_NAMES || !B.parseRef || !B.bookName) return html;
+  var esc = function (x) { return String(x).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+  var names = B.BOOK_NAMES.concat(['Psalm', 'Song of Songs']).slice().sort(function (a, b) { return b.length - a.length; })
+    .map(function (n) { return n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+'); });
+  var RNG = '(?:\\s*[-\u2013]\\s*\\d{1,3})?';
+  var re = new RegExp('(^|[^A-Za-z0-9])((?:' + names.join('|') + ')\\s+\\d{1,3}(?::\\d{1,3}' + RNG + ')?|vv?\\.?\\s*(\\d{1,3})' + RNG + ')(?!\\d)', 'g');
+  var haveCur = typeof curBook === 'number' && isFinite(curBook) && typeof curChap === 'number' && isFinite(curChap);
+  var left = 60;
+  return html.split(/(<[^>]*>)/).map(function (piece, i) {
+    if (i % 2 === 1 || !piece || left <= 0) return piece;   // odd pieces are the captured tags
+    return piece.replace(re, function (all, pre, ref, vn) {
+      var canon = null;
+      if (vn === undefined) {
+        var loc = B.parseRef(ref.replace(/\s+/g, ' '));
+        if (loc && loc.book) canon = B.bookName(loc.book) + ' ' + loc.chap + (loc.verse ? ':' + loc.verse + (loc.verseEnd ? '-' + loc.verseEnd : '') : '');
+      } else if (haveCur) {
+        canon = B.bookName(curBook) + ' ' + curChap + ':' + ref.replace(/^vv?\.?\s*/, '').replace(/\s+/g, '');
+        if (!B.parseRef(canon)) canon = null;
+      }
+      if (!canon || left <= 0) return all;
+      left--;
+      return pre + '<span class="comm-ref" data-ref="' + esc(canon) + '">' + ref + '</span>';
+    });
+  }).join('');
+}
+
 function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, readerVerse }) {
   const panelScrollRef = useR(null);
   // Scroll the cross-ref list so verse N's group sits near the top — how the panel "follows" the reader.
@@ -1354,6 +1391,8 @@ function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, read
   // A tick whose tag has gone is forgotten, not just hidden, so it cannot come back if the tag returns later.
   if (markTicked.length !== markTagSel.length) setMarkTagSel(markTicked);
   const shownMarks = markTicked.length ? myMarks.filter(bm => bm.tags.some(t => markTicked.indexOf(String(t)) >= 0)) : myMarks;
+  const commActive = commSrc || (comm[0] && comm[0].abbr) || (commAll[0] && commAll[0].abbr);
+  const xrActiveName = xrSrc === 'all' ? 'All sources' : ((xrAll.find(s => s.abbr === xrSrc) || {}).name || xrSrc);
   // Tabs never squish: TWO ROWS OF TWO (a 2x2 grid, data-tab-grid), every tab the same generous width and always
   // reachable without sideways scrolling, and a count is a small BADGE (data-tab-count) rather than a "· N" text suffix.
   const seg = (k, lbl, n) => (
@@ -1388,23 +1427,17 @@ function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, read
           <div style={{ display: 'flex', gap: 3, padding: '0 14px 10px' }}>
             <div data-tab-grid="2x2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 3, flex: 1, minWidth: 0, background: 'var(--surface-2)', borderRadius: 12, padding: 3 }}>{seg('commentary', 'Commentary')}{seg('crossrefs', 'Cross refs')}{seg('notes', 'Notes', myNotes.length)}{seg('bookmarks', 'Bookmarks', myMarks.length)}</div>
           </div>
-        </div>
-        <div ref={panelScrollRef} className="no-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '18px 18px 30px', background: 'var(--paper)' }}>
-          {view === 'crossrefs' ? (() => {
-            const active = xrSrc;
-            const activeName = active === 'all' ? 'All sources' : ((xrAll.find(s => s.abbr === active) || {}).name || active);
-            const lic = window.Bible.crossrefLicense ? window.Bible.crossrefLicense(active) : '';
-            // The source picker — shown only with two or more installed sources, exactly like the commentary
-            // picker. An "All sources" row keeps today's combined view; every other row names a source + abbr.
-            const picker = xrAll.length >= 2 ? (
-              <div style={{ position: 'relative', marginBottom: 14 }}>
+          {view === 'crossrefs' && xrAll.length >= 2 ? (
+            <div data-source-pin="crossrefs" style={{ padding: '0 14px 10px' }}>
+            
+              <div style={{ position: 'relative', marginBottom: 0 }}>
                 <button onClick={() => setXrDrop(!xrDrop)} style={{
                   width: '100%', padding: '10px 13px', borderRadius: 12, border: '1px solid var(--line)',
                   background: 'var(--surface-2)', color: 'var(--ink)', fontFamily: 'var(--font-ui)',
                   fontWeight: 700, fontSize: 14, cursor: 'pointer', textAlign: 'left',
                   display: 'flex', alignItems: 'center', justifyContent: 'space-between'
                 }}>
-                  <span>{activeName}</span>
+                  <span>{xrActiveName}</span>
                   <Icon name={xrDrop ? 'chevU' : 'chevD'} size={16} />
                 </button>
                 {xrDrop ? <React.Fragment>
@@ -1417,20 +1450,63 @@ function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, read
                     {[{ abbr: 'all', name: 'All sources' }].concat(xrAll.map(s => ({ abbr: s.abbr, name: s.name + ' · ' + s.abbr }))).map(s => (
                       <button key={s.abbr} onClick={() => pickXrSource(s.abbr)} style={{
                         width: '100%', padding: '11px 15px', border: 'none', cursor: 'pointer', textAlign: 'left',
-                        background: s.abbr === active ? 'color-mix(in oklab, var(--clay) 18%, var(--surface))' : 'transparent',
-                        color: 'var(--ink)', fontFamily: 'var(--font-ui)', fontWeight: s.abbr === active ? 700 : 500,
+                        background: s.abbr === xrSrc ? 'color-mix(in oklab, var(--clay) 18%, var(--surface))' : 'transparent',
+                        color: 'var(--ink)', fontFamily: 'var(--font-ui)', fontWeight: s.abbr === xrSrc ? 700 : 500,
                         fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between'
                       }}>
                         <span>{s.name}</span>
-                        {s.abbr === active ? <div style={{ width: 18, height: 18, borderRadius: 9, border: '2px solid var(--clay)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><div style={{ width: 10, height: 10, borderRadius: 5, background: 'var(--clay)' }} /></div> : <div style={{ width: 18, height: 18, borderRadius: 9, border: '2px solid var(--line)' }} />}
+                        {s.abbr === xrSrc ? <div style={{ width: 18, height: 18, borderRadius: 9, border: '2px solid var(--clay)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><div style={{ width: 10, height: 10, borderRadius: 5, background: 'var(--clay)' }} /></div> : <div style={{ width: 18, height: 18, borderRadius: 9, border: '2px solid var(--line)' }} />}
                       </button>
                     ))}
                   </div>
                 </React.Fragment> : null}
               </div>
-            ) : null;
+            
+            </div>
+          ) : null}
+          {view === 'commentary' && commAll.length > 1 ? (
+            <div data-source-pin="commentary" style={{ padding: '0 14px 10px' }}>
+<div style={{ position: 'relative', marginBottom: 0 }}>
+                <button onClick={() => setCommDrop(!commDrop)} style={{
+                  width: '100%', padding: '10px 13px', borderRadius: 12, border: '1px solid var(--line)',
+                  background: 'var(--surface-2)', color: 'var(--ink)', fontFamily: 'var(--font-ui)',
+                  fontWeight: 700, fontSize: 14, cursor: 'pointer', textAlign: 'left',
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between'
+                }}>
+                  <span>{(commAll.find(s => s.abbr === commActive) || commAll[0] || {}).name}</span>
+                  <Icon name={commDrop ? 'chevU' : 'chevD'} size={16} />
+                </button>
+                {commDrop ? <React.Fragment>
+                  <div onClick={() => setCommDrop(false)} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
+                  <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 41,
+                    marginTop: 4, background: 'var(--surface)', border: '1px solid var(--line)',
+                    borderRadius: 14, boxShadow: 'var(--shadow-lg)', padding: '6px 0',
+                    maxHeight: '50vh', overflowY: 'auto', animation: 'trinityRise .16s ease both'
+                  }}>
+                    {commAll.map(s => <button key={s.abbr} onClick={() => { setCommSrc(s.abbr); setCommDrop(false); }} style={{
+                      width: '100%', padding: '11px 15px', border: 'none', cursor: 'pointer', textAlign: 'left',
+                      background: s.abbr === commActive ? 'color-mix(in oklab, var(--clay) 18%, var(--surface))' : 'transparent',
+                      color: 'var(--ink)', fontFamily: 'var(--font-ui)', fontWeight: s.abbr === commActive ? 700 : 500,
+                      fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between'
+                    }}>
+                      <span>{s.name}</span>
+                      {s.abbr === commActive ? <div style={{ width: 18, height: 18, borderRadius: 9, border: '2px solid var(--clay)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><div style={{ width: 10, height: 10, borderRadius: 5, background: 'var(--clay)' }} /></div> : <div style={{ width: 18, height: 18, borderRadius: 9, border: '2px solid var(--line)' }} />}
+                    </button>)}
+                  </div>
+                </React.Fragment> : null}
+              </div>
+            
+            </div>
+          ) : null}
+        </div>
+        <div ref={panelScrollRef} className="no-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '18px 18px 30px', background: 'var(--paper)' }}>
+          {view === 'crossrefs' ? (() => {
+            const active = xrSrc;
+            const activeName = active === 'all' ? 'All sources' : ((xrAll.find(s => s.abbr === active) || {}).name || active);
+            const lic = window.Bible.crossrefLicense ? window.Bible.crossrefLicense(active) : '';
+            // The source picker — shown only with two or more installed sources, exactly like the commentary
+            // picker. An "All sources" row keeps today's combined view; every other row names a source + abbr.
             return <React.Fragment>
-              {picker}
               {Object.keys(xrefs).length ? (
                 <React.Fragment>
                   {Object.keys(xrefs).map(n => parseInt(n, 10)).sort((a, b) => a - b).map(v => (
@@ -1529,37 +1605,6 @@ function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, read
             const active = commSrc || (comm[0] && comm[0].abbr) || (commAll[0] && commAll[0].abbr);
             const filtered = active ? comm.filter(s => s.abbr === active) : comm;
             return <React.Fragment>
-            {commAll.length > 1 ? (
-              <div style={{ position: 'relative', marginBottom: 14 }}>
-                <button onClick={() => setCommDrop(!commDrop)} style={{
-                  width: '100%', padding: '10px 13px', borderRadius: 12, border: '1px solid var(--line)',
-                  background: 'var(--surface-2)', color: 'var(--ink)', fontFamily: 'var(--font-ui)',
-                  fontWeight: 700, fontSize: 14, cursor: 'pointer', textAlign: 'left',
-                  display: 'flex', alignItems: 'center', justifyContent: 'space-between'
-                }}>
-                  <span>{(commAll.find(s => s.abbr === active) || commAll[0] || {}).name}</span>
-                  <Icon name={commDrop ? 'chevU' : 'chevD'} size={16} />
-                </button>
-                {commDrop ? <React.Fragment>
-                  <div onClick={() => setCommDrop(false)} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
-                  <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 41,
-                    marginTop: 4, background: 'var(--surface)', border: '1px solid var(--line)',
-                    borderRadius: 14, boxShadow: 'var(--shadow-lg)', padding: '6px 0',
-                    maxHeight: '50vh', overflowY: 'auto', animation: 'trinityRise .16s ease both'
-                  }}>
-                    {commAll.map(s => <button key={s.abbr} onClick={() => { setCommSrc(s.abbr); setCommDrop(false); }} style={{
-                      width: '100%', padding: '11px 15px', border: 'none', cursor: 'pointer', textAlign: 'left',
-                      background: s.abbr === active ? 'color-mix(in oklab, var(--clay) 18%, var(--surface))' : 'transparent',
-                      color: 'var(--ink)', fontFamily: 'var(--font-ui)', fontWeight: s.abbr === active ? 700 : 500,
-                      fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between'
-                    }}>
-                      <span>{s.name}</span>
-                      {s.abbr === active ? <div style={{ width: 18, height: 18, borderRadius: 9, border: '2px solid var(--clay)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><div style={{ width: 10, height: 10, borderRadius: 5, background: 'var(--clay)' }} /></div> : <div style={{ width: 18, height: 18, borderRadius: 9, border: '2px solid var(--line)' }} />}
-                    </button>)}
-                  </div>
-                </React.Fragment> : null}
-              </div>
-            ) : null}
             {filtered.length ? filtered.map((srcBlk, si) => (
             <div key={si} style={{ marginBottom: 22 }}>
               {srcBlk.rows.map((b, i) => (
@@ -1568,7 +1613,7 @@ function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, read
                   <span style={{ fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 11.5, color: 'var(--on-clay)', background: 'var(--clay)', padding: '3px 9px', borderRadius: 8, display: 'inline-block' }}>{b.v && b.vTo && b.vTo > b.v ? `v${b.v}–${b.vTo}` : (b.v ? `v${b.v}` : 'Note')}</span>
                   {ctx && ctx.openShareSheet ? <button type="button" aria-label="Share this commentary" title="Share this commentary" onClick={() => ctx.openShareSheet({ type: 'commentary', ref: label + (b.v ? ':' + b.v + (b.vTo && b.vTo > b.v ? '-' + b.vTo : '') : ''), source: srcBlk.name || srcBlk.abbr || '', text: commentaryPlainText(window.sanitizeHtml(b.html)), license: srcBlk.license || '', credit: commentaryInAppCredit(srcBlk.abbr, srcBlk.license, srcBlk.imported), warnLicence: commentaryLicenceWarns(srcBlk.license, srcBlk.imported) })} style={{ width: 44, height: 44, margin: '-11px -12px -11px 0', position: 'relative', zIndex: 1, border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0 }}><Icon name="share" size={16} /></button> : null}
                   </div>
-                  <div className="commentary-body" style={{ fontFamily: 'var(--font-read)', fontSize: 16, lineHeight: 1.6, color: 'var(--ink)' }} dangerouslySetInnerHTML={{ __html: window.sanitizeHtml(b.html) }} />
+                  <div className="commentary-body" style={{ fontFamily: 'var(--font-read)', fontSize: 16, lineHeight: 1.6, color: 'var(--ink)' }} onClick={(e) => { const el = e.target && e.target.closest && e.target.closest('[data-ref]'); if (el) { e.preventDefault(); e.stopPropagation(); setXrefPreview(el.getAttribute('data-ref')); } }} dangerouslySetInnerHTML={{ __html: linkifyCommentaryRefs(window.sanitizeHtml(b.html), loc.book, loc.chap) }} />
                 </div>
               ))}
               {srcBlk.license ? (
