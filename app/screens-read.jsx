@@ -72,20 +72,24 @@ function splitVerseLead(html) {
   return sawHead ? [s.slice(0, i), s.slice(i)] : ['', s];
 }
 // The end-of-string mirror of splitVerseLead. The USFM parser hangs a section heading (and its parallel reference)
-// on the END of the verse before it (Philippians 4:9 ends with "The Generosity of the Philippians"), so a bookmarked
-// verse's html carries the heading inside it and the clay bookmark bar was drawn down over it. Returns [body, trail];
-// trail is the trailing run of whole heading / parallel-reference spans plus the <br>, whitespace and pp gaps that
-// bind them, '' when the verse does not end with a heading. body + trail === html always; an unbalanced span
-// leaves everything in the body. A heading in the MIDDLE of a verse (neither prefix nor suffix) is not peeled:
-// rare, and out of scope here.
+// on the END of the verse before it (Philippians 4:9 ends with "The Generosity of the Philippians"), AND it hangs a
+// plain paragraph break (a <br> + <span class="pp">, e.g. at the end of Nehemiah 2:19) there too. Either way that
+// trailing run ends up inside the bookmarked verse's html, and the inline clay bar (box-decoration-break: clone)
+// was drawn down over it — over the heading, OR, for a bare paragraph break, over the whole first lines of the NEXT
+// (unbookmarked) verse, because a block-level .pp inside an inline span bleeds the left border past the verse.
+// So peel the WHOLE trailing run of gaps (<br>, whitespace, pp) and heading / parallel-reference spans off the body,
+// whether or not it contains a heading, and render it OUTSIDE the bar (which keeps the paragraph gap but stops the
+// bleed). Returns [body, trail]; trail is '' when the verse ends in its own text. body + trail === html always; an
+// unbalanced span leaves everything in the body. A break or heading in the MIDDLE of a verse (neither prefix nor
+// suffix) is not peeled: rare, and out of scope here.
 function splitVerseTrail(html) {
   const s = String(html || '');
   const isHead = (cls) => /(^|\s)(sec|parref)(\s|$)/.test(cls);
-  let i = 0, stretch = -1, sawHead = false;   // stretch = where the current run of gaps/headings began
+  let i = 0, stretch = -1;   // stretch = where the current trailing run of gaps/headings began (-1 = in verse body)
   while (i < s.length) {
     const rest = s.slice(i);
     const gap = rest.match(/^(?:\s+|<br\s*\/?>|<span class="pp"><\/span>)/i);
-    if (gap) { if (stretch < 0) { stretch = i; sawHead = false; } i += gap[0].length; continue; }
+    if (gap) { if (stretch < 0) stretch = i; i += gap[0].length; continue; }
     const open = rest.match(/^<span class="([^"]*)">/);
     if (open) {
       const re = /<(\/?)span\b[^>]*>/gi;
@@ -93,13 +97,13 @@ function splitVerseTrail(html) {
       let depth = 0, end = -1, m;
       while ((m = re.exec(s))) { if (!m[1]) depth++; else if (--depth === 0) { end = re.lastIndex; break; } }
       if (end < 0) return [s, ''];
-      if (isHead(open[1])) { if (stretch < 0) { stretch = i; sawHead = false; } sawHead = true; }
-      else stretch = -1;
+      if (isHead(open[1])) { if (stretch < 0) stretch = i; }   // a heading continues the trailing run
+      else stretch = -1;                                       // a non-heading span is verse body
       i = end; continue;
     }
     stretch = -1; i += 1;   // any other character is verse body
   }
-  return (stretch >= 0 && sawHead) ? [s.slice(0, stretch), s.slice(stretch)] : [s, ''];
+  return (stretch >= 0) ? [s.slice(0, stretch), s.slice(stretch)] : [s, ''];
 }
 // ── one verse: real markup HTML, tappable Strong's superscripts, highlight + selection ──
 function VerseRow({ n, html, hl, note, bookmarked, bmIcon, selected, reading, onSelect, onWord, tour }) {
