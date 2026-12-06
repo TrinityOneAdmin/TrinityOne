@@ -12,7 +12,7 @@ function planReadBarShown(ctx, loc) {
   // the plan context is only for the exact location the plan day opened, in the church it was opened in, while the plan still exists
   if (pr.loc !== loc || pr.church !== ctx.planChurch) return false;
   const _D = window.TrinityData;
-  const still = (ctx.churchPlans || []).concat((_D && _D.PLANS) || []).some(p => p.id === pr.plan.id);
+  const still = (ctx.churchPlans || []).concat(ctx.myPlans || [], (_D && _D.PLANS) || []).some(p => p && p.id === pr.plan.id);
   if (!still) return false;
   const B = window.Bible;
   const at = B && B.parseRef ? B.parseRef(pr.day.ref) : null;
@@ -218,11 +218,14 @@ function PlansScreen({ ctx }) {
   // owner 2026-10-19: the built-in plans (D.PLANS) are steward-pushed only; a member is offered just what the church shared.
   // (A built-in the member already has progress on still resolves via PlanDetail/Today, which read D.PLANS directly.)
   // A built-in the member ALREADY follows stays in My Plans (nothing they had is taken away); none is offered fresh.
-  const allPlans = [...churchPlans, ...((D.PLANS || []).filter(p => (ctx.plansFollowed || []).includes(p.id)))];
-  const isChurch = (p) => churchPlans.some(c => c.id === p.id);
+  const mineFiles = (ctx.myPlans || []).filter(c => c && c.id && Array.isArray(c.days));   // a corrupted/hostile backup entry is skipped, never thrown on                  // plans the member added from a file (app/plan-upload.jsx)
+  const isFile = (p) => mineFiles.some(c => c && c.id === p.id);
+  const [delPlan, setDelPlan] = useP(null);
+  const allPlans = [...churchPlans, ...mineFiles, ...((D.PLANS || []).filter(p => (ctx.plansFollowed || []).includes(p.id)))];
+  const isChurch = (p) => churchPlans.some(c => c && c.id === p.id);
   const followed = ctx.plansFollowed || [], hidden = ctx.plansHidden || [];
   // My Plans = church plans (unless the member removed one) + discover plans the member added
-  const inMine = (p) => isChurch(p) ? !hidden.includes(p.id) : followed.includes(p.id);
+  const inMine = (p) => isFile(p) ? true : isChurch(p) ? !hidden.includes(p.id) : followed.includes(p.id);
   const myPlans = allPlans.filter(inMine);
   // featured = the steward's NEXT plan — the first church plan in My Plans that isn't finished; failing
   // that, the most-progressed plan I'm in, else the first available.
@@ -236,8 +239,8 @@ function PlansScreen({ ctx }) {
 
   // a small corner button on a card: remove (✕) in My Plans, add/added (＋/✓) in Browse
   const cornerBtn = (p, added) => (
-    <button onClick={(e) => { e.stopPropagation(); ctx.setPlanInMine(p.id, !added, isChurch(p)); }}
-      title={added ? 'Remove from My Plans' : 'Add to My Plans'} aria-label={added ? 'Remove from My Plans' : 'Add to My Plans'}
+    <button onClick={(e) => { e.stopPropagation(); if (isFile(p)) setDelPlan(p); else ctx.setPlanInMine(p.id, !added, isChurch(p)); }}
+      title={isFile(p) ? 'Delete plan' : added ? 'Remove from My Plans' : 'Add to My Plans'} aria-label={isFile(p) ? 'Delete plan' : added ? 'Remove from My Plans' : 'Add to My Plans'}
       style={{ width: 30, height: 30, borderRadius: 999, border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
         background: added ? 'var(--sage)' : 'rgba(0,0,0,.4)', color: '#fff', backdropFilter: 'blur(3px)' }}>
       <Icon name={added ? 'check' : 'plus'} size={15} stroke={added ? 3 : 2.4} color="#fff" />
@@ -329,6 +332,7 @@ function PlansScreen({ ctx }) {
         );
       })() : (
         <React.Fragment>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 6 }}><UpfAddFromFile ctx={ctx} onAdded={() => setTab('mine')} /></div>
           {churchPlans.length ? (
             <CollapsibleSection label={`Plans from ${churchName}`} count={churchPlans.length} defaultOpen={churchPlans.length <= 6}>
               <div style={grid}>
@@ -344,13 +348,16 @@ function PlansScreen({ ctx }) {
           ) : null}
         </React.Fragment>
       )}
+      <UpfDeleteSheet plan={delPlan} onClose={() => setDelPlan(null)} onConfirm={(p) => { ctx.deleteMyPlan(p.id); setDelPlan(null); ctx.toast && ctx.toast('Plan deleted'); }} />
     </ScreenScroll>
   );
 }
 
 // ── plan detail overlay ──
 function PlanDetail({ plan, open, onClose, ctx }) {
+  const [askDel, setAskDel] = useP(false);
   if (!plan) return null;
+  const isFileP = (ctx.myPlans || []).some(c => c && c.id === plan.id);
   const doneSet = new Set(doneDays(ctx, plan.id));
   const today = plan.days.find(d => !doneSet.has(d.d));
   const pct = plan.len ? doneSet.size / plan.len : 0;
@@ -407,7 +414,9 @@ function PlanDetail({ plan, open, onClose, ctx }) {
             </div>
           );
         })}
+        {isFileP ? <button data-upf-delete-plan="" onClick={() => setAskDel(true)} style={{ display: 'block', margin: '10px auto 0', minHeight: 44, border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontSize: 13, fontWeight: 600, color: 'var(--ink-3)' }}>Delete plan</button> : null}
       </div>
+      <UpfDeleteSheet plan={askDel ? plan : null} onClose={() => setAskDel(false)} onConfirm={(p) => { ctx.deleteMyPlan(p.id); setAskDel(false); onClose(); ctx.toast && ctx.toast('Plan deleted'); }} />
     </Overlay>
   );
 }
