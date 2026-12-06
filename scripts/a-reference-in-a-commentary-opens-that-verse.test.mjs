@@ -51,3 +51,44 @@ test('3. POINT OF USE: tapping a linked ref PREVIEWS the verse, then Open in rea
   // a tap on plain text (no data-ref ancestor) does nothing
   body.props.onClick({ target: { closest: () => null }, preventDefault() {}, stopPropagation() {} });
 });
+
+const refs = out => [...out.matchAll(/<span class="comm-ref" data-ref="([^"]+)">([^<]*)<\/span>/g)].map(m => [m[1], m[2]]);
+
+test('4. unit: ABBREVIATED book names link with the canonical data-ref; ambiguous / non-book tokens do not', () => {
+  const { linkify } = panel({ commentary: ONE, commList: LIST });
+  const run = t => refs(linkify('<p>' + t + '</p>', 43, 3));
+  assert.deepEqual(run('See Gen. 1:1.'), [['Genesis 1:1', 'Gen. 1:1']]);
+  assert.deepEqual(run('cf. Rom 8:1'), [['Romans 8:1', 'Rom 8:1']]);
+  assert.deepEqual(run('and 1 Cor. 13:4'), [['1 Corinthians 13:4', '1 Cor. 13:4']]);
+  assert.deepEqual(run('and 1Cor 13:4-7'), [['1 Corinthians 13:4-7', '1Cor 13:4-7']]);
+  assert.deepEqual(run('Neh. 2:19'), [['Nehemiah 2:19', 'Neh. 2:19']]);
+  assert.deepEqual(run('Isa. 40'), [['Isaiah 40', 'Isa. 40']]);
+  assert.deepEqual(run('Matt. 5'), [['Matthew 5', 'Matt. 5']]);
+  // ambiguous prefixes are skipped, never guessed
+  assert.deepEqual(run('Phil. 1:1'), [], 'Phil. is Philippians AND Philemon');
+  assert.deepEqual(run('Jud. 3'), [], 'Jud. is Judges AND Jude');
+  // numbered prefix must be a numbered book; unnumbered token must not hit a numbered book
+  assert.deepEqual(run('Cor. 13:4'), []);
+  assert.deepEqual(run('3 Cor. 4'), []);
+  // not references at all
+  assert.deepEqual(run('Fig. 3'), []);
+  assert.deepEqual(run('No. 5'), []);
+  assert.deepEqual(run('p. 12'), []);
+  assert.deepEqual(run('Mt. 5 and Is. 5 and Ex. 3'), [], 'tokens under 3 letters are never linked');
+  assert.deepEqual(run('the verses 5:5 and 5'), []);
+  assert.deepEqual(run('Hobbiton 3:16'), []);
+  assert.equal(linkify('<p>Fig. 3, No. 5</p>', 43, 3), '<p>Fig. 3, No. 5</p>');
+  // existing forms still link
+  assert.deepEqual(run('John 3:16 and v16'), [['John 3:16', 'John 3:16'], ['John 3:16', 'v16']]);
+  assert.deepEqual(run('Gen. 1:1 and John 3:16'), [['Genesis 1:1', 'Gen. 1:1'], ['John 3:16', 'John 3:16']]);
+});
+
+test('5. POINT OF USE: the rendered commentary body links an abbreviated reference', () => {
+  const rows = [{ v: 16, html: '<p>Compare Gen. 1:1 and 1 Cor. 13:4, not Phil. 1:1 or Fig. 3.</p>' }];
+  const { tree } = panel({ commentary: [{ abbr: 'MHC', name: 'Matthew Henry', license: '', rows }], commList: LIST });
+  const body = find(tree, n => n.props && n.props.className === 'commentary-body');
+  assert.equal(body.length, 1);
+  const html = body[0].props.dangerouslySetInnerHTML.__html;
+  assert.ok(html.includes('data-ref="Genesis 1:1"') && html.includes('data-ref="1 Corinthians 13:4"'), html);
+  assert.ok(!html.includes('Philippians') && !html.includes('Philemon') && !/Fig\. 3<\/span>/.test(html), html);
+});

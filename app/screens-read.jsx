@@ -1194,14 +1194,35 @@ function linkifyCommentaryRefs(html, curBook, curChap) {
   var names = B.BOOK_NAMES.concat(['Psalm', 'Song of Songs']).slice().sort(function (a, b) { return b.length - a.length; })
     .map(function (n) { return n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+'); });
   var RNG = '(?:\\s*[-\u2013]\\s*\\d{1,3})?';
-  var re = new RegExp('(^|[^A-Za-z0-9])((?:' + names.join('|') + ')\\s+\\d{1,3}(?::\\d{1,3}' + RNG + ')?|vv?\\.?\\s*(\\d{1,3})' + RNG + ')(?!\\d)', 'g');
+  // ABBREVIATED book names ("Gen. 1:1", "1 Cor. 13:4", "Rom 8"): matched as a capitalised 3+ letter token (optionally
+  // after 1/2/3) then a chapter; resolved by PREFIX against the engine's BOOK_NAMES: exact full name wins, else the
+  // token must prefix EXACTLY ONE name (so "Phil." - Philippians/Philemon - and "Jud." are skipped), else not linked.
+  var resolveAbbr = function (tok) {
+    var m = /^([123])?\s?([A-Za-z]+)$/.exec(tok); if (!m) return 0;
+    var num = m[1] || '', w = m[2].toLowerCase(), hit = 0, count = 0;
+    if (w.length < 3) return 0;
+    for (var i = 0; i < B.BOOK_NAMES.length; i++) {
+      var nm = B.BOOK_NAMES[i].toLowerCase(), nn = /^[123] /.test(nm) ? nm.charAt(0) : '', rest = nn ? nm.slice(2) : nm;
+      if (nn !== num) continue;
+      if (rest === w) return i + 1;
+      if (rest.indexOf(w) === 0) { hit = i + 1; count++; }
+    }
+    return count === 1 ? hit : 0;
+  };
+  var re = new RegExp('(^|[^A-Za-z0-9])((?:' + names.join('|') + ')\\s+\\d{1,3}(?::\\d{1,3}' + RNG + ')?|vv?\\.?\\s*(\\d{1,3})' + RNG + '|((?:[123]\\s?)?[A-Z][A-Za-z]{2,})\\.?\\s+(\\d{1,3}(?::\\d{1,3}' + RNG + ')?))(?!\\d)', 'g');
   var haveCur = typeof curBook === 'number' && isFinite(curBook) && typeof curChap === 'number' && isFinite(curChap);
   var left = 60;
   return html.split(/(<[^>]*>)/).map(function (piece, i) {
     if (i % 2 === 1 || !piece || left <= 0) return piece;   // odd pieces are the captured tags
-    return piece.replace(re, function (all, pre, ref, vn) {
+    return piece.replace(re, function (all, pre, ref, vn, abTok, abTail) {
       var canon = null;
-      if (vn === undefined) {
+      if (abTok !== undefined) {
+        var bn = resolveAbbr(abTok);
+        if (bn) {
+          var aloc = B.parseRef(B.bookName(bn) + ' ' + abTail.replace(/\s+/g, '').replace(/\u2013/g, '-'));
+          if (aloc && aloc.book === bn) canon = B.bookName(aloc.book) + ' ' + aloc.chap + (aloc.verse ? ':' + aloc.verse + (aloc.verseEnd ? '-' + aloc.verseEnd : '') : '');
+        }
+      } else if (vn === undefined) {
         var loc = B.parseRef(ref.replace(/\s+/g, ' '));
         if (loc && loc.book) canon = B.bookName(loc.book) + ' ' + loc.chap + (loc.verse ? ':' + loc.verse + (loc.verseEnd ? '-' + loc.verseEnd : '') : '');
       } else if (haveCur) {
