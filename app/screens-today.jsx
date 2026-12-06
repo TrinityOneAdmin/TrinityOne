@@ -293,6 +293,10 @@ function careOfferLabel(id) { const t = CARE_OFFER_TAGS.find(x => x[0] === id); 
 
 function CareAvailRow({ a, ctx, myPub }) {
   const nm = careName(a.pubkey, myPub);
+  // COLLAPSED BY DEFAULT (owner 2026-12-06): a long list of helpers is scanned by NAME; the pills, the note and
+  // the Message button appear when that one row is opened. Local state, not persisted — the list is transient.
+  const [open, setOpen] = React.useState(false);
+  const hasDetail = !!((a.tags && a.tags.length) || a.note);
   const canDM = !!(a.pubkey && ctx.openDM && (!ctx.canDMPeer || ctx.canDMPeer(a.pubkey)));
   // the letter-circle opens this member's card: only for another member's real pubkey, never your own
   const careMemberTap = (a.pubkey && a.pubkey !== myPub && typeof ctx.openMember === 'function') ? (e) => { if (e && e.stopPropagation) e.stopPropagation(); ctx.openMember(a.pubkey); } : null;
@@ -302,11 +306,20 @@ function CareAvailRow({ a, ctx, myPub }) {
         <div style={{ width: 34, height: 34, borderRadius: 999, flexShrink: 0, background: 'color-mix(in oklab, var(--sage) 16%, var(--surface))', color: 'var(--sage)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 13 }}>{(nm[0] || '?').toUpperCase()}</div>
       </span> : <div style={{ width: 34, height: 34, borderRadius: 999, flexShrink: 0, background: 'color-mix(in oklab, var(--sage) 16%, var(--surface))', color: 'var(--sage)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 13 }}>{(nm[0] || '?').toUpperCase()}</div>}
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--ink)' }}>{nm}</div>
-        {a.tags && a.tags.length ? <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 4 }}>{a.tags.map(t => <span key={t} style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--sage)', background: 'color-mix(in oklab, var(--sage) 13%, var(--surface))', border: '1px solid color-mix(in oklab, var(--sage) 28%, transparent)', borderRadius: 999, padding: '2px 8px' }}>{careOfferLabel(t)}</span>)}</div> : null}
-        {a.note ? <div style={{ fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.45, marginTop: 4, whiteSpace: 'pre-wrap' }}>{a.note}</div> : null}
+        {/* The avatar above stays OUTSIDE this button so the profile tap works while collapsed. */}
+        <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={open} aria-label={nm + ' \u2014 ' + (open ? 'hide what they offer' : 'show what they offer')} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, minHeight: 34, padding: 0, border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left', fontFamily: 'var(--font-ui)' }}>
+          <span style={{ flex: 1, minWidth: 0, fontWeight: 700, fontSize: 14, color: 'var(--ink)' }}>{nm}</span>
+          <Icon name={open ? 'chevU' : 'chevD'} size={17} color="var(--ink-3)" />
+        </button>
+        {open ? (
+          <div>
+            {a.tags && a.tags.length ? <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 4 }}>{a.tags.map(t => <span key={t} style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--sage)', background: 'color-mix(in oklab, var(--sage) 13%, var(--surface))', border: '1px solid color-mix(in oklab, var(--sage) 28%, transparent)', borderRadius: 999, padding: '2px 8px' }}>{careOfferLabel(t)}</span>)}</div> : null}
+            {a.note ? <div style={{ fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.45, marginTop: 4, whiteSpace: 'pre-wrap' }}>{a.note}</div> : null}
+            {!hasDetail ? <div style={{ fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.45, marginTop: 4 }}>Glad to help — no specifics listed</div> : null}
+            {canDM ? <div style={{ marginTop: 8 }}><button onClick={() => ctx.openDM(a.pubkey)} style={careBtnHelp}>Message</button></div> : null}
+          </div>
+        ) : null}
       </div>
-      {canDM ? <button onClick={() => ctx.openDM(a.pubkey)} style={careBtnHelp}>Message</button> : null}
     </div>
   );
 }
@@ -1221,7 +1234,7 @@ function CareSection({ id, title, sub, icon, count, defaultOpen = false, childre
 //   'others' — the people who've said they're glad to help (you reach out to THEM when you need a hand)
 //   'mine'   — your own "I'm here to help" listing (what you offer the church)
 // No prop = both, as before.
-function CareAvailability({ ctx, part }) {
+function CareAvailability({ ctx, part, startEditing, onDone }) {
   const care = ctx.care || {};
   const myPub = (care.myPub || '').toLowerCase();
   const avail = care.avail || [];
@@ -1232,7 +1245,7 @@ function CareAvailability({ ctx, part }) {
   const others = avail.filter(a => (a.pubkey || '').toLowerCase() !== myPub && !_minors.has((a.pubkey || '').toLowerCase()));
   const isMinor = !!(ctx.safeguard && ctx.safeguard.isMinor);
   const churchPub = (window.Fellowship && window.Fellowship.churchPub) || '';
-  const [editing, setEditing] = React.useState(false);
+  const [editing, setEditing] = React.useState(!!startEditing && !mine);   // the help sheet opens straight on the form when not yet listed
   const [tags, setTags] = React.useState(() => (mine && mine.tags) || []);
   const [note, setNote] = React.useState(() => (mine && mine.note) || '');
   const [dFrom, setDFrom] = React.useState(() => (mine && mine.dates && mine.dates.from) || '');
@@ -1261,7 +1274,7 @@ function CareAvailability({ ctx, part }) {
     setEditing(false);
     Promise.resolve(care.setAvail ? care.setAvail(tags, note, range.dates) : null)
       .then((r) => {
-        if (r && r.ok) { setOpt(true); return; }
+        if (r && r.ok) { setOpt(true); if (onDone) onDone(); return; }   // the sheet closes on a CONFIRMED save only; a failed one keeps the typed draft
         setOpt(null);
         ctx.toast(r && r.reason === 'no-key'
           ? 'Your church hasn’t shared its key with this phone yet — try again in a moment.'
@@ -1278,7 +1291,7 @@ function CareAvailability({ ctx, part }) {
     setEditing(false);
     Promise.resolve(care.clearAvail ? care.clearAvail() : null)
       .then((r) => {
-        if (r && r.ok) { setOpt(false); setTags([]); setNote(''); return; }
+        if (r && r.ok) { setOpt(false); setTags([]); setNote(''); if (onDone) onDone(); return; }
         setOpt(null);
         ctx.toast(r && r.reason === 'unconfirmed'
           ? 'We couldn’t confirm that reached your church — it may well have. If the card still says you’re listed in a moment, tap it again; it won’t do any harm.'
@@ -1332,7 +1345,7 @@ function CareAvailability({ ctx, part }) {
               </div>
               <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
                 <button onClick={save} style={{ ...careBtnHelp, padding: '9px 16px', fontSize: 13 }}>{listed ? 'Save' : 'I’m available'}</button>
-                <button onClick={() => { setEditing(false); setTags((mine && mine.tags) || []); setNote((mine && mine.note) || ''); setDFrom((mine && mine.dates && mine.dates.from) || ''); setDTo((mine && mine.dates && mine.dates.to) || ''); }} style={{ ...careBtnGhost, padding: '9px 14px', fontSize: 13 }}>Cancel</button>
+                <button onClick={() => { setEditing(false); setTags((mine && mine.tags) || []); setNote((mine && mine.note) || ''); setDFrom((mine && mine.dates && mine.dates.from) || ''); setDTo((mine && mine.dates && mine.dates.to) || ''); if (onDone) onDone(); }} style={{ ...careBtnGhost, padding: '9px 14px', fontSize: 13 }}>Cancel</button>
               </div>
             </div>
           ) : (
@@ -1401,6 +1414,31 @@ function CareCountBadge({ ctx }) {
   const open = careForMe(ctx).open;
   if (!(open > 0)) return null;
   return <span title="Open care days you can sign up for" style={{ marginLeft: 7, flexShrink: 0, minWidth: 18, height: 18, padding: '0 5px', borderRadius: 999, background: 'var(--clay)', color: 'var(--on-clay)', fontSize: 11, fontWeight: 800, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{open}</span>;
+}
+
+// The "I'm here to help" offer as a floating, labelled button + sheet (owner 2026-12-06). Rendered ONLY from
+// CareCard's embedded (Serving > Care) branch. ServingScreen is an Overlay (absolute, z55, transformed), so the
+// absolute positioning below is relative to that panel and the button cannot float over another screen.
+// ⚠ Desktop (non-docked): Overlay centres a non-positioned maxWidth:860 wrapper, so right:16 sticks to the
+// panel edge rather than the column. Check on desktop/device.
+// The sheet is hand-rolled like ApproveNeedSheet above (useBackLayer/useDialogA11y are ui.jsx globals).
+function CareHelpFab({ ctx }) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <React.Fragment>
+      <button type="button" data-care-help-fab onClick={() => setOpen(true)} aria-label="I’m here to help" style={{ position: 'absolute', right: 'calc(16px + env(safe-area-inset-right, 0px))', bottom: 'calc(20px + env(safe-area-inset-bottom, 0px))', zIndex: 5, display: 'inline-flex', alignItems: 'center', gap: 8, padding: '0 20px', height: 52, borderRadius: 26, border: 'none', background: 'var(--clay)', color: 'var(--on-clay, #fff)', boxShadow: '0 4px 16px rgba(0,0,0,.22)', cursor: 'pointer', fontWeight: 800, fontSize: 14.5, fontFamily: 'var(--font-ui)' }}>
+        <Icon name="hand" size={20} color="var(--on-clay, #fff)" />
+        <span>I’m here to help</span>
+      </button>
+      {open ? (
+        <div data-care-help-sheet onClick={() => setOpen(false)} style={{ position: 'absolute', inset: 0, zIndex: 60, background: 'rgba(34,28,22,.44)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+          <div onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="I’m here to help" style={{ width: '100%', maxWidth: 460, maxHeight: '75vh', overflowY: 'auto', background: 'var(--surface)', borderRadius: '22px 22px 0 0', border: '1px solid var(--line)', boxShadow: 'var(--shadow-lg)', padding: '20px 16px calc(20px + env(safe-area-inset-bottom, 0px))' }}>
+            <CareAvailability ctx={ctx} part="mine" startEditing onDone={() => setOpen(false)} />
+          </div>
+        </div>
+      ) : null}
+    </React.Fragment>
+  );
 }
 
 function CareCard({ ctx, embedded }) {
@@ -1495,13 +1533,13 @@ function CareCard({ ctx, embedded }) {
           <CareAvailability ctx={ctx} part="others" />
           {readyCount === 0 ? <div style={{ fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.5, padding: '0 2px 4px' }}>{_minorHere ? 'Nobody else has listed themselves as available yet — asking above reaches the people at your church who can help.' : 'Nobody else has listed themselves as available yet — asking your care team above reaches them directly.'}</div> : null}
         </CareSection>
-        {canVolunteer || mineBlock || needsBlock ? (
-          <CareSection id="give" icon="hand" title="If you can help" sub="Tell your church you're available, and sign up for what's open" count={stillNeedHelp.length}>
-            {canVolunteer ? <CareAvailability ctx={ctx} part="mine" /> : null}
+        {mineBlock || needsBlock ? (
+          <CareSection id="give" icon="hand" title="Ways to help" sub="Sign up for what's open" count={stillNeedHelp.length}>
             {mineBlock}
             {needsBlock}
           </CareSection>
         ) : null}
+        {canVolunteer && !_minorHere ? <React.Fragment><div aria-hidden="true" style={{ height: 84 }} /><CareHelpFab ctx={ctx} /></React.Fragment> : null}
       </React.Fragment>
     );
   }

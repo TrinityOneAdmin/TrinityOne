@@ -92,8 +92,8 @@ test('A NEED WITH NO DAYS IS NOT "COVERED" — it keeps the old prompt (nothing 
 test('THE CARE TAB: "If you can help · N" counts only the needs that still need a hand', () => {
   const needs = [need('n1', ['2026-09-20']), need('n2', ['2026-09-20']), need('n3', ['2026-09-20'])];
   const some = card({ needs, slots: [slot('n1', '2026-09-20')], embedded: true });
-  assert.match(some, /If you can help \| +· +\| 2 \|/, 'the count includes a covered need. Shown: ' + some);
+  assert.match(some, /Ways to help \| +· +\| 2 \|/, 'the count includes a covered need. Shown: ' + some);
   const none = card({ needs: [needs[0]], slots: [slot('n1', '2026-09-20')], embedded: true });
-  assert.doesNotMatch(none, /If you can help \| +· +\| \d/, 'a church with nothing left to do still shows a count. Shown: ' + none);
+  assert.doesNotMatch(none, /Ways to help \| +· +\| \d/, 'a church with nothing left to do still shows a count. Shown: ' + none);
   assert.match(none, COVERED, 're-anchor: the embedded card did not draw the covered need');
 });
