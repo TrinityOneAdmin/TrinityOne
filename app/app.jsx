@@ -475,7 +475,7 @@ function Splash({ onDone, ready }) {
       </svg>
       <div className="sp-wm">Trinity<span className="one">One</span></div>
       <div className="sp-tag">Read · Gather · Share</div>
-      <div className="sp-sub">Bible</div>
+      <div className="sp-sub">Study Bible</div>
     </div>
   );
 }

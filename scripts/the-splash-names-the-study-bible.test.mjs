@@ -76,7 +76,7 @@ test('the splash shows the wordmark, the tagline and the "Bible" sub-line', { sk
     assert.equal(seen.wm, 'TrinityOne', 'the wordmark changed: ' + JSON.stringify(seen));
     assert.equal(seen.tag, 'Read · Gather · Share', 'the tagline changed: ' + JSON.stringify(seen));
     assert.ok(seen.tagShown, 'the tagline is not laid out on screen: ' + JSON.stringify(seen));
-    assert.equal(seen.sub, 'Bible', 'the splash has no "Bible" sub-line: ' + JSON.stringify(seen));
+    assert.equal(seen.sub, 'Study Bible', 'the splash has no "Study Bible" sub-line: ' + JSON.stringify(seen));
     assert.ok(seen.subShown, 'the "Bible" sub-line is not laid out on screen: ' + JSON.stringify(seen));
   } finally {
     try { ws && ws.close(); } catch {} try { chr.kill('SIGKILL'); } catch {} try { rmSync(prof, { recursive: true, force: true }); } catch {}
