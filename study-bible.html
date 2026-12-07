@@ -181,6 +181,33 @@
     color: var(--ink);
   }
 
+  main { max-width: 900px; }
+  .intro { max-width: 650px; margin: 0 auto; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center; margin: 64px 0 0; }
+  .row.flip .phone-stage { order: 2; }
+  .row h2 { margin: 0 0 12px; font-size: 1.3rem; line-height: 1.25; }
+  .row p { font-size: 16.5px; margin: 0 0 14px; color: var(--ink-2); }
+  .row ul.run { margin: 0; }
+  .phone-stage { display: flex; justify-content: center; align-items: center; position: relative; }
+  .phone-stage::before { content:''; position:absolute; width:320px; height:320px; border-radius:999px; background: radial-gradient(circle, color-mix(in oklab, var(--clay) 18%, transparent), transparent 62%); }
+  .phone-embed { width: 270px; height: 548px; position: relative; overflow: hidden; border-radius: 38px; background: linear-gradient(150deg,#2b2b2e,#0d0d0f 60%); box-shadow: 0 40px 70px rgba(40,30,20,.34), 0 0 0 1px rgba(0,0,0,.4); }
+  .phone-embed img { display: block; border-radius: 38px; width: 270px; height: 548px; object-fit: cover; }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin: 20px 0 0; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+  .card h3 { margin: 0 0 6px; font-size: 1rem; font-weight: 800; }
+  .card p { margin: 0; font-size: 15px; line-height: 1.6; color: var(--ink-2); }
+  .section-title { text-align: center; margin: 72px 0 0; }
+  .gallery { display: flex; flex-wrap: wrap; justify-content: center; gap: 28px; margin: 28px 0 8px; }
+  .gallery figure { margin: 0; text-align: center; }
+  .gallery .phone-embed { width: 200px; height: 406px; border-radius: 30px; box-shadow: 0 24px 44px rgba(40,30,20,.28), 0 0 0 1px rgba(0,0,0,.4); }
+  .gallery .phone-embed img { width: 200px; height: 406px; border-radius: 30px; }
+  .gallery figcaption { margin-top: 12px; font-size: 14px; font-weight: 600; color: var(--ink-3); }
+  @media (max-width: 760px) {
+    .row { grid-template-columns: 1fr; gap: 28px; margin-top: 48px; }
+    .row.flip .phone-stage { order: 0; }
+    .grid { grid-template-columns: 1fr; }
+  }
+
   footer {
     text-align: center;
     padding: 0 16px 40px;
@@ -198,32 +225,69 @@
 </header>
 
 <main>
-  <h1>TrinityOne Bible</h1>
-  <p class="tagline">TrinityOne Bible &mdash; a complete study Bible in your pocket, with your church&rsquo;s whole life gathered around it.</p>
+  <div class="intro">
+    <h1>TrinityOne Bible</h1>
+    <p class="tagline">TrinityOne Bible &mdash; a complete study Bible in your pocket, with your church&rsquo;s whole life gathered around it.</p>
 
-  <p>TrinityOne Bible is the member app of TrinityOne: the Study Bible you open each day, and the same app you use to belong to your church. The Word comes first. Everything else is gathered around it.</p>
+    <p>TrinityOne Bible is the member app of TrinityOne: the Study Bible you open each day, and the same app you use to belong to your church. The Word comes first. Everything else is gathered around it.</p>
+    <div class="cta">
+      <a class="btn primary" href="welcome.html#get">Get the app</a>
+    </div>
+  </div>
 
-  <h2>A complete Bible, with or without internet</h2>
-  <ul class="run">
-    <li><b>Ready on first open.</b> The Berean Standard Bible sets itself up the first time you open the app. Nothing to buy, nothing to sign up for.</li>
-    <li><b>More translations, free.</b> KJV, WEB and ASV, and over a thousand free translations in many languages, to download when you choose.</li>
-    <li><b>Works offline.</b> Once a translation is on your phone it is yours to read on the bus, in the garden or in church, with no internet at all.</li>
-  </ul>
+  <section class="row">
+    <div class="phone-stage"><div class="phone-embed"><img src="app-bible.webp" alt="The Bible reader showing John 1 in the Berean Standard Bible, with book, chapter and translation selectors" width="270" height="548" loading="lazy" decoding="async"></div></div>
+    <div>
+      <h2>A complete Bible, with or without internet</h2>
+      <p>Read anywhere, even with no internet. The first time you open the app, a clear modern translation, the Berean Standard Bible, sets itself up. Nothing to buy, nothing to sign up for.</p>
+      <ul class="run">
+        <li><b>Jump anywhere.</b> Tap the book name to go to any book or chapter.</li>
+        <li><b>Read comfortably.</b> Make the words bigger, and switch on tappable Strong&rsquo;s word helps.</li>
+        <li><b>Works offline.</b> Once a translation is on your phone it is yours to read, with no internet at all.</li>
+      </ul>
+    </div>
+  </section>
 
-  <h2>Made for studying</h2>
-  <ul class="run">
-    <li><b>Reading plans and devotionals</b> to read with a rhythm, including the ones your church shares.</li>
-    <li><b>Highlights, notes and bookmarks</b> to keep what speaks to you. They stay private on your phone.</li>
-    <li><b>Cross-references and commentary</b> alongside the text, with study tools you add from the Library.</li>
-    <li><b>Bible search</b> across words and phrases, which you can narrow to one book.</li>
-  </ul>
+  <section class="row flip">
+    <div class="phone-stage"><div class="phone-embed"><img src="app-plans.webp" alt="The Reading Plans screen, with The Gospel of John plan and a Begin button" width="270" height="548" loading="lazy" decoding="async"></div></div>
+    <div>
+      <h2>Reading plans, a little every day</h2>
+      <p>Pick a plan and each day shows your next reading. Tick it off as you go; your progress is saved on your phone. Open the app each day for a quiet reading streak &mdash; a gentle nudge, never a guilt-trip.</p>
+    </div>
+  </section>
 
-  <h2>Then the rest of church life</h2>
-  <p>The same app is how you live the rest of your church&rsquo;s week: your groups, prayer requests, serving rotas, care for someone in need, giving, and the events in the calendar. You do not need a second app, an email address or a password to join in. Your church holds all of it, not a company in the middle.</p>
-  <p>Your church decides what it turns on. The Bible works on its own, straight away; to join your church you will need their invite link or code.</p>
+  <section class="row">
+    <div class="phone-stage"><div class="phone-embed"><img src="app-devotionals.webp" alt="The Devotionals tab showing a church devotional series" width="270" height="548" loading="lazy" decoding="async"></div></div>
+    <div>
+      <h2>Devotionals from your church</h2>
+      <p>Devotionals and reading plans your church shares appear in the Plans tab, alongside the plans that come with the app.</p>
+    </div>
+  </section>
 
-  <div class="cta">
-    <a class="btn primary" href="welcome.html#get">Get the app</a>
+  <h2 class="section-title">More translations, and tools for studying</h2>
+  <div class="grid">
+    <div class="card"><h3>Translations</h3><p>KJV, WEB and ASV, plus over a thousand more free translations in many languages (from eBible.org). Each downloads only when you choose it, then works offline for good. Tap the translation name at the top to switch.</p></div>
+    <div class="card"><h3>Search</h3><p>Look across every translation you have installed, by word, phrase or reference. You can narrow a search to a single book.</p></div>
+    <div class="card"><h3>Highlights, notes and bookmarks</h3><p>Highlight a verse, add a note, or bookmark it. These stay private on your phone.</p></div>
+    <div class="card"><h3>Share what blesses you</h3><p>Send a verse, a note or a prayer into a group with a tap.</p></div>
+    <div class="card"><h3>The Library</h3><p>Add more translations and study tools: dictionaries and word helps like Strong&rsquo;s for the original Greek and Hebrew, cross-references and commentary. Everything downloads only when you choose it, and works offline.</p></div>
+    <div class="card"><h3>Audio Bibles</h3><p>Download a book of an audio Bible from the Library and listen. A little player keeps your place.</p></div>
+  </div>
+
+  <h2 class="section-title">Then the rest of church life</h2>
+  <div class="intro">
+    <p style="margin-top:14px">The same app is how you live the rest of your church&rsquo;s week: your groups, prayer requests, serving rotas, care for someone in need, giving, and the events in the calendar. The Bible stays at the centre, with your church around it. You do not need a second app, an email address or a password to join in. Your church holds all of it, not a company in the middle.</p>
+  </div>
+  <div class="gallery">
+    <figure><div class="phone-embed"><img src="app-prayer.webp" alt="The prayer screen" width="200" height="406" loading="lazy" decoding="async"></div><figcaption>Prayer</figcaption></figure>
+    <figure><div class="phone-embed"><img src="app-serving.webp" alt="The serving screen" width="200" height="406" loading="lazy" decoding="async"></div><figcaption>Serving</figcaption></figure>
+    <figure><div class="phone-embed"><img src="app-events.webp" alt="The events screen" width="200" height="406" loading="lazy" decoding="async"></div><figcaption>Events</figcaption></figure>
+  </div>
+  <div class="intro">
+    <p>Your church decides what it turns on. The Bible works on its own, straight away; to join your church you will need their invite link or code.</p>
+    <div class="cta">
+      <a class="btn primary" href="welcome.html#get">Get the app</a>
+    </div>
   </div>
 </main>
 
