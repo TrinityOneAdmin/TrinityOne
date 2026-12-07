@@ -240,3 +240,11 @@ test('resources OFF: the sermon card and the verse-prompt card vanish — but Ve
   assert.match(all, /Verse of the day/,
     'the built-in Verse of the Day was hidden with resources off — it is a reader feature that works with no church and must NOT be gated');
 });
+
+test('the sermon bell row reads “New sermon · <title>” (owner 2026-12-07), not audio clip / video', () => {
+  const rows = notifFeatureRows({ pinnedSermon: SERMON, churchName: 'St Aidan' });
+  const s = rows.find(r => r.kind === 'sermon');
+  assert.ok(s, 're-anchor: no sermon bell row');
+  assert.match(s.text, /^New sermon · /, 'the sermon bell row should start “New sermon · ”');
+  assert.doesNotMatch(s.text, /audio clip|New video/i, 'the sermon bell row must not say “audio clip” or “New video”');
+});

@@ -109,3 +109,11 @@ test('a mainColor that is not a strict #RRGGBB never reaches the cards', () => {
   const r = today({ mainColor: 'url(https://x.example/b)' }, '0');
   assert.equal(r.card.props.style.background, 'linear-gradient(155deg, var(--clay) 0%, var(--clay-deep) 100%)');
 });
+
+test('the featured sermon card eyebrow reads “New sermon”, not “audio clip” (owner 2026-12-07)', () => {
+  const r = today({}, '1');
+  assert.ok(r.sermon, 're-anchor: the featured-sermon card was not drawn');
+  const says = (re) => find(r.sermon, n => n.kids && n.kids.some(x => typeof x === 'string' && re.test(x))).length;
+  assert.ok(says(/^New sermon$/) > 0, 'the fresh featured-sermon card should say “New sermon”');
+  assert.equal(says(/audio clip/i), 0, 'the sermon card must no longer say “audio clip”');
+});
