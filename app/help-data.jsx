@@ -44,7 +44,7 @@ window.HelpData = {
       minutes: 3,
       star: true,
       blocks: [
-        { type: 'p', text: 'When you set up, TrinityOne shows you 12 little words — your “recovery phrase”.' },
+        { type: 'p', text: 'When you set up, the Study Bible shows you 12 little words — your “recovery phrase”.' },
         { type: 'callout', tone: 'clay', text: 'As long as you have these 12 words, you can always get back into your account — even on a new phone. There’s no “forgot password”, because there’s no password and no company holding a copy.' },
         { type: 'note', text: 'If someone loses their words and their phone, a steward can reconnect them: Members → find them → Reconnect. This moves their name and place in the church onto the key on their new phone, on the steward’s word that they are the same person. Their old private messages and any sealed care records stay unreadable — nothing can bring those back. The words on paper are still the real backup.' },
         { type: 'steps', label: 'What to do — once', items: [
@@ -122,7 +122,7 @@ window.HelpData = {
       summary: 'A whole Bible in your pocket — and it works with no signal.',
       minutes: 2,
       blocks: [
-        { type: 'p', text: 'TrinityOne is a complete Bible you can read anywhere — on the bus, in the garden, in church — even with no internet at all. The first time you open it, a clear modern translation (the Berean Standard Bible) sets itself up for you. Nothing to buy, nothing to sign up for.' },
+        { type: 'p', text: 'The Study Bible is a complete Bible you can read anywhere — on the bus, in the garden, in church — even with no internet at all. The first time you open it, a clear modern translation (the Berean Standard Bible) sets itself up for you. Nothing to buy, nothing to sign up for.' },
         { type: 'list', items: [
           { lead: 'Turn to any passage.', text: 'Tap the book name at the top to jump to a book and chapter.' },
           { lead: 'Make it comfy.', text: 'In the reader’s settings you can make the words bigger, and switch on tappable Strong’s word helps.' },
@@ -223,7 +223,7 @@ window.HelpData = {
       summary: 'See when you’re on the rota, say if you can make events, and find the order of service.',
       minutes: 2,
       blocks: [
-        { type: 'p', text: 'If you help serve at church — welcome team, worship, kids’ work — TrinityOne keeps it simple. The Serving area shows where you’re needed and lets you reply in a tap.' },
+        { type: 'p', text: 'If you help serve at church — welcome team, worship, kids’ work — the Study Bible keeps it simple. The Serving area shows where you’re needed and lets you reply in a tap.' },
         { type: 'list', items: [
           { lead: '“You’re serving” card', text: 'When you’re on the rota, a card shows your next slot — the team, your role, the date and time. Add it to your calendar with one tap.' },
           { lead: '“Can you serve?” requests', text: 'If your church asks you to cover a slot, you’ll get a gentle request — tap Yes, Can’t this time, or ask a teammate to swap.' },
@@ -362,7 +362,7 @@ window.HelpData = {
       summary: 'Get a gentle nudge when something needs you — and choose exactly what.',
       minutes: 2,
       blocks: [
-        { type: 'p', text: 'TrinityOne can let you know when there’s something for you — a direct message, a church announcement, or a request to serve. You’re always in control of what comes through. One thing to know on the Android app: serving reminders arrive once you’ve closed the app. Direct-message, announcement and serving-request alerts arrive while the app is open. If you turn on “Alerts while closed” in these settings, this phone also checks for new messages every so often while the app is closed and tells you there are some — never who from or what they say; this works only if you have no PIN, or you’ve chosen “Stay open” so the phone can read them. Those alerts also put a bare “N new messages” count on the home-screen widget, which goes away when you lock, forget this device, or switch it off. Add TrinityOne to the Home Screen on an iPhone, or use it in a browser tab, and all four work even with the app closed.' },
+        { type: 'p', text: 'The Study Bible can let you know when there’s something for you — a direct message, a church announcement, or a request to serve. You’re always in control of what comes through. One thing to know on the Android app: serving reminders arrive once you’ve closed the app. Direct-message, announcement and serving-request alerts arrive while the app is open. If you turn on “Alerts while closed” in these settings, this phone also checks for new messages every so often while the app is closed and tells you there are some — never who from or what they say; this works only if you have no PIN, or you’ve chosen “Stay open” so the phone can read them. Those alerts also put a bare “N new messages” count on the home-screen widget, which goes away when you lock, forget this device, or switch it off. Add the Study Bible to the Home Screen on an iPhone, or use it in a browser tab, and all four work even with the app closed.' },
         { type: 'steps', label: 'Turn them on or off', items: [
           'Tap You at the bottom → Notifications.',
           'Turn “Allow notifications” on (your phone may ask permission — tap Allow).',
@@ -374,7 +374,7 @@ window.HelpData = {
           { lead: 'Serving requests', text: 'When your church asks if you can serve.' },
           { lead: 'Serving reminders', text: 'A gentle reminder the evening before you’re due to serve.' },
         ] },
-        { type: 'callout', tone: 'sage', text: 'On an iPhone or iPad, alerts work once TrinityOne is added to your Home Screen: tap the Share button → “Add to Home Screen”, then open it from the new icon and turn notifications on. The Notifications screen shows these steps for your device.' },
+        { type: 'callout', tone: 'sage', text: 'On an iPhone or iPad, alerts work once the Study Bible is added to your Home Screen: tap the Share button → “Add to Home Screen”, then open it from the new icon and turn notifications on. The Notifications screen shows these steps for your device.' },
         { type: 'note', text: 'Changed your mind? Come back any time and switch things off. If your phone has blocked notifications, the app will show you a short note on how to turn them back on.' },
       ],
     },
@@ -391,7 +391,7 @@ window.HelpData = {
         // the three routes below. Copy that denies a capability is as costly as copy that invents one: it sends
         // a member who has their words to "start fresh" as a stranger to their own church.
         { type: 'steps', label: 'Move to a new phone', items: [
-          'Install TrinityOne on the new phone and open it.',
+          'Install the Study Bible on the new phone and open it.',
           'Choose “I’ve used it before”.',
           'Still have the old phone? Pick “I still have my old phone” and hold the two together — nothing to type. Otherwise type your 12 words.',
           'Compare the check code on both phones before you finish — all eight characters must match.',
@@ -574,7 +574,7 @@ window.HelpData = {
         { type: 'p', text: 'Nobody has to do this alone. Ask a leader or steward to sit with you for five minutes — on a Sunday, with your own phone in your hand. They walk you through it; the account is made on your phone and stays yours.' },
         { type: 'steps', label: 'With a steward beside you', items: [
           'Ask them for the church’s invite — a QR code (a square barcode) or a link.',
-          'Point your camera at it, or tap the link. TrinityOne opens, already following your church.',
+          'Point your camera at it, or tap the link. The Study Bible opens, already following your church.',
           'Choose a name, and they can help you write down your 12 words there and then.',
         ] },
         { type: 'callout', tone: 'sage', text: 'Writing the 12 words down together is the part worth their time. Nobody else — not your steward, not us — can recover your account without them, so the paper in your hand is the whole backup. Ask anyone at church; they’ll be glad to help.' },
