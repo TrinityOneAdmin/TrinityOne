@@ -906,7 +906,7 @@ function ReactionWho({ emoji, reactors, onClose, me }) {
       <div data-reaction-who="1" onClick={e => e.stopPropagation()} style={{
         position: 'absolute', bottom: 36, [me ? 'right' : 'left']: 0, zIndex: 11, minWidth: 120, maxWidth: 220,
         padding: '8px 12px', borderRadius: 14, background: 'var(--surface)', border: '1px solid var(--line)',
-        boxShadow: 'var(--shadow-lg)', fontSize: 13, lineHeight: 1.6, color: 'var(--ink)', userSelect: 'none', WebkitTouchCallout: 'none' }}>
+        boxShadow: 'var(--shadow-lg)', fontSize: 13, lineHeight: 1.6, color: 'var(--ink)', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' }}>
         <div style={{ fontWeight: 700, marginBottom: 2 }}>{emoji}</div>
         {shown.map((n, i) => <div key={i} style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{n}</div>)}
         {names.length > 20 ? <div style={{ color: 'var(--ink-3)', fontSize: 11.5, marginTop: 2 }}>+{names.length - 20} more</div> : null}
@@ -920,22 +920,18 @@ function ReactionsRow({ summary, onReact, pickerOpen, onOpenPicker, live, me, re
   const [whoEmoji, setWhoEmoji] = useC(null);   // which emoji's who-reacted popover is showing
   const lpRef = useCR(null);                     // long-press timer ref
   if (!live) return null;
-  const startLP = (emoji) => { clearTimeout(lpRef.current); lpRef.current = setTimeout(() => {
-    setWhoEmoji(emoji);
-    // wipe any native long-press text selection the WebView began elsewhere on screen
-    try { const sel = window.getSelection && window.getSelection(); if (sel && sel.removeAllRanges) sel.removeAllRanges(); } catch (e) {}
-  }, 300); };
+  const startLP = (emoji) => { clearTimeout(lpRef.current); lpRef.current = setTimeout(() => setWhoEmoji(emoji), 300); };
   const cancelLP = () => clearTimeout(lpRef.current);
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 5, flexWrap: 'wrap', justifyContent: me ? 'flex-end' : 'flex-start' }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 5, flexWrap: 'wrap', justifyContent: me ? 'flex-end' : 'flex-start', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' }}>
       {summary.map(r => (
         <div key={r.emoji} style={{ position: 'relative' }}>
           <button onClick={() => { cancelLP(); onReact(r.emoji); }}
-            onPointerDown={(e) => { e.preventDefault(); startLP(r.emoji); }} onPointerUp={cancelLP} onPointerLeave={cancelLP}
+            onPointerDown={() => startLP(r.emoji)} onPointerUp={cancelLP} onPointerLeave={cancelLP}
             onContextMenu={e => { e.preventDefault(); e.stopPropagation(); }}
             style={{
             display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', borderRadius: 999, cursor: 'pointer',
-            border: r.mine ? '1px solid var(--clay)' : '1px solid var(--line)', userSelect: 'none', WebkitTouchCallout: 'none',
+            border: r.mine ? '1px solid var(--clay)' : '1px solid var(--line)', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none',
             background: r.mine ? 'var(--clay-soft)' : 'var(--surface-2)', fontSize: 12.5, fontWeight: 700, color: 'var(--ink-2)' }}>
             <span style={{ fontSize: 13 }}>{r.emoji}</span> {r.count}
           </button>
