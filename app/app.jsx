@@ -2304,7 +2304,8 @@ function App() {
     !!(window.navigator && window.navigator.standalone) ||
     window.innerWidth <= 500
   ));
-  // wide desktop browser → left-sidebar layout (reactive to resize); phones / native stay phone-first
+  // wide desktop browser → left-sidebar layout (reactive to resize). The gate is `fullscreen && vw >= 900`, so a tablet or
+  // foldable running the native app at >= 900px wide ALSO gets the desktop layout; only narrower native windows stay phone-first.
   const [vw, setVw] = useA(typeof window !== 'undefined' ? window.innerWidth : 1200);
   useAE(() => { const f = () => setVw(window.innerWidth); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
   const desktop = fullscreen && vw >= 900;
@@ -3129,13 +3130,19 @@ function App() {
     '--read-scale': t.readScale,
   };
 
+  // ONE value for "the reader (not the Plans list) is what the Read tab shows", used at THREE sites: the screens.read
+  // choice just below, the desktop reader branch (reader + docked study panel) and the overlay WordStudySheet guard.
+  // With Resources switched off the Plans list does not exist, so readView==='plans' still lands in the reader.
+  const resourcesOn = !(ctx.church && ctx.church.features && ctx.church.features.resources === false);
+  const readerShown = tab === 'read' && (readView === 'bible' || !resourcesOn);
+
   const screens = {
     today: <TodayScreen ctx={ctx} />,
     // A missing Bible now costs you the READER, not the whole app. Until 2026-07-27 the entire product was
     // wrapped in `Bible.loaded ? … : <EmptyState/>`, so a module download that failed or had not finished took
     // Today, Community, groups, Care and the emergency safety check with it. The empty state belongs here.
     read: !Bible.loaded ? <EmptyState loading={Bible.loading} error={Bible._error} onBrowse={() => setStore(true)} />
-      : (readView === 'plans' && !(ctx.church && ctx.church.features && ctx.church.features.resources === false)) ? <PlansScreen ctx={ctx} /> : <ReadScreen ctx={ctx} />,
+      : !readerShown ? <PlansScreen ctx={ctx} /> : <ReadScreen ctx={ctx} />,
     chat: <ChatScreen ctx={ctx} />,
     library: <LibraryScreen ctx={ctx} />,
   };
@@ -3151,7 +3158,7 @@ function App() {
   useAE(() => { if (!tabOn[tab]) { if (tab === 'chat' && commLocked) setCommSec(true); setTab('today'); } }, [tabOn.read, tabOn.chat, tabOn.library, tab, commLocked]);
 
   return (
-    <div ref={wrapRef} className={cx('trinity', t.dark && 'dark')} style={{ ...rootStyle, ...(fullscreen ? { position: 'fixed', inset: 0 } : { transformOrigin: 'center center' }) }}>
+    <div ref={wrapRef} className={cx('trinity', t.dark && 'dark', desktop && 'desktop')} style={{ ...rootStyle, ...(fullscreen ? { position: 'fixed', inset: 0 } : { transformOrigin: 'center center' }) }}>
       <PhoneFrame bare={fullscreen}>
         {/* The app no longer waits for a Bible to exist. This was `Bible.loaded ? <the entire app> :
             <EmptyState/>`, so a failed or not-yet-finished module download cost the member Today, Community,
@@ -3187,7 +3194,7 @@ function App() {
                       )}
                     </div>
                   </div>
-                ) : tab === 'read' && readView === 'bible' ? (
+                ) : readerShown ? (
                   <div style={{ flex: 1, display: 'flex', minWidth: 0, background: 'var(--paper)' }}>
                     <div style={{ flex: 1, display: 'flex', justifyContent: 'center', minWidth: 0, borderRight: '1px solid var(--line)' }}>
                       <div style={{ position: 'relative', width: '100%', maxWidth: 760 }}>{screens.read}</div>
@@ -3199,8 +3206,8 @@ function App() {
                     </div>
                   </div>
                 ) : (
-                  <div style={{ flex: 1, display: 'flex', justifyContent: 'flex-start', minWidth: 0, background: 'var(--paper)' }}>
-                    <div style={{ position: 'relative', width: '100%', maxWidth: 920, borderRight: '1px solid var(--line)' }}>{screens[tab]}</div>
+                  <div style={{ flex: 1, display: 'flex', justifyContent: 'center', minWidth: 0, background: 'var(--paper)' }}>
+                    <div style={{ position: 'relative', width: '100%', maxWidth: (tab === 'today' || tab === 'library') ? 1180 : 920 }}>{screens[tab]}</div>
                   </div>
                 )}
                 </div>
@@ -3231,7 +3238,7 @@ function App() {
             <CollectionView coll={collection} open={!!collection} onClose={() => setCollection(null)} ctx={ctx} />
             <BookReader book={book} open={!!book} onClose={() => setBook(null)} ctx={ctx} />
             <VideoPlayer video={video} open={!!video} onClose={() => setVideo(null)} ctx={ctx} />
-            <WordStudySheet id={wordOv} open={!!wordOv && !(desktop && tab === 'read' && readView === 'bible')} onClose={() => setWordOv(null)} />
+            <WordStudySheet id={wordOv} open={!!wordOv && !(desktop && readerShown)} onClose={() => setWordOv(null)} />
             <ConcordanceIndex open={concord} onClose={() => setConcord(false)} ctx={ctx} />
             <AllUsesView id={allUses} open={!!allUses} onClose={() => setAllUses(null)} ctx={ctx} />
             <NotificationsScreen open={notif} onClose={() => setNotif(false)} ctx={ctx} />
