@@ -197,11 +197,6 @@
   .card h3 { margin: 0 0 6px; font-size: 1rem; font-weight: 800; }
   .card p { margin: 0; font-size: 15px; line-height: 1.6; color: var(--ink-2); }
   .section-title { text-align: center; margin: 72px 0 0; }
-  .gallery { display: flex; flex-wrap: wrap; justify-content: center; gap: 28px; margin: 28px 0 8px; }
-  .gallery figure { margin: 0; text-align: center; }
-  .gallery .phone-embed { width: 200px; height: 406px; border-radius: 30px; box-shadow: 0 24px 44px rgba(40,30,20,.28), 0 0 0 1px rgba(0,0,0,.4); }
-  .gallery .phone-embed img { width: 200px; height: 406px; border-radius: 30px; }
-  .gallery figcaption { margin-top: 12px; font-size: 14px; font-weight: 600; color: var(--ink-3); }
   @media (max-width: 760px) {
     .row { grid-template-columns: 1fr; gap: 28px; margin-top: 48px; }
     .row.flip .phone-stage { order: 0; }
@@ -236,7 +231,7 @@
   </div>
 
   <section class="row">
-    <div class="phone-stage"><div class="phone-embed"><img src="sb-bible.png" alt="The Bible reader showing John 1 in the Berean Standard Bible, with book, chapter and translation selectors" width="270" height="548" loading="lazy" decoding="async"></div></div>
+    <div class="phone-stage"><div class="phone-embed"><img src="sb-bible.webp" alt="The Bible reader showing John 2 in the Berean Standard Bible, with book, chapter and translation selectors" width="270" height="548" loading="lazy" decoding="async"></div></div>
     <div>
       <h2>A complete Bible, with or without internet</h2>
       <p>Read anywhere, even with no internet. The first time you open the app, a clear modern translation, the Berean Standard Bible, sets itself up. Nothing to buy, nothing to sign up for.</p>
@@ -249,7 +244,7 @@
   </section>
 
   <section class="row flip">
-    <div class="phone-stage"><div class="phone-embed"><img src="sb-plans.png" alt="The Reading Plans screen, with The Gospel of John plan and a Begin button" width="270" height="548" loading="lazy" decoding="async"></div></div>
+    <div class="phone-stage"><div class="phone-embed"><img src="sb-plans.webp" alt="The Reading Plans screen, browsing a grid of reading plans shared by a church, each with a Start plan button" width="270" height="548" loading="lazy" decoding="async"></div></div>
     <div>
       <h2>Reading plans, a little every day</h2>
       <p>Pick a plan and each day shows your next reading. Tick it off as you go; your progress is saved on your phone. Open the app each day for a quiet reading streak &mdash; a gentle nudge, never a guilt-trip.</p>
@@ -257,7 +252,7 @@
   </section>
 
   <section class="row">
-    <div class="phone-stage"><div class="phone-embed"><img src="sb-devotionals.png" alt="The Devotionals tab showing a church devotional series" width="270" height="548" loading="lazy" decoding="async"></div></div>
+    <div class="phone-stage"><div class="phone-embed"><img src="sb-devotionals.webp" alt="The Devotionals tab showing the devotional A Year in the Word" width="270" height="548" loading="lazy" decoding="async"></div></div>
     <div>
       <h2>Devotionals from your church</h2>
       <p>Devotionals and reading plans your church shares appear in the Plans tab, alongside the plans that come with the app.</p>
@@ -275,14 +270,13 @@
   </div>
 
   <h2 class="section-title">Then the rest of church life</h2>
-  <div class="intro">
-    <p style="margin-top:14px">The same app is how you live the rest of your church&rsquo;s week: your groups, prayer requests, serving rotas, care for someone in need, giving, and the events in the calendar. The Bible stays at the centre, with your church around it. You do not need a second app, an email address or a password to join in. Your church holds all of it, not a company in the middle.</p>
-  </div>
-  <div class="gallery">
-    <figure><div class="phone-embed"><img src="sb-prayer.png" alt="The prayer screen" width="200" height="406" loading="lazy" decoding="async"></div><figcaption>Prayer</figcaption></figure>
-    <figure><div class="phone-embed"><img src="sb-serving.png" alt="The serving screen" width="200" height="406" loading="lazy" decoding="async"></div><figcaption>Serving</figcaption></figure>
-    <figure><div class="phone-embed"><img src="sb-events.png" alt="The events screen" width="200" height="406" loading="lazy" decoding="async"></div><figcaption>Events</figcaption></figure>
-  </div>
+  <section class="row flip">
+    <div class="phone-stage"><div class="phone-embed"><img src="sb-today.webp" alt="The Today home screen: a What&rsquo;s happening card, a Your church is reading banner, and the Verse of the Day" width="270" height="548" loading="lazy" decoding="async"></div></div>
+    <div>
+      <p>The same app is how you live the rest of your church&rsquo;s week: your groups, prayer requests, serving rotas, care for someone in need, giving, and the events in the calendar. The Bible stays at the centre, with your church around it.</p>
+      <p>You do not need a second app, an email address or a password to join in. Your church holds all of it, not a company in the middle.</p>
+    </div>
+  </section>
   <div class="intro">
     <p>Your church decides what it turns on. The Bible works on its own, straight away; to join your church you will need their invite link or code.</p>
     <div class="cta">
