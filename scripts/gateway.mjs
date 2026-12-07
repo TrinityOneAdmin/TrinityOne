@@ -4244,8 +4244,28 @@ function displayName(pubkey) {
 // fire a closed-app push for a new chat message: 1:1 DMs (to the recipient) and broadcast/announcement
 // posts (to every member). Ordinary group chatter is intentionally NOT pushed — the in-app Community
 // dot already covers it; only personal DMs and church announcements escalate to a phone notification.
-function maybePushMessage(evt) {
+const WRAP_PUSH = process.env.RELAY_WRAP_PUSH === '1';   // see maybePushMessage: the 1059 server push is off while kind-4 still pushes
+function maybePushMessage(evt, authedHex) {
   try {
+    // NIP-17 GIFT WRAP (1059). The wrap's author is a RANDOM one-time key and its only readable fact is the p-tag, so there is
+    // nothing to name: no sender, no `dm=<key>` deep link (it would be garbage), no sender-derived tag. The push is the same
+    // generic words the kind-4 push uses, to the p-tag recipient, landing on the plain chat tab.
+    //   * SELF-COPY: every message also wraps a copy to the SENDER. The relay cannot tell that from a real wrap by the event
+    //     alone, but the connection that published it is NIP-42-authed as the sender: authed === recipient means "I am
+    //     writing to myself", which must never ring my own phone. Unauthed (no authedHex) pushes anyway: fail toward notify.
+    //   * Only reached from the accept/store path (the call site is after store.put and the refusals, incl. the minor<->adult
+    //     R1 write gate and the rate limit). A synced/imported wrap never passes through here, so it never pushes.
+    //   * PHASE 1: OFF BY DEFAULT. Every message still carries its kind-4 twin, which pushes (below). Pushing the wrap as well
+    //     would ring the phone twice per message, and the relay cannot coalesce them (it cannot tell a wrap's sender, so the tags
+    //     differ). Set RELAY_WRAP_PUSH=1 when kind-4 retires; this branch is then the only notification.
+    if (evt.kind === 1059) {
+      if (!WRAP_PUSH) return;
+      const target = wrapRecipientHex(evt);
+      if (!target) return;
+      if (authedHex && String(authedHex).toLowerCase() === target) return;
+      pushTo(target, { title: 'New message', body: 'You have a new direct message', url: '/?tab=chat', tag: 'dm-wrap-' + target.slice(0, 8) }, 'dm');
+      return;
+    }
     if (evt.kind === 4) {                                          // NIP-04 direct message (content encrypted)
       const target = (evt.tags.find(t => t[0] === 'p') || [])[1];
       if (!target || target === evt.pubkey) return;               // needs a distinct recipient
@@ -4480,7 +4500,30 @@ function dmLabelShared(e, cp, isIn) {
   if (peer && CHURCH_PUBS.has(peer)) return cp === peer && isIn(e.pubkey, peer);
   return !!peer && isIn(e.pubkey, cp) && isIn(peer, cp);
 }
+// NIP-17 gift wrap (kind 1059): the author is a RANDOM one-time key and says nothing about who sent it, so a wrap is
+// filed by its RECIPIENT ALONE -- the church(es) of the p-tag, the smallest pubkey if several, '' if no church claims
+// them (not synced; acceptable). It never reads the author, and a ['church',..] tag on a wrap is never honoured.
+const WRAP_SENDER_RATE = parseInt(process.env.RELAY_WRAP_SENDER_RATE, 10) || 60;   // wraps per authed identity per minute
+const WRAP_PAIR_RATE = parseInt(process.env.RELAY_WRAP_PAIR_RATE, 10) || 30;         // ... to any ONE recipient per minute
+const WRAP_RECIPIENT_CAP = parseInt(process.env.RELAY_WRAP_RECIPIENT_CAP, 10) || 200; // stored wraps held per recipient
+const _wrapHits = new Map();
+function wrapRecipientHex(e) { const pt = (e.tags || []).find(t => t[0] === 'p' && t[1]); return pt ? (toHexPub(pt[1]) || '') : ''; }
+function wrapRateOk(sender, rcpt) {
+  const t = Date.now(), cut = t - 60000;
+  if (_wrapHits.size > 5000) for (const [k, v] of _wrapHits) if (!v.length || v[v.length - 1] < cut) _wrapHits.delete(k);
+  const hit = (k, lim) => { let v = _wrapHits.get(k) || []; v = v.filter(x => x >= cut); _wrapHits.set(k, v); return v.length < lim; };
+  if (!hit('s:' + sender, WRAP_SENDER_RATE) || !hit('p:' + sender + '>' + rcpt, WRAP_PAIR_RATE)) return false;
+  _wrapHits.get('s:' + sender).push(t); _wrapHits.get('p:' + sender + '>' + rcpt).push(t);
+  return true;
+}
+function wrapChurch(e) {
+  const peer = dmPeer(e);
+  if (!peer) return '';
+  if (CHURCH_PUBS.has(peer)) return peer;
+  return churchesOf(peer).slice().sort()[0] || '';
+}
 function resolveChurch(e) {
+  if (e.kind === 1059) return wrapChurch(e);   // BEFORE isPersonDm and the church-tag branch: the author is meaningless for a wrap
   // (b) RUNS BEFORE THE HONOURED ['church'] TAG (stress 2026-10-27, label-adversarial 8a). No shipped client puts a
   // church tag on a kind 4 or an ungrouped kind 7, so the tag branch below could only ever be reached here by a
   // modified client filing a DM under any church IT belongs to, into the backup and box of a church the peer is not in.
@@ -4519,7 +4562,7 @@ function resolveChurch(e) {
 }
 // Rows whose label the startup relabel re-examines (see store.relabel): DMs, ungrouped reactions, church-suffixed docs.
 const RELABEL_D_PREFIXES = CP_SUFFIXED_D;
-const relabelTarget = (e) => e.kind === 4 || (e.kind === 7 && !gidOf(e)) || (e.kind === 30078 && CP_SUFFIXED_D.some(p => dtag(e).startsWith(p)));
+const relabelTarget = (e) => e.kind === 4 || e.kind === 1059 || (e.kind === 7 && !gidOf(e)) || (e.kind === 30078 && CP_SUFFIXED_D.some(p => dtag(e).startsWith(p)));
 // (re)build all in-memory church/member/group/care maps from the stored kind-30078 structure docs, oldest-first.
 // Run at startup and after a restore/clone import so the imported church's membership + groups take effect at once.
 let _hydrating = false;
@@ -5377,7 +5420,10 @@ function netDocWriteOk(e, d) {
   if (!isKey && !store.hasDoc(e.pubkey, d) && store.countDocsByAuthor(e.pubkey, [NETANN_D, NETEVENT_D]) >= NETCONTENT_CAP) { _lastRefusalDocCap = true; return false; }
   return true;
 }
-function accept(e) {
+// `authed` = the NIP-42-proven pubkey of the CONNECTION the event arrived on (ws._auth), or null. Only the kind-1059
+// gate reads it (a gift wrap's author is a random one-time key, so e.pubkey says nothing about who sent it).
+// Callers (rule 2): exactly ONE — the websocket EVENT handler. /import and relay sync call store.put() directly.
+function accept(e, authed = null) {
   _lastRefusalDocCap = false;
   _lastRefusalTooBig = false;
   // AN UNCONFIGURED BOX HOLDS NOBODY'S DATA, SO IT ACCEPTS NOBODY'S.
@@ -6396,7 +6442,24 @@ function accept(e) {
     return true;
   }
   if (k === 7) return isMember;                                // reactions
-  if (k === 1059 || k === 1060) return false;                 // sealed/gift-wrapped DMs (NIP-17) are unused by this app; block them so they can't route around the kind-4 minor↔adult safeguarding gate. Re-enable with the same gate applied if NIP-17 is ever adopted.
+  if (k === 1060) return false;                               // NIP-17 seals are never sent bare; only the 1059 wrap travels.
+  if (k === 1059) {   // NIP-17 gift wrap — ADULT↔ADULT ONLY (docs/design/nip17-giftwrap-PHASE1-plan-2026-12-05.md C5/R1)
+    // A wrap's author is a random one-time key, so e.pubkey (and the `isMember` above, which asks about it) means
+    // nothing here: the sender is the CONNECTION's NIP-42 identity, and the church is the RECIPIENT's. Fail closed
+    // on every doubt: no auth, no recipient, a recipient no church claims, or a sender outside that church.
+    if (!authed) return false;
+    const _wt = (e.tags.find(t => t[0] === 'p') || [])[1];
+    const _wh = _wt ? (toHexPub(_wt) || '') : '';
+    if (!_wh) return false;
+    const _wcps = CHURCH_PUBS.has(_wh) ? [_wh] : churchesOf(_wh);
+    if (!_wcps.length) return false;
+    // same notion of "member" as kind-4's isMember (a church key, or an effective member), scoped to the recipient's church
+    if (!_wcps.some(cp => (CHURCH_PUBS.has(authed) && authed === cp) || (MEMBERS.has(authed) && memberIn(authed, cp)))) return false;
+    // Minors keep to kind-4, whose read-gate safeguard is load-bearing: a wrap is refused if EITHER end is a minor anywhere.
+    if (minorGoverningChurches(authed).length || minorGoverningChurches(_wh).length) return false;
+    if (dmBlockedBetween(authed, _wh)) return false;
+    return true;
+  }
   return isMember;                                               // anything else: members only
 }
 // read-gate (NIP-42): an invite-only group's messages are served only to a connection that has proven
@@ -6483,6 +6546,13 @@ function dmBlockedBetween(a, b) {
   return false;
 }
 function canRead(e, authed) {
+  if (e.kind === 1059) {   // NIP-17 gift wrap: its envelope is the p-tag recipient and nothing else. Recipient-only; never to a minor recipient (they use kind-4).
+    const _rt = (e.tags.find(t => t[0] === 'p') || [])[1];
+    const _rh = _rt ? (toHexPub(_rt) || '') : '';
+    if (!authed || !_rh || authed !== _rh) return false;
+    if (minorGoverningChurches(_rh).length) return false;
+    return true;
+  }
   if (e.kind === 4) {
     const target = (e.tags.find(t => t[0] === 'p') || [])[1];
     const targetHex = target ? (toHexPub(target) || target) : '';
@@ -11234,7 +11304,7 @@ wss.on('connection', (ws, req) => {
       // comes from a build that predates self-naming ids, and the generic "not a member or not permitted"
       // sends that person off to check their connection when the truth is their app is too old. This is the
       // one screen where a misleading failure is least acceptable: somebody asking for help.
-      if (!accept(evt)) {
+      if (!accept(evt, ws._auth)) {
         // `|| ''` — dtag() returns undefined for a validly-signed 1-element ["d"] tag, which nostr-tools
         // permits. A blocked member's event is refused before `d` is ever read, so this line was the first to
         // touch it: .startsWith on undefined threw, the process-level handler swallowed it, and the sender got
@@ -11266,6 +11336,13 @@ wss.on('connection', (ws, req) => {
           : _tooBig ? 'blocked: that receipt image is too large — please attach a smaller photo'
           : _docCap ? 'rate-limited: document limit reached — please contact a steward'
           : 'blocked: not a member or not permitted for this group']));
+        return;
+      }
+      // NIP-17 gift-wrap flood control (finding 8). The stored wrap carries no sender, so the sender is limited HERE, on the
+      // NIP-42 identity of the connection, per minute: in total, and per recipient.
+      if (evt.kind === 1059 && !wrapRateOk(ws._auth, wrapRecipientHex(evt))) {
+        rejectLog(evt, ws, 'gift-wrap rate limit');
+        ws.send(JSON.stringify(['OK', evt.id, false, 'rate-limited: too many private messages — try again in a moment']));
         return;
       }
       // was this pubkey ALREADY a known member of the church it's posting to? MEMBER_DOCS is rebuilt from stored
@@ -11327,10 +11404,11 @@ wss.on('connection', (ws, req) => {
       // permanent meant a cheap phone with no NTP failed to send EVERY message instead of every message landing a
       // minute later — the first audience, exactly. `error:` is NIP-01's catch-all and reads as transient.
       if (putRes === 'future') { ws.send(JSON.stringify(['OK', evt.id, false, 'error: timestamp is too far in the future — check this device’s clock'])); return; }
+      if (evt.kind === 1059) { const _rh = wrapRecipientHex(evt); if (_rh) { try { store.capWrapsForRecipient([_rh, npubEncode(_rh)], WRAP_RECIPIENT_CAP); } catch (e) {} } }   // per-recipient cap, oldest-received out first
       if (++_putsSinceCull >= 256) { _putsSinceCull = 0; store.cull(); }   // E6: throttle the GROUP BY cull off the per-event hot path (was every stored event)
       maybePush(evt);   // notify the targeted member if this is a serving request
       maybePushJoin(evt, wasMember);   // notify the steward's phone if this is a fresh church join
-      maybePushMessage(evt);   // notify on a new DM (recipient) or church announcement (members)
+      maybePushMessage(evt, ws._auth);   // notify on a new DM (recipient) or church announcement (members)
       maybePushSermon(evt);    // notify members when the church features a new sermon (video/audio)
       maybePushCancel(evt, wasEvent);   // notify an event's own audience when the church cancels it
       maybePushSafety(evt);    // safety check: alert members on open, nudge the creator on responses
@@ -11406,7 +11484,12 @@ wss.on('connection', (ws, req) => {
       // asking for keys, who need to be signed in to use the answer anyway. The EOSE is not held (as for
       // wantsSafetyD): nothing was withheld, so the empty answer is not a lie.
       const wantsKeyD = !ws._auth && filters.some(f => (f['#d'] || []).some(d => typeof d === 'string' && KEY_ENVELOPE_D.some(p => d.startsWith(p))));
-      if (wantsInvite || wantsSafeguard || wantsSafetyD || wantsKeyD) { try { ws.send(JSON.stringify(['AUTH', ws._challenge])); } catch {} }   // safeguarding: challenge so a member's client auths + gets the lists (AUTH-success re-delivers)
+      // NIP-17 GIFT WRAPS (kind 1059) ARE ASKED FOR BY KIND, and the relay refuses a 1059 publish from an unauthed
+      // socket. Without this, a member's FIRST-EVER DM (empty inbox: nothing to withhold) is never challenged, so
+      // the sender could never auth to publish its wrap. Same shape as wantsKeyD: canRead is untouched, so this
+      // changes who is ASKED to sign in, never who is SERVED; the EOSE is not held (nothing was withheld).
+      const wantsWrap = !ws._auth && filters.some(f => Array.isArray(f.kinds) && f.kinds.includes(1059));
+      if (wantsInvite || wantsSafeguard || wantsSafetyD || wantsKeyD || wantsWrap) { try { ws.send(JSON.stringify(['AUTH', ws._challenge])); } catch {} }   // safeguarding: challenge so a member's client auths + gets the lists (AUTH-success re-delivers)
       // NIP-01's `limit` is per-filter. Taking the MAX across the merged union meant a REQ mixing one limited
       // and one unlimited filter was bounded only by the 5,000 default — the shipped client sends two
       // 1000-limit DM filters and could receive 1000 total instead of 1000+1000. Sum the declared limits so a

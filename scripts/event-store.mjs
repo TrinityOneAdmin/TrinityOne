@@ -132,7 +132,14 @@ export function openStore(dbPath, { maxEvents = 20000 } = {}) {
   const ins     = db.prepare('INSERT OR REPLACE INTO events (id,pubkey,kind,created_at,dtag,church,repl,structured,raw) VALUES (?,?,?,?,?,?,?,?,?)');
   const qCount  = db.prepare('SELECT COUNT(*) AS n FROM events');
   const qOverBudget      = db.prepare('SELECT church, COUNT(*) AS n FROM events WHERE structured = 0 GROUP BY church HAVING n > ?');
-  const cullOldForChurch = db.prepare('DELETE FROM events WHERE id IN (SELECT id FROM events WHERE structured = 0 AND church = ? ORDER BY created_at ASC LIMIT ?)');
+  // NIP-17 gift wraps (kind 1059) are NOT culled by created_at: a wrap carries a RANDOMISED, up-to-2-days back-dated
+  // created_at, so by that clock it looks older than it is and would be evicted before genuinely-older events. Every
+  // other ephemeral kind keeps the created_at order; wraps are culled in RECEIVED order (implicit rowid: `events` is a
+  // rowid table with a TEXT primary key, so rowid is a separate insertion counter and INSERT OR REPLACE of a fresh
+  // wrap id takes a new, larger one -- no schema change).
+  const cullOldForChurch = db.prepare('DELETE FROM events WHERE id IN (SELECT id FROM events WHERE structured = 0 AND kind != 1059 AND church = ? ORDER BY created_at ASC LIMIT ?)');
+  const qWrapCount       = db.prepare('SELECT COUNT(*) AS n FROM events WHERE structured = 0 AND kind = 1059 AND church = ?');
+  const cullWrapsForChurch = db.prepare('DELETE FROM events WHERE id IN (SELECT id FROM events WHERE structured = 0 AND kind = 1059 AND church = ? ORDER BY rowid ASC LIMIT ?)');
   const updChurch        = db.prepare('UPDATE events SET church = ? WHERE id = ?');
   const qUnattributed    = db.prepare("SELECT id, raw FROM events WHERE church = ''");
 
@@ -339,10 +346,31 @@ export function openStore(dbPath, { maxEvents = 20000 } = {}) {
   // church — including the '' shared bucket for unattributed DMs/reactions — keeps only its newest
   // `maxEvents` EPHEMERAL events (chat/DMs/reactions). So a chatty church can't age out a quiet church's
   // chat; each church gets its own guaranteed budget. (maxEvents is now the PER-CHURCH ephemeral budget.)
+  // A church's wraps are held to a pool of floor(maxEvents/4) (min 1), evicted oldest-RECEIVED first, so a flood of
+  // wraps cannot push out its chat; past that the budget is met from the other ephemeral kinds by created_at, and
+  // only if those run out from wraps again (still received order).
   function cull() {
     let culled = 0;
-    for (const row of qOverBudget.all(maxEvents)) { const over = row.n - maxEvents; cullOldForChurch.run(row.church, over); culled += over; }
+    const wrapPool = Math.max(1, Math.floor(maxEvents / 4));
+    for (const row of qOverBudget.all(maxEvents)) {
+      let over = row.n - maxEvents;
+      const nw = qWrapCount.get(row.church).n;
+      if (nw > wrapPool) { const k = Math.min(nw - wrapPool, over); const r = cullWrapsForChurch.run(row.church, k); over -= r.changes; culled += r.changes; }
+      if (over > 0) { const r = cullOldForChurch.run(row.church, over); over -= r.changes; culled += r.changes; }
+      if (over > 0) { const r = cullWrapsForChurch.run(row.church, over); culled += r.changes; }
+    }
     return culled;
+  }
+
+  // Per-RECIPIENT cap on stored wraps (the stored wrap has no sender to cap by). Evicts the recipient's oldest-RECEIVED
+  // wraps beyond `cap` (so a flood can only displace that recipient's own earlier wraps, never another person's or the
+  // church's chat, and a new message is never refused). `ptags` = the spellings of the recipient (hex + npub).
+  function capWrapsForRecipient(ptags, cap) {
+    const ph = ptags.map(() => '?').join(',');
+    const sel = `SELECT id FROM events WHERE kind = 1059 AND EXISTS (SELECT 1 FROM json_each(events.raw, '$.tags') t WHERE json_extract(t.value, '$[0]') = 'p' AND json_extract(t.value, '$[1]') IN (${ph})) ORDER BY rowid DESC LIMIT -1 OFFSET ?`;
+    const ids = db.prepare(sel).all(...ptags, cap).map(r => r.id);
+    for (const id of ids) delById.run(id);
+    return ids.length;
   }
 
   // re-resolve the church column for events stored without one (migrated chat, or events stored before the
@@ -377,7 +405,7 @@ export function openStore(dbPath, { maxEvents = 20000 } = {}) {
       ranges.push('(dtag >= ? AND dtag < ?)'); args.push(p, p.slice(0, -1) + String.fromCharCode(last + 1));
     }
     const arm = unbounded ? ' OR kind = 30078' : ranges.length ? ' OR (kind = 30078 AND (' + ranges.join(' OR ') + '))' : '';
-    const q = db.prepare('SELECT id, kind, dtag, church, raw FROM events WHERE kind IN (4, 7)' + arm);
+    const q = db.prepare('SELECT id, kind, dtag, church, raw FROM events WHERE kind IN (4, 7, 1059)' + arm);
     txBegin();
     try {
       for (const r of q.all(...(unbounded ? [] : args))) {
@@ -467,5 +495,5 @@ export function openStore(dbPath, { maxEvents = 20000 } = {}) {
   // up to here is held" must call this first, or the cursor can outlive the rows. PASSIVE never
   // waits for readers; it still syncs the WAL first. Returns {busy, log, checkpointed} or null on failure.
   const flushDurable = () => { try { const r = db.prepare('PRAGMA wal_checkpoint(PASSIVE)').get(); return { busy: r.busy, log: r.log, checkpointed: r.checkpointed }; } catch (e) { return null; } };
-  return { db, put, query, eachKind, count, countKind, countDocsByAuthor, hasDoc, countDeletions, authorsOfDoc, getMeta, setMeta, authorOf, del, applyDeletion, isDeleted, exportChurch, exportChurchSince, exportChurchPage, flushDurable, churchEventIds, syncEventsByIds, cull, reattribute, relabel, importAll, countChurchData, purgeChurch, activity, checkpoint, close: () => { try { checkpoint(); } catch (e) {} try { db.close(); } catch {} }, replKey, matchFilter };
+  return { db, put, query, eachKind, count, countKind, countDocsByAuthor, hasDoc, countDeletions, authorsOfDoc, getMeta, setMeta, authorOf, del, applyDeletion, isDeleted, exportChurch, exportChurchSince, exportChurchPage, flushDurable, churchEventIds, syncEventsByIds, cull, capWrapsForRecipient, reattribute, relabel, importAll, countChurchData, purgeChurch, activity, checkpoint, close: () => { try { checkpoint(); } catch (e) {} try { db.close(); } catch {} }, replKey, matchFilter };
 }

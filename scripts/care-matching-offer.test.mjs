@@ -193,6 +193,7 @@ test('ENGINE: Steward.sendDM puts the offer INSIDE the encrypted body (4th argum
   const fin = (sendSrc.match(/\b(finalizeEvent\d*)\(/) || [])[1];
   let sealed = null; const published = [];
   const scope = { sk: new Uint8Array(32).fill(7), pub: 'p'.repeat(64), NET: 'n', now: () => 5, _monotonic: (t) => t, _sOutLoad() {}, _sOutSave() {},
+    _nip59Rumor: () => null, _dmIdxNote: () => ({}), _sOutFlush: async () => {},   // NIP-17 console half off: this proves the kind-4 body (scripts/nip17-giftwrap-console.test.mjs proves the wraps)
     _sOutbox: [], _sOutPlain: new Map(), _dmEncrypt: (_sk, _p, body) => { sealed = body; return 'ct'; }, _dmWrap: stw._dmWrap,
     publish: async (e) => { published.push(e); return true; }, [fin]: (t) => ({ ...t, id: 'id' + published.length, sig: 's' }) };
   const proxy = new Proxy(scope, { has: (t, k) => (k in t) || !(k in globalThis), get: (t, k) => { if (k in t) return t[k]; if (k === Symbol.unscopables) return undefined; throw new ReferenceError('stub ' + String(k)); }, set: (t, k, v) => { t[k] = v; return true; } });
@@ -207,7 +208,7 @@ test('ENGINE: the REAL subscribeThread delivers m.careOffer (and null for an ord
   const pool = { subscribeMany: (_u, _f, h) => { handler = h; return { close() {} }; } };
   const W = { Fellowship: { relays: [] } };
   const subSrc = fnBody(FEL, 'subscribeThread(peerPub, onMsg) {', 'subscribeThread');
-  const lib = new Function('pool', 'window', 'pub', 'sk', '_dmDecrypt', '_netRelays', 'dmReadRelays', `return ({ ${felUnwrap}, ${subSrc} });`)(pool, W, ME, new Uint8Array(32), async (_s, _p, ct) => ct, (u) => u, () => []);
+  const lib = new Function('pool', 'window', 'pub', 'sk', '_dmDecrypt', '_netRelays', 'dmReadRelays', `const _dmIdxNote = () => ({}), _dmDeletedHas = () => false, _wrapSenderAllowed = async () => true;\nreturn ({ ${felUnwrap}, ${subSrc} });`)(pool, W, ME, new Uint8Array(32), async (_s, _p, ct) => ct, (u) => u, () => []);
   W.Fellowship._dmUnwrap = lib._dmUnwrap;
   const got = []; lib.subscribeThread(CHURCH, (m) => got.push(m));
   await handler.onevent({ id: 'o1', kind: 4, pubkey: CHURCH, tags: [], created_at: 1, content: fel._dmWrap('offer', null, { careOffer: { needId: 'n1', isoDate: '2026-10-20' } }) });

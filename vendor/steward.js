@@ -19841,6 +19841,124 @@ zoo`.split("\n");
     }
     return { text: body, replyTo: null, noReply: false, eventId: null, careOffer: null };
   };
+  var _W2D = 2 * 24 * 60 * 60;
+  var _wrapNow = () => Math.round(Date.now() / 1e3 - Math.random() * _W2D);
+  function _nip59Rumor(ev, mySk) {
+    const r = { created_at: Math.round(Date.now() / 1e3), content: "", tags: [], ...ev, pubkey: getPublicKey2(mySk) };
+    r.id = getEventHash2(r);
+    return r;
+  }
+  function _nip59Seal(rumor, mySk, toPub) {
+    return finalizeEvent2({ kind: 13, content: encrypt2(JSON.stringify(rumor), getConversationKey(mySk, toPub)), created_at: _wrapNow(), tags: [] }, mySk);
+  }
+  function _nip59Wrap(seal, toPub) {
+    const k = generateSecretKey2();
+    return finalizeEvent2({ kind: 1059, content: encrypt2(JSON.stringify(seal), getConversationKey(k, toPub)), created_at: _wrapNow(), tags: [["p", toPub]] }, k);
+  }
+  function _unwrapDM(mySk, wrap) {
+    try {
+      if (!wrap || wrap.kind !== 1059 || !verifyEvent2(wrap)) return null;
+      const seal = JSON.parse(decrypt3(wrap.content, getConversationKey(mySk, wrap.pubkey)));
+      if (!seal || seal.kind !== 13 || !verifyEvent2(seal)) return null;
+      const rumor = JSON.parse(decrypt3(seal.content, getConversationKey(mySk, seal.pubkey)));
+      if (!rumor || rumor.kind !== 14 && rumor.kind !== 7 || rumor.pubkey !== seal.pubkey) return null;
+      if (typeof rumor.content !== "string" || typeof rumor.created_at !== "number" || !Array.isArray(rumor.tags)) return null;
+      if (typeof rumor.id !== "string" || getEventHash2(rumor) !== rumor.id) return null;
+      return { rumor, seal };
+    } catch (e) {
+      return null;
+    }
+  }
+  var _dmIndex = /* @__PURE__ */ new Map();
+  function _dmIdxNote(cid, kind4Id) {
+    if (!cid) return null;
+    const cur = _dmIndex.get(cid) || { cid, kind4Id: null };
+    if (kind4Id) cur.kind4Id = kind4Id;
+    _dmIndex.set(cid, cur);
+    if (cur.kind4Id) _dmIndex.set(cur.kind4Id, cur);
+    if (_dmIndex.size > 6e3) {
+      let n = 0;
+      for (const k of _dmIndex.keys()) {
+        _dmIndex.delete(k);
+        if (++n >= 1e3) break;
+      }
+    }
+    return cur;
+  }
+  var WRAP_AUTH_WAIT_MS = 4e3;
+  async function _awaitWrapAuth() {
+    const rl = relays();
+    if (!rl.length) return false;
+    const ok = () => rl.some((u) => _keyReadAuthedOn(u));
+    if (ok()) return true;
+    let sub = null;
+    try {
+      sub = pool.subscribeMany(rl, [{ kinds: [1059], "#p": [pub], limit: 1 }], { onevent() {
+      }, oneose() {
+      } });
+    } catch (e) {
+    }
+    const t0 = Date.now();
+    while (!ok() && Date.now() - t0 < WRAP_AUTH_WAIT_MS) await new Promise((r) => setTimeout(r, 100));
+    try {
+      sub && sub.close();
+    } catch (e) {
+    }
+    return ok();
+  }
+  async function _publishWrap(evt) {
+    try {
+      await _waitForRegistration();
+    } catch (e) {
+    }
+    const targets = relays();
+    if (!targets.length) return { hold: true };
+    try {
+      await Promise.any(pool.publish(targets, evt).map((p) => p.then((v) => {
+        if (typeof v === "string" && v.startsWith("connection failure")) throw new Error(v);
+        return v;
+      })));
+      return { ok: true };
+    } catch (e) {
+      const errs = e && e.errors || [e];
+      const msgs = errs.map((x) => String(x && x.message || x || ""));
+      if (msgs.length && msgs.every((m) => /^auth-required/i.test(m) || /^connection failure/i.test(m))) return { hold: true };
+      if (msgs.some((m) => /^(blocked|invalid|restricted)/i.test(m))) return { permanent: true };
+      return {};
+    }
+  }
+  var _blkWrapCache = null;
+  async function _blockedWrapSet(cp) {
+    if (_blkWrapCache && _blkWrapCache.cp === cp && Date.now() - _blkWrapCache.at < 6e4) return _blkWrapCache.set;
+    let set = null;
+    try {
+      const evs = await pool.querySync(relays(), [{ kinds: [30078], authors: [cp], "#d": [BLOCKED_D + cp] }]);
+      let best = null;
+      for (const e of evs || []) {
+        if (e.pubkey !== cp || ((e.tags || []).find((t) => t[0] === "d") || [])[1] !== BLOCKED_D + cp) continue;
+        if (!best || (e.created_at || 0) > (best.created_at || 0)) best = e;
+      }
+      set = /* @__PURE__ */ new Set();
+      if (best) {
+        const o = JSON.parse(best.content || "{}");
+        for (const p of Array.isArray(o.pubkeys) ? o.pubkeys : []) set.add(String(p || "").toLowerCase());
+      }
+    } catch (e) {
+      set = null;
+    }
+    if (set) _blkWrapCache = { cp, at: Date.now(), set };
+    return set;
+  }
+  async function _wrapSenderAllowed(senderHex) {
+    const s = String(senderHex || "").toLowerCase();
+    if (!s || s === String(pub || "").toLowerCase()) return true;
+    try {
+      if (_localBlocked.has(s)) return false;
+    } catch (e) {
+    }
+    const set = await _blockedWrapSet(pub);
+    return !!set && !set.has(s);
+  }
   var _sOutKey = () => "trinityone.steward.outbox:" + (pub || "");
   var _sOutbox = [];
   var _sOutPlain = /* @__PURE__ */ new Map();
@@ -19874,14 +19992,38 @@ zoo`.split("\n");
     if (since < 0) return true;
     return since * 1e3 >= wait;
   }
-  async function _sOutFlush(ignoreBackoff) {
+  async function _sOutFlush(ignoreBackoff, only) {
     if (_sFlushing || !sk) return;
     _sOutLoad();
     if (!_sOutbox.length) return;
     _sFlushing = true;
     try {
-      for (const item of [..._sOutbox]) {
+      let wrapAuth = null;
+      const pass = [..._sOutbox].filter((o) => o && o.evt && (!only || only(o)));
+      for (const item of [...pass.filter((o) => !o.wrap), ...pass.filter((o) => o.wrap)]) {
         if (!_sOutDue(item, ignoreBackoff)) continue;
+        if (item.wrap) {
+          if (item.owner && item.owner !== pub) continue;
+          if (wrapAuth === null) wrapAuth = await _awaitWrapAuth();
+          if (!wrapAuth) continue;
+          let wr = {};
+          try {
+            wr = await _publishWrap(item.evt);
+          } catch (e) {
+            wr = {};
+          }
+          const wl = _sOutbox.find((o) => o && o.evt && o.evt.id === item.evt.id) || item;
+          if (wr.ok || wr.permanent) {
+            _sOutbox = _sOutbox.filter((o) => o.evt.id !== item.evt.id);
+            _sOutSave();
+          } else if (!wr.hold) {
+            wl.tries = (wl.tries || 0) + 1;
+            wl.lastTry = now();
+            if (wl.tries >= S_OUT_TRIES) _sOutbox = _sOutbox.filter((o) => o.evt.id !== item.evt.id);
+            _sOutSave();
+          }
+          continue;
+        }
         let r = false;
         try {
           r = await publish(item.evt);
@@ -26914,15 +27056,34 @@ zoo`.split("\n");
     // ---- direct messages: the church <-> a member (NIP-04 encrypted kind-4) ----
     async sendDM(peerHex, content, replyTo, meta) {
       if (!sk || !peerHex) return null;
+      const body = _dmWrap(content, replyTo, meta);
       let enc = "";
       try {
-        enc = _dmEncrypt(sk, peerHex, _dmWrap(content, replyTo, meta));
+        enc = _dmEncrypt(sk, peerHex, body);
       } catch {
         return null;
       }
-      const evt = finalizeEvent2(_monotonic({ kind: 4, created_at: now(), tags: [["p", peerHex], ["t", NET]], content: enc }), sk);
+      const tmpl = _monotonic({ kind: 4, created_at: now(), tags: [["p", peerHex], ["t", NET]], content: enc });
+      let rumor = null;
+      try {
+        rumor = _nip59Rumor({ kind: 14, created_at: tmpl.created_at, tags: [["p", peerHex]], content: body }, sk);
+      } catch (e) {
+        rumor = null;
+      }
+      const evt = finalizeEvent2(rumor ? { ...tmpl, tags: [...tmpl.tags, ["cid", rumor.id]] } : tmpl, sk);
       _sOutLoad();
       _sOutbox.push({ evt, peer: peerHex, at: now(), tries: 0 });
+      if (rumor) {
+        try {
+          for (const r2 of peerHex === pub ? [pub] : [peerHex, pub]) {
+            _sOutbox.push({ evt: _nip59Wrap(_nip59Seal(rumor, sk, r2), r2), peer: peerHex, wrap: true, owner: pub, twin: evt.id, at: now(), tries: 0 });
+          }
+          _dmIdxNote(rumor.id, evt.id);
+        } catch (e) {
+          console.warn("[steward] gift-wrap build failed (kind-4 unaffected)", e);
+          _sOutbox = _sOutbox.filter((o) => !(o && o.wrap && o.twin === evt.id));
+        }
+      }
       _sOutPlain.set(evt.id, content);
       _sOutSave();
       const r = await publish(evt);
@@ -26931,12 +27092,16 @@ zoo`.split("\n");
         _sOutPlain.delete(evt.id);
         _sOutSave();
       }
-      return r ? evt : { ...evt, _queued: true };
+      const out = r ? evt : { ...evt, _queued: true };
+      Object.defineProperty(out, "_wraps", { value: _sOutFlush(true, (o) => o.wrap && o.twin === evt.id).catch(() => {
+      }), enumerable: false });
+      return out;
     },
-    // What is still waiting to reach this member, so a thread can say so instead of looking delivered.
+    // What is still waiting to reach this member, so a thread can say so instead of looking delivered. ONE entry per composed
+    // message: the gift-wrap legs (`wrap`) are a second delivery of the same words and are never shown.
     outboxForPeer(peerHex) {
       _sOutLoad();
-      return _sOutbox.filter((o) => o.peer === peerHex).map((o) => ({
+      return _sOutbox.filter((o) => o.peer === peerHex && !o.wrap).map((o) => ({
         ...o.evt,
         _pending: !o.failed,
         _failed: !!o.failed,
@@ -26946,10 +27111,11 @@ zoo`.split("\n");
     },
     retryQueuedDM(id) {
       _sOutLoad();
-      const i3 = _sOutbox.find((o) => o.evt.id === id);
+      const i3 = _sOutbox.find((o) => !o.wrap && o.evt.id === id);
       if (i3) {
         i3.failed = false;
         i3.tries = 0;
+        for (const w of _sOutbox) if (w.wrap && w.twin === id) w.tries = 0;
         _sOutSave();
         _sOutFlush();
       }
@@ -26957,24 +27123,65 @@ zoo`.split("\n");
     },
     dropQueuedDM(id) {
       _sOutLoad();
-      _sOutbox = _sOutbox.filter((o) => o.evt.id !== id);
+      _sOutbox = _sOutbox.filter((o) => o.evt.id !== id && !(o.wrap && o.twin === id));
       _sOutPlain.delete(id);
       _sOutSave();
     },
     // the 1:1 thread with one member (decrypts both directions; carries kind-7 reactions per message)
     subscribeDMThread(peerHex, onMsgs) {
       const byId = /* @__PURE__ */ new Map();
+      const alias = /* @__PURE__ */ new Map();
       const rx = /* @__PURE__ */ new Map();
+      const cids = /* @__PURE__ */ new Set();
+      const k4ByCid = /* @__PURE__ */ new Map();
+      const seen = /* @__PURE__ */ new Set();
+      const keysOf = (m) => [m.id, m.cid, m.kind4Id, m.cid && k4ByCid.get(m.cid)].filter(Boolean);
       const attach = () => [...byId.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0)).map((m) => {
-        const r = rx.get(m.id);
-        const reactions = r ? [...r.values()].filter(Boolean) : [];
-        return { ...m, reactions, myReaction: r ? r.get(pub) || "" : "" };
+        const per = /* @__PURE__ */ new Map();
+        for (const k of keysOf(m)) {
+          const r = rx.get(k);
+          if (r) for (const [who, v] of r) {
+            const c = per.get(who);
+            if (!c || v.t >= c.t) per.set(who, v);
+          }
+        }
+        const mineR = per.get(pub);
+        return { ...m, reactions: [...per.values()].map((v) => v.e).filter(Boolean), myReaction: mineR ? mineR.e || "" : "" };
       });
       const emit = () => onMsgs(attach());
+      const foldRx = (tid, who, emoji, t) => {
+        let m = rx.get(tid);
+        if (!m) {
+          m = /* @__PURE__ */ new Map();
+          rx.set(tid, m);
+        }
+        const cur = m.get(who);
+        if (!cur || t >= cur.t) m.set(who, { e: emoji === "-" || emoji === "" ? "" : emoji, t });
+        emit();
+      };
       const take = async (e) => {
-        if (byId.has(e.id)) return;
+        if (seen.has(e.id)) return;
+        seen.add(e.id);
         const mine = e.pubkey === pub;
         const other = mine ? peerHex : e.pubkey;
+        const cid = (e.tags.find((t) => t[0] === "cid") || [])[1];
+        if (cid) {
+          _dmIdxNote(cid, e.id);
+          k4ByCid.set(cid, e.id);
+        } else _dmIdxNote(e.id, e.id);
+        if (cid) {
+          const k = e.pubkey + ":" + cid;
+          if (cids.has(k)) {
+            const ex = alias.get(cid);
+            if (ex && !ex.kind4Id) {
+              ex.kind4Id = e.id;
+              alias.set(e.id, ex);
+              emit();
+            }
+            return;
+          }
+          cids.add(k);
+        }
         let text = "", replyTo = null, undecryptable = false, noReply = false, eventId = null;
         try {
           const un = _dmUnwrap(await _dmDecrypt(sk, other, e.content));
@@ -26986,29 +27193,50 @@ zoo`.split("\n");
           text = "\u{1F512} (could not decrypt)";
           undecryptable = true;
         }
-        byId.set(e.id, { id: e.id, mine, text, replyTo, noReply, eventId, ts: e.created_at, undecryptable });
+        const m = { id: e.id, cid: cid || e.id, kind4Id: e.id, mine, text, replyTo, noReply, eventId, ts: e.created_at, undecryptable };
+        byId.set(m.id, m);
+        for (const x of keysOf(m)) alias.set(x, m);
+        emit();
+      };
+      const takeWrap = async (e) => {
+        if (seen.has(e.id)) return;
+        seen.add(e.id);
+        const u = _unwrapDM(sk, e);
+        if (!u) return;
+        const r = u.rumor, to = (r.tags.find((t) => t[0] === "p") || [])[1];
+        if (!(r.pubkey === peerHex && to === pub || r.pubkey === pub && to === peerHex)) return;
+        if (!await _wrapSenderAllowed(r.pubkey)) return;
+        const k = r.pubkey + ":" + r.id;
+        if (cids.has(k)) return;
+        cids.add(k);
+        if (r.kind === 7) {
+          const tid = (r.tags.find((t) => t[0] === "e") || [])[1];
+          if (tid) foldRx(tid, r.pubkey, r.content, r.created_at);
+          return;
+        }
+        const un = _dmUnwrap(r.content);
+        const idx = _dmIdxNote(r.id, null);
+        const m = { id: r.id, cid: r.id, kind4Id: idx.kind4Id || k4ByCid.get(r.id) || null, mine: r.pubkey === pub, text: un.text, replyTo: un.replyTo, noReply: !!un.noReply, eventId: un.eventId || null, ts: r.created_at, undecryptable: false };
+        byId.set(m.id, m);
+        for (const x of keysOf(m)) alias.set(x, m);
         emit();
       };
       const takeRx = (e) => {
         const tid = (e.tags.find((t) => t[0] === "e") || [])[1];
         if (!tid) return;
-        let m = rx.get(tid);
-        if (!m) {
-          m = /* @__PURE__ */ new Map();
-          rx.set(tid, m);
-        }
-        if (e.content === "-" || e.content === "") m.delete(e.pubkey);
-        else m.set(e.pubkey, e.content);
-        emit();
+        foldRx(tid, e.pubkey, e.content, e.created_at);
       };
       const sub = pool.subscribeMany(relays(), [
         { kinds: [4], authors: [pub], "#p": [peerHex] },
         { kinds: [4], authors: [peerHex], "#p": [pub] },
         { kinds: [7], authors: [pub], "#p": [peerHex] },
-        { kinds: [7], authors: [peerHex], "#p": [pub] }
+        { kinds: [7], authors: [peerHex], "#p": [pub] },
+        { kinds: [1059], "#p": [pub] }
+        // gift wraps to me (their messages, my own self-copies, wrapped reactions); the sender is hidden, so scoped after unwrap
       ], {
         onevent(e) {
           if (e.kind === 7) takeRx(e);
+          else if (e.kind === 1059) takeWrap(e);
           else take(e);
         },
         oneose() {
@@ -27022,11 +27250,37 @@ zoo`.split("\n");
         }
       };
     },
-    // react to a member's DM (NIP-25 kind-7). emoji '' or '-' retracts.
+    // react to a member's DM. A REACTION IS DOUBLE-SENT, like a message: (1) the BARE kind-7 (NIP-25, ['e', kind-4 id if known else cid],
+    // ['p', peer]) is the DELIVERY leg — best-effort, the only leg an old client reads; (2) a kind-7 RUMOR ['e', <cid>] sealed and wrapped
+    // to the peer AND to myself is the PRIVACY leg, queued as durable silent `wrap` legs in _sOutbox. The bare leg exposes no edge the
+    // message's own kind-4 twin has not already put on the relay (a reaction only targets a message in an existing thread); it retires
+    // with kind-4. The reader folds both legs into ONE reaction. msgId is whatever the screen holds: resolved through _dmIndex; an id
+    // with no known cid (an old kind-4 without a cid tag) is used as written. emoji '' or '-' retracts.
     async reactDM(peerHex, msgId, emoji) {
       if (!sk || !peerHex || !msgId) return null;
-      const evt = finalizeEvent2(_monotonic({ kind: 7, created_at: now(), tags: [["e", msgId], ["p", peerHex], ["t", NET], ["k", "4"]], content: emoji || "-" }), sk);
-      return publish(evt);
+      const ix = _dmIndex.get(msgId) || null;
+      const target = ix && ix.cid || msgId;
+      const evt = finalizeEvent2(_monotonic({ kind: 7, created_at: now(), tags: [["e", ix && ix.kind4Id || target], ["p", peerHex], ["t", NET], ["k", "4"]], content: emoji || "-" }), sk);
+      let rid = null;
+      try {
+        const rumor = _nip59Rumor({ kind: 7, created_at: evt.created_at, tags: [["e", target], ["p", peerHex], ["k", "14"]], content: emoji || "-" }, sk);
+        _sOutLoad();
+        for (const r of peerHex === pub ? [pub] : [peerHex, pub]) {
+          _sOutbox.push({ evt: _nip59Wrap(_nip59Seal(rumor, sk, r), r), peer: peerHex, wrap: true, owner: pub, twin: rumor.id, at: now(), tries: 0 });
+        }
+        rid = rumor.id;
+        _sOutSave();
+      } catch (e) {
+        console.warn("[steward] reactDM wrap build failed (the bare kind-7 still goes)", e);
+      }
+      const res = await publish(evt);
+      if (rid) {
+        try {
+          await _sOutFlush(true, (o) => o.wrap && o.twin === rid);
+        } catch (e) {
+        }
+      }
+      return res;
     },
     // list of members who have a DM thread with the church (most recent first)
     subscribeDMConvos(onConvos) {
@@ -27054,8 +27308,28 @@ zoo`.split("\n");
         }
       } catch {
       }
-      const sub = pool.subscribeMany(relays(), [{ kinds: [4], authors: [pub] }, { kinds: [4], "#p": [pub] }], {
+      const handleWrap = async (e) => {
+        const u = _unwrapDM(sk, e);
+        if (!u) return;
+        const r = u.rumor, to = (r.tags.find((t) => t[0] === "p") || [])[1];
+        if (r.kind !== 14) return;
+        if (!(r.pubkey === pub ? !!to : to === pub)) return;
+        if (!await _wrapSenderAllowed(r.pubkey)) return;
+        const peer = r.pubkey === pub ? to : r.pubkey;
+        if (!peer || peer === pub) return;
+        const prev = byPeer.get(peer);
+        if (!prev || r.created_at > prev.ts) {
+          byPeer.set(peer, { peer, npub: npubEncode(peer), ts: r.created_at });
+          emit();
+        }
+      };
+      const sub = pool.subscribeMany(relays(), [{ kinds: [4], authors: [pub] }, { kinds: [4], "#p": [pub] }, { kinds: [1059], "#p": [pub] }], {
         onevent(e) {
+          if (e.kind === 1059) {
+            handleWrap(e).catch(() => {
+            });
+            return;
+          }
           const mine = e.pubkey === pub;
           const peer = mine ? (e.tags.find((t) => t[0] === "p") || [])[1] : e.pubkey;
           if (!peer || peer === pub) return;

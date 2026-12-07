@@ -297,7 +297,7 @@ function memberThread(bodies, churchEvents = []) {
   let handler;
   const pool = { subscribeMany: (_u, _f, h) => { handler = h; return { close() {} }; } };
   const W = { Fellowship: { relays: [] } };
-  const lib = new Function('pool', 'window', 'pub', 'sk', '_dmDecrypt', '_netRelays', 'dmReadRelays', `return ({ ${felUnwrap}, ${subSrc} });`)(
+  const lib = new Function('pool', 'window', 'pub', 'sk', '_dmDecrypt', '_netRelays', 'dmReadRelays', `const _dmIdxNote = () => ({}), _dmDeletedHas = () => false, _wrapSenderAllowed = async () => true;\nreturn ({ ${felUnwrap}, ${subSrc} });`)(
     pool, W, ME, new Uint8Array(32), async (_sk, _p, ct) => ct, (u) => u, () => []);
   W.Fellowship._dmUnwrap = lib._dmUnwrap;
   const { React, draw } = hMiniReact();
@@ -380,6 +380,7 @@ test('ENGINE: Steward.sendDM wraps `meta` into the encrypted body (and a plain s
   assert.ok(fin, 're-anchor: sendDM no longer signs an event');
   let sealed = null; const published = [];
   const scope = { sk: new Uint8Array(32).fill(7), pub: 'p'.repeat(64), NET: 'n', now: () => 5, _monotonic: (t) => t, _sOutLoad() {}, _sOutSave() {},
+    _nip59Rumor: () => null, _dmIdxNote: () => ({}), _sOutFlush: async () => {},   // NIP-17 console half off: this proves the kind-4 body (scripts/nip17-giftwrap-console.test.mjs proves the wraps)
     _sOutbox: [], _sOutPlain: new Map(), _dmEncrypt: (_sk, _p, body) => { sealed = body; return 'ct'; }, _dmWrap: stw._dmWrap,
     publish: async (e) => { published.push(e); return true; }, [fin]: (t) => ({ ...t, id: 'id' + published.length, sig: 's' }) };
   const proxy = new Proxy(scope, { has: (t, k) => (k in t) || !(k in globalThis), get: (t, k) => { if (k in t) return t[k]; if (k === Symbol.unscopables) return undefined; throw new ReferenceError('stub ' + String(k)); }, set: (t, k, v) => { t[k] = v; return true; } });
@@ -447,8 +448,8 @@ async function consoleWindow(bodies, events, { stewards = ['c'.repeat(64)], from
   const { loadComponent } = await import('./console-component-rig.mjs');
   let handler;
   const pool = { subscribeMany: (_r, _f, h) => { handler = h; return { close() {} }; } };
-  const lib = new Function('pub', 'sk', 'pool', 'relays', '_dmDecrypt', '_dmUnwrap', `return ({ ${subDM} });`)(
-    'a'.repeat(64), new Uint8Array(32), pool, () => [], async (_s, _o, ct) => ct, stw._dmUnwrap);
+  const lib = new Function('pub', 'sk', 'pool', 'relays', '_dmDecrypt', '_dmUnwrap', '_dmIdxNote', '_unwrapDM', '_wrapSenderAllowed', `return ({ ${subDM} });`)(
+    'a'.repeat(64), new Uint8Array(32), pool, () => [], async (_s, _o, ct) => ct, stw._dmUnwrap, () => ({}), () => null, async () => true);   // NIP-17 console half stubbed: this file proves the kind-4 render path
   const { React, reset, flush } = miniReact();
   const Steward = { subscribeDMThread: lib.subscribeDMThread, sendDM: async () => ({}), reactDM() {}, outboxForPeer: () => [] };
   const Comp = await loadComponent('app/stew-dashboard.jsx', ['function stewDmAnnounceLabel(', 'function stewDmMayAnnounce(', 'function StewDmWindow('], {
