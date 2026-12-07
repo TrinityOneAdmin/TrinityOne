@@ -630,10 +630,11 @@ function App() {
   const [plan, setPlan] = useA(null);
   const [journal, setJournal] = useA(null);
   const [wordOv, setWordOv] = useA(null);
+  const [wordHist, setWordHist] = useA([]);   // ids the docked study has moved on from (derivation links push, Back pops)
   const [wordOvVerse, setWordOvVerse] = useA(null);   // { book, chap, v } where the word was tapped (the docked panel shows the original form)
   // desktop only: the member can hide the study pane; remembered on this device. Opening a word study shows it again.
   const [studyPanelOff, _setStudyOff] = useA(() => { try { return localStorage.getItem('trinityone.study-panel-off') === '1'; } catch { return false; } });
-  const setStudyPanelOff = (off) => { _setStudyOff(!!off); try { localStorage.setItem('trinityone.study-panel-off', off ? '1' : '0'); } catch {} };
+  const setStudyPanelOff = (off) => { if (off) { setWordOv(null); setWordOvVerse(null); setWordHist([]); } _setStudyOff(!!off); try { localStorage.setItem('trinityone.study-panel-off', off ? '1' : '0'); } catch {} };
   const [video, setVideo] = useA(null);
   const extraParam = new URLSearchParams(location.search).get('extra');  // 'notif' | 'listen'
   // BLOCKED => RESET TO "FOLLOW A CHURCH" (owner, 2026-10-14), not a dead-end banner. The signal is the engine's
@@ -2673,7 +2674,7 @@ function App() {
         window.TrinityAudio.play(mine, queue);
       } catch (e) { toast('Couldn’t load: ' + (e.message || 'error'), { error: true }); }
     },
-    openWord: (id, verse) => { setWordOvVerse(verse || null); setWordOv(id); if (studyPanelOff) setStudyPanelOff(false); },
+    openWord: (id, verse) => { setWordOvVerse(verse || null); setWordHist([]); setWordOv(id); if (studyPanelOff) setStudyPanelOff(false); },
     studyPanelOff, setStudyPanelOff,
     openConcordance: () => setConcord(true),
     openAllUses: (id) => setAllUses(id),
@@ -3141,6 +3142,12 @@ function App() {
   const resourcesOn = !(ctx.church && ctx.church.features && ctx.church.features.resources === false);
   const readerShown = tab === 'read' && (readView === 'bible' || !resourcesOn);
 
+  // A word study lives ONLY in the docked study panel (ctx.openWord is called from the desktop reader alone). When that panel goes away (another tab,
+  // the Plans list, a window under 900px) the study is dropped; it must never reappear as a sheet over something else.
+  useAE(() => { if (wordOv && !(desktop && readerShown)) { setWordOv(null); setWordOvVerse(null); setWordHist([]); } });
+  // the tapped verse belongs to the chapter it was tapped in: once the chapter changes the panel stops claiming it
+  useAE(() => { if (wordOvVerse && loc && (loc.book !== wordOvVerse.book || loc.chap !== wordOvVerse.chap)) setWordOvVerse(null); });
+
   const screens = {
     today: <TodayScreen ctx={ctx} />,
     // A missing Bible now costs you the READER, not the whole app. Until 2026-07-27 the entire product was
@@ -3201,11 +3208,12 @@ function App() {
                   </div>
                 ) : readerShown ? (
                   <div style={{ flex: 1, display: 'flex', minWidth: 0, background: 'var(--paper)' }}>
-                    <div style={{ flex: 1, display: 'flex', justifyContent: 'center', minWidth: 0, borderRight: (studyPanelOff && !wordOv) ? 'none' : '1px solid var(--line)' }}>
+                    <div style={{ flex: 1, display: 'flex', justifyContent: 'center', minWidth: 0, borderRight: studyPanelOff ? 'none' : '1px solid var(--line)' }}>
                       <div style={{ position: 'relative', width: '100%', maxWidth: 760 }}>{screens.read}</div>
                     </div>
-                    {(studyPanelOff && !wordOv) ? null : <div style={{ width: vw >= 1440 ? 380 : 320, flexShrink: 0, position: 'relative', background: 'var(--surface)' }}>
-                      {wordOv ? <WordStudySheet id={wordOv} verse={wordOvVerse} open={true} onClose={() => setWordOv(null)} docked />
+                    {studyPanelOff ? null : <div style={{ width: vw >= 1440 ? 380 : 320, flexShrink: 0, position: 'relative', background: 'var(--surface)' }}>
+                      {wordOv ? <WordStudySheet id={wordOv} verse={wordOvVerse} open={true} onClose={() => { setWordOv(null); setWordHist([]); }} docked
+                          onWord={(id) => { setWordHist(h => [...h, wordOv]); setWordOv(id); }} canBack={wordHist.length > 0} onBack={() => { setWordOv(wordHist[wordHist.length - 1]); setWordHist(h => h.slice(0, -1)); }} />
                         : loc ? <CommentaryPanel loc={loc} label={Bible.bookName(loc.book) + ' ' + loc.chap} open={true} onClose={() => {}} ctx={ctx} docked />
                         : null}
                     </div>}
@@ -3243,7 +3251,6 @@ function App() {
             <CollectionView coll={collection} open={!!collection} onClose={() => setCollection(null)} ctx={ctx} />
             <BookReader book={book} open={!!book} onClose={() => setBook(null)} ctx={ctx} />
             <VideoPlayer video={video} open={!!video} onClose={() => setVideo(null)} ctx={ctx} />
-            <WordStudySheet id={wordOv} open={!!wordOv && !(desktop && readerShown)} onClose={() => setWordOv(null)} />
             <ConcordanceIndex open={concord} onClose={() => setConcord(false)} ctx={ctx} />
             <AllUsesView id={allUses} open={!!allUses} onClose={() => setAllUses(null)} ctx={ctx} />
             <NotificationsScreen open={notif} onClose={() => setNotif(false)} ctx={ctx} />

@@ -30,9 +30,9 @@ const installTTB = a => a.ev(`(async () => { const r = await Bible.installFromBy
 // A REAL word tap. The shipped Bibles carry Strong's numbers only in MySword files, which the browser cannot install here, so the one seam is DATA:
 // Bible.getVerses for the second Bible (TTB) returns verse 1 with the engine's own Strong's markup (<sup class="st" data-s="G25">), exactly what
 // parseVerse emits. Everything after that is the shipped reader: the click lands on the rendered <sup>, VerseRow's handler routes it.
-const tapWord = async a => {
+const tapWord = async (a, sid = 'G25') => {
   assert.equal(await installTTB(a), true, 'the second Bible did not install');
-  await a.ev(`(() => { const g = Bible.getVerses; Bible.getVerses = (b, c, v) => { const r = g.call(Bible, b, c, v); return v === 'TTB' ? r.map(x => String(x.v) === '1' ? { ...x, html: x.html + ' love<sup class="st" data-s="G25">G25</sup>' } : x) : r; }; Bible.setActive('TTB'); })()`);
+  await a.ev(`(() => { const g = Bible.getVerses; Bible.getVerses = (b, c, v) => { const r = g.call(Bible, b, c, v); return v === 'TTB' ? r.map(x => String(x.v) === '1' ? { ...x, html: x.html + ' love<sup class="st" data-s="${sid}">${sid}</sup>' } : x) : r; }; Bible.setActive('TTB'); })()`);
   await a.waitFor(`document.querySelector('#rv-1 sup.st')`, 'a tappable Strong\'s number in the chapter', 20000);
   await a.ev(`(() => { const s = document.querySelector('#rv-1 sup.st'); s.setAttribute('data-t1-tapword', '1'); s.click(); })()`);
 };
@@ -240,7 +240,62 @@ test('phone guard: at 390px the Read screen has the same boxes as at the base co
   assert.deepEqual(here, base);
 });
 
-// ── the audit round: the toolbar never clips what it shows ──
+
+// ── the audit round: a docked word study lives only in the docked panel ─────────────────────────────────────────────────────────────────────────
+const wordLabels = (a, id = 'G25') => a.ev(`[...document.querySelectorAll('*')].filter(e => e.children.length === 0 && /^STRONG'S ${id}\\b/.test(e.textContent.trim())).length`);
+const clickBtn = (a, text) => a.ev(`(() => { const b = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(text)}); if (!b) return false; b.click(); return true; })()`);
+const PANEL_W = `(() => { let a = document.querySelector('[data-read-toolbar]') || document.querySelector('[data-read-bar]'); while (a) { if (getComputedStyle(a).flexGrow === '1' && a.querySelector('[data-read-bar]') && a.parentElement.children.length >= 1) return a.nextElementSibling ? Math.round(a.nextElementSibling.getBoundingClientRect().width) : 0; a = a.parentElement; } return -1; })()`;
+
+test('a docked word study never becomes a sheet elsewhere: leaving the reader for Today, for the Plans list, or narrowing under 900px leaves NO word-study view', { skip, timeout: 300000 }, async () => {
+  const a = await reader();
+  try {
+    await tapWord(a);
+    await sleep(600);
+    assert.equal(await wordLabels(a), 1, 'the docked study did not open');
+    assert.equal(await clickBtn(a, 'Plans'), true, 'no Plans tab');
+    await sleep(900);
+    assert.equal(await wordLabels(a), 0, 'switching the reader to Plans left a word-study sheet over it');
+    assert.equal(await clickBtn(a, 'Bible'), true);
+    await sleep(900);
+    assert.equal(await wordLabels(a), 0, 'the docked study came back by itself after Plans');
+    await tapWord(a);
+    await sleep(600);
+    assert.equal(await wordLabels(a), 1);
+    assert.equal(await clickBtn(a, 'Today'), true, 'no Today in the sidebar');
+    await sleep(900);
+    assert.equal(await wordLabels(a), 0, 'a word-study sheet popped over Today');
+    assert.equal(await clickBtn(a, 'Read'), true);
+    await sleep(1200);
+    await tapWord(a);
+    await sleep(600);
+    assert.equal(await wordLabels(a), 1);
+    await a.setSize(800);
+    await sleep(1200);
+    assert.equal(await wordLabels(a), 0, 'narrowing the window under 900px turned the docked study into a sheet');
+  } finally { a.close(); }
+});
+
+test('in the docked study a derivation reference ("from G25") is a link that opens that word, and Back returns to the first', { skip, timeout: 300000 }, async () => {
+  const a = await reader();
+  try {
+    await tapWord(a, 'G26');
+    await a.waitFor(`document.querySelector('[data-t1-tapword]')`, 'the tap');
+    await a.waitFor(`!Bible.lex('G26').missing && Bible.lex('G26').deriv`, 'the lexicon entry for G26 (derives from G25)', 40000);
+    await sleep(800);
+    assert.equal(await wordLabels(a, 'G26'), 1, 'G26 is not shown docked');
+    assert.equal(await a.ev(`[...document.querySelectorAll('span')].some(s => s.textContent === 'G25' && s.style.cursor === 'pointer')`), true, 'the derivation reference to G25 is plain text, not a link');
+    assert.equal(await a.ev(`!![...document.querySelectorAll('button[title="Back to the previous definition"]')].length`), false, 'a Back arrow before anything was followed');
+    await a.ev(`[...document.querySelectorAll('span')].find(s => s.textContent === 'G25' && s.style.cursor === 'pointer').click()`);
+    await sleep(700);
+    assert.equal(await wordLabels(a, 'G25'), 1, 'the link did not open G25');
+    assert.equal(await wordLabels(a, 'G26'), 0);
+    await a.ev(`document.querySelector('button[title="Back to the previous definition"]').click()`);
+    await sleep(700);
+    assert.equal(await wordLabels(a, 'G26'), 1, 'Back did not return to G26');
+    assert.equal(await a.ev(`!document.querySelector('button[title="Back to the previous definition"]')`), true, 'Back is still offered at the start of the history');
+  } finally { a.close(); }
+});
+
 for (const [width, name] of [[1280, 'Song of Solomon'], [1440, 'Song of Solomon'], [1280, '1 Thessalonians'], [1440, '1 Thessalonians']]) {
   test(`the toolbar never clips the book name or the version label: ${name} at ${width}`, { skip, timeout: 240000 }, async () => {
     const book = name === 'Song of Solomon' ? 22 : 52;
@@ -257,3 +312,54 @@ for (const [width, name] of [[1280, 'Song of Solomon'], [1440, 'Song of Solomon'
   });
 }
 
+test('the hide-study toggle hides the panel even while a word study is open, and its label matches', { skip, timeout: 240000 }, async () => {
+  const a = await reader();
+  try {
+    await tapWord(a);
+    await sleep(600);
+    assert.equal(await wordLabels(a), 1);
+    assert.equal(await a.ev(`tourKitFind('study').getAttribute('aria-label')`), 'Hide study panel');
+    await a.ev(`tourKitFind('study').click()`);
+    await sleep(600);
+    assert.equal(await a.ev(`tourKitFind('study').getAttribute('aria-label')`), 'Show study panel');
+    assert.equal(await wordLabels(a), 0, 'the panel is still showing the word study after Hide');
+    assert.equal(await a.ev(PANEL_W), 0, 'the study panel is still there');
+    await a.ev(`tourKitFind('study').click()`);
+    await sleep(600);
+    assert.equal(await a.ev(PANEL_W), 380, 'Show did not bring the panel back');
+  } finally { a.close(); }
+});
+
+test('the study toggle is kept in the two-row layout (1024): it hides and shows the docked panel', { skip, timeout: 240000 }, async () => {
+  const a = await reader({ width: 1024, ready: `document.querySelector('[data-read-bar]') && document.querySelector('#rv-1')` });
+  try {
+    assert.equal(await a.ev(`document.querySelector('[data-read-bar]').getAttribute('data-read-bar')`), 'two-row');
+    assert.equal(await a.ev(`!!tourKitFind('study') && tourKitFind('study').getBoundingClientRect().width > 0`), true, 'no study toggle in the two-row toolbar');
+    const w0 = await a.ev(PANEL_W);
+    assert.ok(w0 > 200, 'no panel to begin with: ' + w0);
+    await a.ev(`tourKitFind('study').click()`);
+    await sleep(600);
+    assert.equal(await a.ev(PANEL_W), 0, 'the two-row toggle did not hide the panel');
+    await a.ev(`tourKitFind('study').click()`);
+    await sleep(600);
+    assert.equal(await a.ev(PANEL_W), w0, 'the two-row toggle did not show it again');
+  } finally { a.close(); }
+});
+
+test('the docked word study shows the ORIGINAL-LANGUAGE form of the tapped verse (ctx.openWord keeps the verse), and drops it when the chapter changes', { skip, timeout: 300000 }, async () => {
+  const a = await reader();
+  try {
+    // a TWO-chapter Bible, so there is a chapter to move on to
+    assert.equal(await a.ev(`(async () => { const r = await Bible.installFromBytes(new TextEncoder().encode(${JSON.stringify(JOHN_USFM('TST') + '\\c 2\n\\v 1 Chapter two, verse one of the test Bible.\n')}), 'tst.usfm'); return !!(r && r.ok); })()`), true);
+    // the module seam: a Greek original for John 1:1 only, recording what the panel asked for
+    await a.ev(`(() => { window.__asked = []; Bible.hasOriginal = () => true; Bible.getOriginal = (b, c, v, lang, id) => { window.__asked.push([b, c, String(v), lang, id]); return b === 43 && c === 1 && String(v) === '1' ? [{ w: 'ἀγαπάω', t: 'agapao', m: '' }] : []; }; })()`);
+    await tapWord(a);
+    await sleep(800);
+    assert.equal(await a.ev(`!!document.querySelector('[data-testid="original-words"]') && /In this verse/.test(document.querySelector('[data-testid="original-words"]').textContent) && /ἀγαπάω/.test(document.querySelector('[data-testid="original-words"]').textContent)`), true, 'the docked study has no "In this verse" form');
+    assert.ok((await a.ev(`JSON.stringify(window.__asked)`)).includes('[43,1,"1","greek","G25"]'), 'the panel did not ask for the tapped verse: ' + await a.ev(`JSON.stringify(window.__asked)`));
+    assert.equal(await clickBtn(a, 'John 2'), true, 'no next-chapter button: ' + await a.ev(`JSON.stringify([...document.querySelectorAll('button')].map(b => b.textContent.trim()).filter(Boolean).slice(0, 40))`));
+    await sleep(1500);
+    assert.equal(await wordLabels(a), 1, 'the study itself should stay open');
+    assert.equal(await a.ev(`!document.querySelector('[data-testid="original-words"]')`), true, '"In this verse" still refers to the previous chapter');
+  } finally { a.close(); }
+});
