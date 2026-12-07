@@ -1442,8 +1442,10 @@ function ServingScreen({ open, onClose, ctx, docked }) {
   const [sheet, setSheet] = useSv(null);   // { kind, item }
   const [swapHidden, setSwapHidden] = useSv({});
   const [rosterOpen, setRosterOpen] = useSv(false);
+  // Rota cards: only the member's EXPLICIT choices, keyed by service id. The default (first card open) is derived at render.
+  const [rotaOpen, setRotaOpen] = useSv({});
   const tabEls = React.useRef({});
-  useSvE(() => { if (open) { setTab(ctx.servingTab || 'serving'); setSheet(null); setRosterOpen(false); } }, [open]);
+  useSvE(() => { if (open) { setTab(ctx.servingTab || 'serving'); setSheet(null); setRosterOpen(false); setRotaOpen({}); } }, [open]);
   // ONE place decides where the strip is scrolled: whenever the selected tab changes, for any reason.
   // The click handler used to own this, so the one path that most needs it never got it — Today's
   // openServing('care') deep link from the "you're being cared for" banner opened with the selected tab
@@ -1886,19 +1888,21 @@ function ServingScreen({ open, onClose, ctx, docked }) {
                 <React.Fragment>
                   <SectionLabel>Who’s serving</SectionLabel>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 20 }}>
-                    {svcs.map(s => {
+                    {svcs.map((s, idx) => {
                       const mine = s.people.some(p => p.me);
+                      const cardOpen = rotaOpen[s.id] !== undefined ? rotaOpen[s.id] : (idx === 0);
                       return (
                         <div key={s.id} style={{ borderRadius: 18, padding: 14, background: 'var(--surface)', border: mine ? '1.5px solid color-mix(in oklab, var(--clay) 45%, var(--line))' : '1px solid var(--line)', boxShadow: 'var(--shadow)' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 11 }}>
+                          <button type="button" onClick={() => setRotaOpen(m => ({ ...m, [s.id]: !cardOpen }))} aria-expanded={cardOpen} aria-label={(s.name || 'Service') + ' \u2014 ' + (cardOpen ? 'hide who\u2019s serving' : 'show who\u2019s serving')} style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', minHeight: 44, textAlign: 'left', background: 'none', border: 'none', padding: 0, margin: 0, font: 'inherit', color: 'inherit', cursor: 'pointer', marginBottom: cardOpen ? 11 : 0 }}>
                             <ServDateBlock iso={s.date} accent="var(--clay)" />
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15.5 }}>{s.name || 'Service'}</div>
                               <div style={{ fontSize: 13, color: 'var(--ink-2)', marginTop: 2 }}>{s.time || ''}{s.time ? ' · ' : ''}{s.people.length} serving</div>
                             </div>
                             {mine ? <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--on-clay)', background: 'var(--clay)', borderRadius: 999, padding: '4px 10px', flexShrink: 0 }}>You’re on</span> : null}
-                          </div>
-                          <div style={{ display: 'flex', flexDirection: 'column' }}>
+                            <Icon name="chevR" size={16} color="var(--ink-3)" style={{ flexShrink: 0, transition: 'transform .18s ease', transform: cardOpen ? 'rotate(90deg)' : 'none' }} />
+                          </button>
+                          {cardOpen ? <div style={{ display: 'flex', flexDirection: 'column' }}>
                             {s.people.map((p, i) => (
                               <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 0', borderTop: i ? '1px solid var(--line)' : 'none' }}>
                                 <ServAvatar name={p.name} size={28} me={p.me} accent="var(--clay)" onTap={svMemberTap(ctx, p.pub)} />
@@ -1906,7 +1910,7 @@ function ServingScreen({ open, onClose, ctx, docked }) {
                                 <span style={{ fontSize: 12, color: 'var(--ink-3)', textAlign: 'right' }}>{p.role}</span>
                               </div>
                             ))}
-                          </div>
+                          </div> : null}
                         </div>
                       );
                     })}
