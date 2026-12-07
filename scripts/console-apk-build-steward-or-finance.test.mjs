@@ -25,7 +25,7 @@ const MANIFEST_SRC = join(ROOT, 'android/app/src/main/AndroidManifest.xml');
 const DENS = ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi'];
 const ICON_FILES = ['ic_launcher.png', 'ic_launcher_round.png', 'ic_launcher_foreground.png', 'ic_launcher_background.png'];
 const MEMBER_GRADLE = 'android {\n    defaultConfig {\n        applicationId "com.trinityone.app"\n        versionCode 300\n    }\n}\n';
-const MEMBER_STRINGS = '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string name="app_name">TrinityOne</string>\n    <string name="title_activity_main">TrinityOne</string>\n</resources>\n';
+const MEMBER_STRINGS = '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string name="app_name">TrinityOne Bible</string>\n    <string name="title_activity_main">TrinityOne Bible</string>\n</resources>\n';
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 
 // what a page pulls in: the same derivation the build script makes (grep href|src, drop remote/anchor/data)
@@ -164,7 +164,7 @@ for (const app of ['steward', 'finance']) {
 
 test('a project LEFT IN THE OTHER CONSOLE\'S IDENTITY (a hard-killed steward build) — the finance build refuses rather than ship as com.trinityone.steward, and restore puts the member id back', () => {
   const killedGradle = MEMBER_GRADLE.replace('com.trinityone.app', 'com.trinityone.steward');
-  const killedStrings = MEMBER_STRINGS.replace('<string name="app_name">TrinityOne</string>', '<string name="app_name">TrinityOne Console</string>');
+  const killedStrings = MEMBER_STRINGS.replace('<string name="app_name">TrinityOne Bible</string>', '<string name="app_name">TrinityOne Console</string>');
   const s = scratch({ gradle: killedGradle, strings: killedStrings });
   const r = s.run('scripts/build-finance-apk.sh');
   assert.notEqual(r.status, 0, 'the finance build went ahead in the steward identity');

@@ -1,6 +1,6 @@
 {
   "appId": "com.trinityone.app",
-  "appName": "TrinityOne",
+  "appName": "TrinityOne Bible",
   "webDir": "www",
   "android": {
     "webContentsDebuggingEnabled": true

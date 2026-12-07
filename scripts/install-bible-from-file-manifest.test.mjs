@@ -100,7 +100,7 @@ function scratch({ gradleFails = false } = {}) {
   put('node_modules/.bin/esbuild', '#!/usr/bin/env bash\nfor a in "$@"; do case "$a" in --outfile=*) echo "// js" > "${a#--outfile=}";; esac; done\n', 0o755);
   put('bin/npx', '#!/usr/bin/env bash\nexit 0\n', 0o755);
   put('android/app/build.gradle', 'applicationId "com.trinityone.app"\n');
-  put('android/app/src/main/res/values/strings.xml', '<string name="app_name">TrinityOne</string>\n');
+  put('android/app/src/main/res/values/strings.xml', '<string name="app_name">TrinityOne Bible</string>\n');
   put('android/app/keystore.properties', 'x=1\n');
   put('sdk/build-tools/1.0/aapt2', '#!/usr/bin/env bash\necho "package: name=x"\n', 0o755);
   copyFileSync(MANIFEST, put('android/app/src/main/AndroidManifest.xml', ''));

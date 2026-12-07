@@ -34,10 +34,10 @@ restore() {
   bash scripts/manifest-member-only.sh restore 2>/dev/null || true   # the member-only intent-filter(s) come back
   sed -i -e 's/applicationId "com.trinityone.steward"/applicationId "com.trinityone.app"/' \
          -e 's/applicationId "com.trinityone.finance"/applicationId "com.trinityone.app"/' "$GRADLE" 2>/dev/null || true
-  sed -i -e 's#<string name="app_name">TrinityOne Console</string>#<string name="app_name">TrinityOne</string>#' \
-         -e 's#<string name="app_name">TrinityOne Finance</string>#<string name="app_name">TrinityOne</string>#' "$STRINGS" 2>/dev/null || true
-  sed -i -e 's#<string name="title_activity_main">TrinityOne Console</string>#<string name="title_activity_main">TrinityOne</string>#' \
-         -e 's#<string name="title_activity_main">TrinityOne Finance</string>#<string name="title_activity_main">TrinityOne</string>#' "$STRINGS" 2>/dev/null || true
+  sed -i -e 's#<string name="app_name">TrinityOne Console</string>#<string name="app_name">TrinityOne Bible</string>#' \
+         -e 's#<string name="app_name">TrinityOne Finance</string>#<string name="app_name">TrinityOne Bible</string>#' "$STRINGS" 2>/dev/null || true
+  sed -i -e 's#<string name="title_activity_main">TrinityOne Console</string>#<string name="title_activity_main">TrinityOne Bible</string>#' \
+         -e 's#<string name="title_activity_main">TrinityOne Finance</string>#<string name="title_activity_main">TrinityOne Bible</string>#' "$STRINGS" 2>/dev/null || true
   for d in $DENS; do cp "$ICON_BAK/mipmap-$d/"*.png "$RES/mipmap-$d/" 2>/dev/null || true; done
   rm -rf "$ICON_BAK"
   echo "restoring member www/ + project…"
@@ -76,8 +76,8 @@ bash scripts/manifest-member-only.sh strip
 
 # 2. swap to the console app's identity (separate install from the member app, and from each other)
 sed -i "s/applicationId \"com.trinityone.app\"/applicationId \"$APP_ID\"/" "$GRADLE"
-sed -i "s#<string name=\"app_name\">TrinityOne</string>#<string name=\"app_name\">$APP_NAME</string>#" "$STRINGS"
-sed -i "s#<string name=\"title_activity_main\">TrinityOne</string>#<string name=\"title_activity_main\">$APP_NAME</string>#" "$STRINGS"
+sed -i "s#<string name=\"app_name\">TrinityOne Bible</string>#<string name=\"app_name\">$APP_NAME</string>#" "$STRINGS"
+sed -i "s#<string name=\"title_activity_main\">TrinityOne Bible</string>#<string name=\"title_activity_main\">$APP_NAME</string>#" "$STRINGS"
 # and REFUSE if the swap did not land: a project left in another app's identity (a hard-killed build) would make
 # the sed above a no-op and ship this app under the wrong id — installing over the other app on every phone.
 grep -q "applicationId \"$APP_ID\"" "$GRADLE" || { echo "✖ $GRADLE does not carry applicationId \"$APP_ID\" after the swap — refusing to build" >&2; exit 1; }
