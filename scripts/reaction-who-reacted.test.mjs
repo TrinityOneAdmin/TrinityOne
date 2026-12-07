@@ -109,7 +109,7 @@ test('ReactionsRow: long-press shows who-reacted popover with correct names', ()
   assert.ok(pill.props.onPointerDown, 'Pill should have onPointerDown handler');
 
   // Fire onPointerDown (starts the 300ms timer)
-  pill.props.onPointerDown();
+  pill.props.onPointerDown({ preventDefault() {} });
 
   // Directly set the whoEmoji state to simulate the timer firing (state index 0 = whoEmoji)
   states[0] = '👍';
