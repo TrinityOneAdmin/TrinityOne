@@ -3077,7 +3077,7 @@ function TodayScreen({ ctx }) {
         const ps = ctx.pinnedSermon;
         const fresh = (Date.now() / 1000 - (ps.ts || ps.at || 0)) < 7 * 86400;
         const isVid = String(ps.mime || '').startsWith('video');
-        const kind = isVid ? 'video' : 'audio clip';
+        const kind = 'sermon';   // owner 2026-12-07: the featured-sermon card announces a SERMON (audio or video), not an 'audio clip'
         return (
         <div onClick={() => ctx.playSermon(ps)} style={{
           display: 'flex', alignItems: 'center', gap: 14, padding: 15, borderRadius: 20, cursor: 'pointer', marginBottom: 22,

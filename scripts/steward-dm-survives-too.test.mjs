@@ -90,9 +90,14 @@ test('the outbox carries private messages ONLY, never the church\'s documents', 
   // them; only a human's typed words need holding.
   const send = stripComments(fnBody(ST, 'async sendDM(', 'sendDM'));
   assert.match(send, /kind:\s*4/, 'sendDM no longer signs a kind-4 — check what this queue now carries');
-  const pushes = (stripComments(ST).match(/_sOutbox\.push/g) || []).length;
-  assert.equal(pushes, 1,
-    'something other than sendDM is pushing into the console outbox — it must not become a general write queue');
+  // sendDM pushes the kind-4 and its two gift-wrap legs; reactDM pushes the wrapped reaction's legs (NIP-17 console half,
+  // scripts/nip17-giftwrap-console.test.mjs). Both are PRIVATE-MESSAGE sends. Nothing else may push.
+  const count = (s) => (stripComments(s).match(/_sOutbox\.push/g) || []).length;
+  const react = fnBody(ST, 'async reactDM(', 'reactDM');
+  assert.equal(count(send), 2, 'sendDM pushes the kind-4 and ONE loop of wrap legs');
+  assert.equal(count(react), 1, 'reactDM pushes one loop of wrap legs');
+  assert.equal(count(ST), count(send) + count(react),
+    'something other than sendDM/reactDM is pushing into the console outbox — it must not become a general write queue');
 });
 
 test('giving up is visible, and reversible by the steward', () => {

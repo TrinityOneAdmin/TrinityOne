@@ -19,8 +19,9 @@ const parseBlocked = new Function(fnBody(SRC, 'function parseBlocked(', 'parseBl
 const isBlockDoc = new Function('return ' + SRC.match(/const isBlockDoc = (.*);\n/)[1])();
 // The block-drop step is inline in __dpStart: lift exactly the statements from `const bl =` to the end of the filter.
 const dropSrc = SRC.slice(SRC.indexOf('const bl = parseBlocked(blockDoc);'), SRC.indexOf('const newer = '));
-assert.ok(dropSrc.includes('droppedBlocked') && dropSrc.length < 800, 'block-drop slice not found; re-anchor');
-const dropBlocked = new Function('parseBlocked', 'seen', 'blockDoc', dropSrc + '\nreturn { evs, droppedBlocked };');
+assert.ok(dropSrc.includes('droppedBlocked') && dropSrc.length < 1200, 'block-drop slice not found; re-anchor');
+const selectCountable = new Function('DM_KIND', 'WRAP_KIND', fnBody(SRC, 'function selectCountable(', 'selectCountable') + '\nreturn selectCountable;')(4, 1059);   // the shipped step the slice now calls (NIP-17)
+const dropBlocked = (parseBlocked_, seen, blockDoc) => new Function('parseBlocked', 'seen', 'blockDoc', 'selectCountable', 'F', 'pub', dropSrc + '\nreturn { evs, droppedBlocked };')(parseBlocked_, seen, blockDoc, selectCountable, { _unwrapDM: () => null }, 'f'.repeat(64));
 
 const ME = 'a'.repeat(64), OTHER = 'b'.repeat(64);
 const DIR = [

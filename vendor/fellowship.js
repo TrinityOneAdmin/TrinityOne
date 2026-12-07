@@ -6775,6 +6775,34 @@
       return await decrypt3(sk2, peerPub, ct);
     }
   };
+  var _W2D = 2 * 24 * 60 * 60;
+  var _wrapNow = () => Math.round(Date.now() / 1e3 - Math.random() * _W2D);
+  function _nip59Rumor(ev, mySk) {
+    const r = { created_at: Math.round(Date.now() / 1e3), content: "", tags: [], ...ev, pubkey: getPublicKey2(mySk) };
+    r.id = getEventHash2(r);
+    return r;
+  }
+  function _nip59Seal(rumor, mySk, toPub2) {
+    return finalizeEvent2({ kind: 13, content: encrypt(JSON.stringify(rumor), getConversationKey(mySk, toPub2)), created_at: _wrapNow(), tags: [] }, mySk);
+  }
+  function _nip59Wrap(seal, toPub2) {
+    const k = generateSecretKey2();
+    return finalizeEvent2({ kind: 1059, content: encrypt(JSON.stringify(seal), getConversationKey(k, toPub2)), created_at: _wrapNow(), tags: [["p", toPub2]] }, k);
+  }
+  function _unwrapDM(mySk, wrap) {
+    try {
+      if (!wrap || wrap.kind !== 1059 || !verifyEvent2(wrap)) return null;
+      const seal = JSON.parse(decrypt(wrap.content, getConversationKey(mySk, wrap.pubkey)));
+      if (!seal || seal.kind !== 13 || !verifyEvent2(seal)) return null;
+      const rumor = JSON.parse(decrypt(seal.content, getConversationKey(mySk, seal.pubkey)));
+      if (!rumor || rumor.kind !== 14 && rumor.kind !== 7 || rumor.pubkey !== seal.pubkey) return null;
+      if (typeof rumor.content !== "string" || typeof rumor.created_at !== "number" || !Array.isArray(rumor.tags)) return null;
+      if (typeof rumor.id !== "string" || getEventHash2(rumor) !== rumor.id) return null;
+      return { rumor, seal };
+    } catch (e) {
+      return null;
+    }
+  }
   function toPub(npubOrHex) {
     if (!npubOrHex) return null;
     if (/^[0-9a-f]{64}$/i.test(npubOrHex)) return npubOrHex.toLowerCase();
@@ -7495,6 +7523,36 @@
       const k = String(p || "").toLowerCase();
       return keep.has(k) || !blocked.has(k);
     });
+  }
+  var _blkCache = null;
+  async function _blockedSenderSet(cp) {
+    if (_blkCache && _blkCache.cp === cp && Date.now() - _blkCache.at < 6e4) return _blkCache.set;
+    let set = null;
+    try {
+      const evs = await pool.querySync(churchRelays(), [{ kinds: [30078], authors: [cp], "#d": [BLOCKED_DOC + cp] }]);
+      let best = null;
+      for (const e of evs || []) {
+        if (e.pubkey !== cp || ((e.tags || []).find((t) => t[0] === "d") || [])[1] !== BLOCKED_DOC + cp) continue;
+        if (!best || (e.created_at || 0) > (best.created_at || 0)) best = e;
+      }
+      set = /* @__PURE__ */ new Set();
+      if (best) {
+        const o = JSON.parse(best.content || "{}");
+        for (const p of Array.isArray(o.pubkeys) ? o.pubkeys : []) set.add(String(p || "").toLowerCase());
+      }
+    } catch (e) {
+      set = null;
+    }
+    if (set) _blkCache = { cp, at: Date.now(), set };
+    return set;
+  }
+  async function _wrapSenderAllowed(senderHex) {
+    const s = String(senderHex || "").toLowerCase();
+    if (!s || s === String(pub || "").toLowerCase()) return true;
+    const cp = window.Fellowship.churchPub;
+    if (!cp) return true;
+    const set = await _blockedSenderSet(cp);
+    return !!set && !set.has(s);
   }
   async function _fetchCareThreadAudience(cp, reqId, requesterPub) {
     if (!cp || !reqId || !requesterPub) return null;
@@ -10296,6 +10354,52 @@
   var OUTBOX_FAILED_KEY = "trinityone.outbox.failed";
   var OUTBOX_MAX = 200;
   var _dmPlain = /* @__PURE__ */ new Map();
+  var _dmIndex = /* @__PURE__ */ new Map();
+  function _dmIdxNote(cid, kind4Id) {
+    if (!cid) return null;
+    const cur = _dmIndex.get(cid) || { cid, kind4Id: null };
+    if (kind4Id) cur.kind4Id = kind4Id;
+    _dmIndex.set(cid, cur);
+    if (cur.kind4Id) _dmIndex.set(cur.kind4Id, cur);
+    if (_dmIndex.size > 6e3) {
+      let n = 0;
+      for (const k of _dmIndex.keys()) {
+        _dmIndex.delete(k);
+        if (++n >= 1e3) break;
+      }
+    }
+    return cur;
+  }
+  var DM_DELETED_KEY = "trinityone.dm.deleted";
+  var DM_DELETED_MAX = 3e3;
+  var _dmDeleted = null;
+  var _dmDeletedFor = null;
+  function _dmDeletedSet() {
+    if (_dmDeleted && _dmDeletedFor === pub) return _dmDeleted;
+    let a = [];
+    try {
+      a = JSON.parse(localStorage.getItem(DM_DELETED_KEY + ":" + pub) || "[]") || [];
+    } catch (e) {
+      a = [];
+    }
+    _dmDeleted = new Set(Array.isArray(a) ? a.filter((x) => typeof x === "string") : []);
+    _dmDeletedFor = pub;
+    return _dmDeleted;
+  }
+  function _dmDeletedHas() {
+    const s = _dmDeletedSet();
+    for (const id of arguments) if (id && s.has(id)) return true;
+    return false;
+  }
+  function _dmDeletedAdd() {
+    const s = _dmDeletedSet();
+    for (const id of arguments) if (id) s.add(id);
+    while (s.size > DM_DELETED_MAX) s.delete(s.values().next().value);
+    try {
+      localStorage.setItem(DM_DELETED_KEY + ":" + pub, JSON.stringify([...s]));
+    } catch (e) {
+    }
+  }
   var _outbox = [];
   var _outboxFailed = [];
   var _outboxSubs = /* @__PURE__ */ new Set();
@@ -10331,11 +10435,11 @@
     return saved;
   }
   function _mine(o) {
-    return !!(o && o.evt && pub && o.evt.pubkey === pub);
+    return !!(o && o.evt && pub && (o.evt.pubkey === pub || o.wrap === true && o.owner === pub));
   }
   function _outboxFull() {
     let n = 0;
-    for (const o of _outbox) if (o && !o.join && !o.leave && !o.profile && !o.pushtoken && _mine(o)) n++;
+    for (const o of _outbox) if (o && !o.join && !o.leave && !o.profile && !o.pushtoken && !o.wrap && _mine(o)) n++;
     return n >= OUTBOX_MAX;
   }
   var FAILED_MAX = 500;
@@ -10350,7 +10454,12 @@
   }
   function _outboxMineCount() {
     let n = 0;
-    for (const o of _outbox) if (_mine(o)) n++;
+    for (const o of _outbox) if (_mine(o) && !o.wrap) n++;
+    return n;
+  }
+  function _outboxMineMsgCount() {
+    let n = 0;
+    for (const o of _outbox) if (_mine(o) && !o.wrap) n++;
     return n;
   }
   function _itemChurch(o) {
@@ -10708,6 +10817,29 @@
     if (e && e.refused) return "refused";
     return "unconfirmed";
   }
+  var WRAP_AUTH_WAIT_MS = 4e3;
+  async function _awaitWrapAuth(relays) {
+    _needAuth = true;
+    const ok = () => relays.some((u) => {
+      const st = _relayAuth.get(_relayKey2(u));
+      return !!(st && st.okAt);
+    });
+    if (ok()) return true;
+    let sub = null;
+    try {
+      sub = pool.subscribeMany(relays, [{ kinds: [1059], "#p": [pub], limit: 1 }], { onevent() {
+      }, oneose() {
+      } });
+    } catch (e) {
+    }
+    const t0 = Date.now();
+    while (!ok() && Date.now() - t0 < WRAP_AUTH_WAIT_MS) await new Promise((r) => setTimeout(r, 100));
+    try {
+      sub && sub.close();
+    } catch (e) {
+    }
+    return ok();
+  }
   function _publishBounded(relays, evt) {
     return Promise.race([
       _publishAny(relays, evt),
@@ -10790,7 +10922,8 @@
     try {
       const pass = [..._outbox].filter((o) => o && o.evt && (!only || only(o)));
       const asked = /* @__PURE__ */ new Set();
-      for (const item of [...pass.filter((o) => !o.leave), ...pass.filter((o) => o.leave)]) {
+      const wrapAuthed = /* @__PURE__ */ new Map();
+      for (const item of [...pass.filter((o) => !o.leave && !o.wrap), ...pass.filter((o) => o.wrap && !o.leave), ...pass.filter((o) => o.leave)]) {
         if (!_outbox.includes(item)) continue;
         if (!_mine(item)) continue;
         if (item.join && _announceBlocked(item.join)) {
@@ -10801,6 +10934,11 @@
         const icp = _itemChurch(item);
         if (item.leave && _outbox.some((o) => o !== item && !o.leave && _mine(o) && _itemChurch(o) === item.leave)) continue;
         if (icp && !item.peer && await _heldForUnprovedBoxes(item, icp, asked)) continue;
+        if (item.wrap) {
+          const rl = _outboxRelays(item), k = rl.join("|");
+          if (!wrapAuthed.has(k)) wrapAuthed.set(k, await _awaitWrapAuth(rl));
+          if (!wrapAuthed.get(k)) continue;
+        }
         try {
           await _publishBounded(_outboxRelays(item), item.evt);
           const owned = _outbox.some((o) => o.evt.id === item.evt.id);
@@ -10826,19 +10964,20 @@
         } catch (e) {
           const errs = e && e.errors ? e.errors : [e];
           const permanent = errs.length && errs.every(isPermanentRefusal);
-          const outage = errs.length && errs.every((e2) => isConnectionFailure(e2) || isNoNetworkRelay(e2));
+          const outage = errs.length && errs.every((e2) => isConnectionFailure(e2) || isNoNetworkRelay(e2) || item.wrap && /^auth-required/i.test(String(e2 && e2.message || e2 || "")));
           const rateLimited = errs.some(isRateLimited);
           if (!outage) item.tries = (item.tries || 0) + 1;
           item.lastTry = Math.floor(Date.now() / 1e3);
           item.lastError = String(errs[0] && errs[0].message || "").slice(0, 120);
-          if (permanent && errs.some(function(e2) {
+          if (permanent && !item.wrap && errs.some(function(e2) {
             return /^blocked/i.test(String(e2 && e2.message || ""));
           })) _checkIfBlocked();
           if (permanent || item.tries >= MAX_TRIES) {
             item.failed = true;
             item.permanent = !!permanent;
             _outbox = _outbox.filter((o) => o.evt.id !== item.evt.id);
-            if (item.leave) {
+            if (item.wrap) {
+            } else if (item.leave) {
               try {
                 window.dispatchEvent(new CustomEvent("trinity-leave-refused", { detail: { cp: item.leave } }));
               } catch (x) {
@@ -12678,7 +12817,7 @@
     outboxForPeer(peerPub) {
       const p = toPub(peerPub) || peerPub;
       return [
-        ..._outbox.filter((o) => o.peer === p && _mine(o)).map((o) => ({ ...o.evt, _pending: true, _tries: o.tries || 0 })),
+        ..._outbox.filter((o) => o.peer === p && !o.wrap && _mine(o)).map((o) => ({ ...o.evt, _pending: true, _tries: o.tries || 0 })),
         ..._outboxFailed.filter((o) => o.peer === p && _mine(o)).map((o) => ({ ...o.evt, _failed: true, _reason: o.lastError || "", _permanent: !!o.permanent }))
       ];
     },
@@ -12686,7 +12825,7 @@
       return _dmPlain.get(id) || "";
     },
     outboxCount() {
-      return _outboxMineCount();
+      return _outboxMineMsgCount();
     },
     // this identity's (another's parked entries are not theirs to wait on)
     // the didn't-send bin, for the threads' notice: this identity's count, and where the notice starts / the cap is
@@ -12708,7 +12847,7 @@
     },
     // give up on one queued message (the member chose to discard it)
     dropQueued(id) {
-      _outbox = _outbox.filter((o) => o.evt.id !== id);
+      _outbox = _outbox.filter((o) => o.evt.id !== id && o.twin !== id);
       _outboxFailed = _outboxFailed.filter((o) => o.evt.id !== id);
       _dmPlain.delete(id);
       _outboxSave();
@@ -12797,6 +12936,9 @@
       }
       return { text: body, replyTo: null, noReply: false, eventId: null, careOffer: null };
     },
+    _unwrapDM(wrap) {
+      return _unwrapDM(sk, wrap);
+    },
     async sendDM(peerPub, content, replyTo, meta) {
       if (!sk) await window.Fellowship.ready;
       if (_outboxFull()) return { _refused: "queue-full" };
@@ -12809,8 +12951,19 @@
         console.warn("[fellowship] DM encrypt failed", e);
         return null;
       }
-      const evt = finalizeEvent2({ kind: 4, created_at: Math.floor(Date.now() / 1e3), tags: [["p", peerPub]], content: ciphertext }, sk);
+      const _ts = Math.floor(Date.now() / 1e3);
+      const rumor = _nip59Rumor({ kind: 14, created_at: _ts, tags: [["p", peerPub]], content: body }, sk);
+      const evt = finalizeEvent2({ kind: 4, created_at: _ts, tags: [["p", peerPub], ["cid", rumor.id]], content: ciphertext }, sk);
       _outbox.push({ evt, groupId: null, peer: peerPub, at: Math.floor(Date.now() / 1e3), tries: 0, relays: dmSendRelays(peerPub) });
+      try {
+        for (const r of peerPub === pub ? [pub] : [peerPub, pub]) {
+          const w = _nip59Wrap(_nip59Seal(rumor, sk, r), r);
+          _outbox.push({ evt: w, groupId: null, peer: peerPub, wrap: true, owner: pub, twin: evt.id, at: Math.floor(Date.now() / 1e3), tries: 0, relays: dmSendRelays(peerPub) });
+        }
+      } catch (e) {
+        console.warn("[fellowship] gift-wrap build failed (kind-4 unaffected)", e);
+      }
+      _dmIdxNote(rumor.id, evt.id);
       _dmPlain.set(evt.id, content);
       _outboxSave();
       try {
@@ -12835,6 +12988,8 @@
           }
         }
       }
+      Object.defineProperty(evt, "_wraps", { value: _outboxFlush((o) => o.wrap && o.twin === evt.id).catch(() => {
+      }), enumerable: false });
       return evt;
     },
     // a 1:1 thread with one peer; onMsg({ id, mine, content, ts, pubkey, reactions, myReaction }).
@@ -12844,19 +12999,88 @@
       };
       const seen = /* @__PURE__ */ new Set();
       const msgs = /* @__PURE__ */ new Map();
+      const alias = /* @__PURE__ */ new Map();
       const rx = /* @__PURE__ */ new Map();
+      const k4ByCid = /* @__PURE__ */ new Map();
+      const keysOf = (m) => [m.id, m.cid, m.kind4Id, m.cid && k4ByCid.get(m.cid)].filter(Boolean);
       const push = (m) => {
-        const r = rx.get(m.id);
-        const reactions = r ? [...r.values()].filter(Boolean) : [];
+        if (_dmDeletedHas(m.cid, m.id, m.kind4Id)) return;
+        const per = /* @__PURE__ */ new Map();
+        for (const k of keysOf(m)) {
+          const r = rx.get(k);
+          if (r) for (const [who, v] of r) {
+            const c = per.get(who);
+            if (!c || v.t >= c.t) per.set(who, v);
+          }
+        }
+        const reactions = [...per.values()].map((v) => v.e).filter(Boolean);
+        const mine = per.get(pub);
         try {
-          onMsg({ ...m, reactions, myReaction: r ? r.get(pub) || "" : "" });
+          onMsg({ ...m, reactions, myReaction: mine ? mine.e || "" : "" });
         } catch (err) {
         }
+      };
+      const cids = /* @__PURE__ */ new Set();
+      const foldRx = (tid, who, emoji, t) => {
+        let m = rx.get(tid);
+        if (!m) {
+          m = /* @__PURE__ */ new Map();
+          rx.set(tid, m);
+        }
+        const cur = m.get(who);
+        if (!cur || t >= cur.t) m.set(who, { e: emoji === "-" || emoji === "" ? "" : emoji, t });
+        const msg = alias.get(tid);
+        if (msg) push(msg);
+      };
+      const deliverWrap = async (e) => {
+        if (seen.has(e.id)) return;
+        seen.add(e.id);
+        const u = window.Fellowship._unwrapDM ? window.Fellowship._unwrapDM(e) : null;
+        if (!u) return;
+        const r = u.rumor, to = (r.tags.find((t) => t[0] === "p") || [])[1];
+        if (!(r.pubkey === peerPub && to === pub || r.pubkey === pub && to === peerPub)) return;
+        if (!await _wrapSenderAllowed(r.pubkey)) return;
+        const k = r.pubkey + ":" + r.id;
+        if (cids.has(k)) return;
+        cids.add(k);
+        if (r.kind === 7) {
+          const tid = (r.tags.find((t) => t[0] === "e") || [])[1];
+          if (tid) foldRx(tid, r.pubkey, r.content, r.created_at);
+          return;
+        }
+        if (_dmDeletedHas(r.id)) return;
+        const mine = r.pubkey === pub;
+        if (!mine && window.Fellowship._dmSeen) window.Fellowship._dmSeen({ created_at: r.created_at });
+        const un = window.Fellowship._dmUnwrap(r.content);
+        const idx = _dmIdxNote(r.id, null);
+        const m = { id: r.id, cid: r.id, kind4Id: idx.kind4Id || k4ByCid.get(r.id) || null, mine, content: un.text, replyTo: un.replyTo, noReply: !!un.noReply, eventId: un.eventId || null, careOffer: un.careOffer || null, card: un.card || null, ts: r.created_at, pubkey: r.pubkey };
+        msgs.set(m.id, m);
+        for (const x of keysOf(m)) alias.set(x, m);
+        push(m);
       };
       const deliver = async (e) => {
         if (seen.has(e.id)) return;
         seen.add(e.id);
         const mine = e.pubkey === pub;
+        const cid = (e.tags.find((t) => t[0] === "cid") || [])[1];
+        if (cid) {
+          _dmIdxNote(cid, e.id);
+          k4ByCid.set(cid, e.id);
+        } else _dmIdxNote(e.id, e.id);
+        if (_dmDeletedHas(cid, e.id)) return;
+        if (cid) {
+          const k = e.pubkey + ":" + cid;
+          if (cids.has(k)) {
+            const ex = alias.get(cid);
+            if (ex && !ex.kind4Id) {
+              ex.kind4Id = e.id;
+              alias.set(e.id, ex);
+              if (rx.has(e.id)) push(ex);
+            }
+            return;
+          }
+          cids.add(k);
+        }
         if (!mine && window.Fellowship._dmSeen) window.Fellowship._dmSeen(e);
         let content = "";
         try {
@@ -12865,22 +13089,15 @@
           content = "\u{1F512} (could not decrypt)";
         }
         const un = window.Fellowship._dmUnwrap(content);
-        const m = { id: e.id, mine, content: un.text, replyTo: un.replyTo, noReply: !!un.noReply, eventId: un.eventId || null, careOffer: un.careOffer || null, card: un.card || null, ts: e.created_at, pubkey: e.pubkey };
+        const m = { id: e.id, cid: cid || e.id, kind4Id: e.id, mine, content: un.text, replyTo: un.replyTo, noReply: !!un.noReply, eventId: un.eventId || null, careOffer: un.careOffer || null, card: un.card || null, ts: e.created_at, pubkey: e.pubkey };
         msgs.set(e.id, m);
+        for (const x of keysOf(m)) alias.set(x, m);
         push(m);
       };
       const deliverRx = (e) => {
         const tid = (e.tags.find((t) => t[0] === "e") || [])[1];
         if (!tid) return;
-        let m = rx.get(tid);
-        if (!m) {
-          m = /* @__PURE__ */ new Map();
-          rx.set(tid, m);
-        }
-        if (e.content === "-" || e.content === "") m.delete(e.pubkey);
-        else m.set(e.pubkey, e.content);
-        const msg = msgs.get(tid);
-        if (msg) push(msg);
+        foldRx(tid, e.pubkey, e.content, e.created_at);
       };
       const sub = pool.subscribeMany(dmReadRelays(), [
         { kinds: [4], authors: [pub], "#p": [peerPub] },
@@ -12888,11 +13105,14 @@
         { kinds: [4], authors: [peerPub], "#p": [pub] },
         // sent by peer to me
         { kinds: [7], authors: [pub], "#p": [peerPub] },
-        // my reactions to their DMs
-        { kinds: [7], authors: [peerPub], "#p": [pub] }
-        // their reactions to my DMs
+        // my reactions to their DMs (legacy bare kind-7)
+        { kinds: [7], authors: [peerPub], "#p": [pub] },
+        // their reactions to my DMs (legacy bare kind-7)
+        { kinds: [1059], "#p": [pub] }
+        // gift wraps to me (their messages AND my own self-copies, AND wrapped reactions); the sender is hidden, so scoped after unwrap
       ], { onevent(e) {
         if (e.kind === 7) deliverRx(e);
+        else if (e.kind === 1059) deliverWrap(e);
         else deliver(e);
       }, oneose() {
       } });
@@ -12903,15 +13123,46 @@
         }
       };
     },
-    // react to a DM from a peer (NIP-25 kind-7). emoji '' or '-' retracts.
+    // react to a DM from a peer. A REACTION IS DOUBLE-SENT, exactly like a message (kind-4 <-> kind-7, 1059 <-> wrapped kind-7):
+    //   1. the BARE kind-7 (NIP-25, ['e', <kind-4 id if known else cid>], ['p', peer]) is the DELIVERY leg: best-effort, as it
+    //      always was; it is the only leg a minor<->adult pair can use (the relay refuses their wraps) and the only one an old
+    //      client reads;
+    //   2. a kind-7 RUMOR ['e', <cid>] sealed and wrapped to the peer AND to myself (so my other device sees it) is the PRIVACY
+    //      leg, queued as durable outbox wrap legs exactly like a message's (wrap-once, verbatim retry, pre-auth, silent).
+    // WHY THE BARE LEG COSTS NO PRIVACY IN PHASE 1: every message already double-sends a cleartext kind-4, so each thread's
+    // A<->B edge is already on the relay; a reaction only ever targets a message in an existing thread, so a bare kind-7 exposes
+    // no edge the kind-4 does not. kind-7 retires in the SAME later phase as kind-4. The reader folds both legs into ONE
+    // reaction (same reactor pubkey, newest wins per reactor). emoji '' or '-' retracts.
+    // msgId is whatever the screen holds (rumor id or kind-4 id): it is resolved through _dmIndex; an id with no known cid
+    // (an old kind-4 with no cid tag) is used as written. The steward console's own reactDM is a separate function and still
+    // sends only the bare form, which this client reads.
     async reactDM(peerPub, msgId, emoji) {
       if (!sk) await window.Fellowship.ready;
       if (!peerPub || !msgId) return null;
-      const evt = finalizeEvent2({ kind: 7, created_at: Math.floor(Date.now() / 1e3), tags: [["e", msgId], ["p", peerPub], ["t", NET], ["k", "4"]], content: emoji || "-" }, sk);
+      const ix = _dmIndex.get(msgId) || null;
+      const target = ix && ix.cid || msgId;
+      const peer = toPub(peerPub) || peerPub;
+      const ts = Math.floor(Date.now() / 1e3);
+      const rumor = _nip59Rumor({ kind: 7, created_at: ts, tags: [["e", target], ["p", peer], ["k", "14"]], content: emoji || "-" }, sk);
       try {
-        await _publishAny(dmSendRelays(peerPub), evt);
+        for (const r of peer === pub ? [pub] : [peer, pub]) {
+          const w = _nip59Wrap(_nip59Seal(rumor, sk, r), r);
+          _outbox.push({ evt: w, groupId: null, peer, wrap: true, owner: pub, twin: rumor.id, at: ts, tries: 0, relays: dmSendRelays(peer) });
+        }
+        _outboxSave();
+      } catch (e) {
+        console.warn("[fellowship] reactDM wrap build failed (the bare kind-7 below still goes)", e);
+      }
+      const evt = finalizeEvent2({ kind: 7, created_at: ts, tags: [["e", ix && ix.kind4Id || target], ["p", peer], ["t", NET], ["k", "4"]], content: emoji || "-" }, sk);
+      try {
+        await _publishAny(dmSendRelays(peer), evt);
       } catch (e) {
         console.warn("[fellowship] reactDM failed", e);
+      }
+      try {
+        await _outboxFlush((o) => o.wrap && o.twin === rumor.id);
+      } catch (e) {
+        console.warn("[fellowship] reactDM wraps failed", e);
       }
       return evt;
     },
@@ -12924,10 +13175,33 @@
       }
       const byPeer = /* @__PURE__ */ new Map();
       const emit = _coalesce(() => onConvos([...byPeer.values()].sort((a, b) => (b.lastTs || 0) - (a.lastTs || 0))));
+      const handleWrap = async (e) => {
+        const u = window.Fellowship._unwrapDM ? window.Fellowship._unwrapDM(e) : null;
+        if (!u) return;
+        const r = u.rumor, to = (r.tags.find((t) => t[0] === "p") || [])[1];
+        if (r.kind !== 14) return;
+        if (!(r.pubkey === pub ? !!to : to === pub)) return;
+        if (!await _wrapSenderAllowed(r.pubkey)) return;
+        if (_dmDeletedHas(r.id)) return;
+        if (r.pubkey !== pub && window.Fellowship._dmSeen) window.Fellowship._dmSeen({ created_at: r.created_at });
+        const peer = r.pubkey === pub ? to : r.pubkey;
+        const prev = byPeer.get(peer);
+        if (prev && prev.lastTs >= r.created_at) return;
+        let preview = "";
+        try {
+          preview = window.Fellowship._dmUnwrap(r.content).text;
+        } catch (err) {
+          preview = "\u{1F512}";
+        }
+        byPeer.set(peer, { peer, lastTs: r.created_at, preview: (r.pubkey === pub ? "You: " : "") + preview });
+        emit();
+      };
       const handle = async (e) => {
+        if (e.kind === 1059) return handleWrap(e);
         if (e.pubkey !== pub && window.Fellowship._dmSeen) window.Fellowship._dmSeen(e);
         const peer = e.pubkey === pub ? (e.tags.find((t) => t[0] === "p") || [])[1] : e.pubkey;
         if (!peer) return;
+        if (_dmDeletedHas((e.tags.find((t) => t[0] === "cid") || [])[1], e.id)) return;
         const prev = byPeer.get(peer);
         if (prev && prev.lastTs >= e.created_at) return;
         let preview = "";
@@ -12953,7 +13227,9 @@
         // make this near-zero on a returning launch. Not attempted here: without the cache first, a cursor
         // turns "slow" into "messages missing", which is the worse failure for a church.
         { kinds: [4], authors: [pub], limit: 1e3 },
-        { kinds: [4], "#p": [pub], limit: 1e3 }
+        { kinds: [4], "#p": [pub], limit: 1e3 },
+        { kinds: [1059], "#p": [pub], limit: 1e3 }
+        // gift wraps to me (incl. my own self-copies); grouped by the DECRYPTED sender
       ], { onevent: handle, oneose() {
         emit();
       } });
@@ -13121,10 +13397,24 @@
     // already received and decrypted the message, and the DM thread/inbox subscriptions request kinds [4]/[7],
     // not kind-5, so no open client reflects it live. The UI wording therefore promises "for you", never "for
     // everyone" (unlike the group room, where subscribeGroup honours the kind-5). Recipient-side honour is a v2.
+    //
+    // GIFT-WRAP ERA (M5), HONESTLY. The same DM also exists as 1059 wraps (the sender's SELF-WRAP and the recipient's). A wrap is
+    // signed by a throwaway key nobody can reproduce, so the relay will not accept a kind-5 against it. What "delete" does:
+    //   1. retracts the kind-4 twin with a kind-5 (as before), now also carrying ['cid', <cid>] for a future recipient-honour v2;
+    //   2. records the cid in a PERSISTED local tombstone set (DM_DELETED_KEY), which every read path filters BOTH legs by —
+    //      so the self-wrap on the relay does not bring the message back on reload.
+    // What it does NOT do: remove either 1059 from the relay. The sender's self-wrap and the recipient's wrap PERSIST there
+    // until retention culls them, and the recipient's wrap is not retracted — exactly as the recipient's kind-4 copy never
+    // was. "Delete" remains "for you", never "for everyone". msgId is whatever the screen holds (rumor id or kind-4 id).
     async deleteOwnDM(peerPub, msgId) {
       if (!sk) await window.Fellowship.ready;
       const peer = toPub(peerPub) || peerPub;
-      const evt = finalizeEvent2({ kind: 5, created_at: Math.floor(Date.now() / 1e3), tags: [["e", msgId], ["t", NET], ["p", peer]], content: "" }, sk);
+      const ix = _dmIndex.get(msgId) || null;
+      const cid = ix && ix.cid || msgId;
+      const k4 = ix ? ix.kind4Id : msgId;
+      _dmDeletedAdd(cid, msgId, k4);
+      if (!k4) return null;
+      const evt = finalizeEvent2({ kind: 5, created_at: Math.floor(Date.now() / 1e3), tags: [["e", k4], ["t", NET], ["p", peer], ["cid", cid]], content: "" }, sk);
       try {
         await _publishAny(dmSendRelays(peer), evt);
       } catch (e) {

@@ -49,7 +49,7 @@ function notifServingItems(reqs, todayIso, churchName) {
 function notifFeatureRows({ churchDevos = [], pinnedSermon = null, churchPlans = [], churchEvents = [], churchName = '', eventVisible = () => true, calOn = true, resOn = true }) {
   const out = [];
   if (resOn) churchDevos.forEach(d => out.push({ id: 'devo:' + d.id, kind: 'devotional', group: churchName, text: 'Shared a devotional · ' + (d.title || ''), ts: d.ts, devo: d }));
-  if (resOn && pinnedSermon && pinnedSermon.sha256 && pinnedSermon.notify !== false) out.push({ id: 'sermon:' + pinnedSermon.id, kind: 'sermon', group: churchName, text: (String(pinnedSermon.mime || '').startsWith('video') ? 'New video · ' : 'New audio clip · ') + (pinnedSermon.title || ''), ts: pinnedSermon.ts || pinnedSermon.at, sermon: pinnedSermon });
+  if (resOn && pinnedSermon && pinnedSermon.sha256 && pinnedSermon.notify !== false) out.push({ id: 'sermon:' + pinnedSermon.id, kind: 'sermon', group: churchName, text: 'New sermon · ' + (pinnedSermon.title || ''), ts: pinnedSermon.ts || pinnedSermon.at, sermon: pinnedSermon });
   if (resOn) churchPlans.forEach(p => out.push({ id: 'plan:' + p.id, kind: 'plan', group: churchName, text: 'Shared a reading plan · ' + (p.title || ''), ts: p.ts, go: 'plans' }));
   if (calOn) churchEvents.filter(eventVisible).forEach(e => out.push({ id: 'evt:' + e.id, kind: 'event', group: churchName, text: 'New event · ' + (e.title || ''), ts: e.ts, go: 'event', event: e }));
   return out;

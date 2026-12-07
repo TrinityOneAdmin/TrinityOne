@@ -43,6 +43,7 @@ function liftDeleteOwnDM() {
   const scope = {
     sk: new Uint8Array(32), NET: 'trinityone', console: { warn() {} },
     toPub: (x) => x,   // a pubkey normaliser, not the thing under test
+    _dmIndex: new Map(), _dmDeletedAdd() {},   // chunk 5: cid resolution + local tombstone (covered in nip17-giftwrap-reactions-delete.test.mjs)
     dmSendRelays: (peer) => { calls.push({ dmSendRelays: peer }); return ['wss://peer.relay/']; },
     _publishAny: async (relays, evt) => { calls.push({ _publishAny: { relays, evt } }); },
     window: { Fellowship: { ready: Promise.resolve() } },
