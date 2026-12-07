@@ -18,6 +18,20 @@ function ScreenScroll({ children, top = 56, bottom = 96, style = {} }) {
   );
 }
 
+// DESKTOP TWO-COLUMN TODAY (owner layout 2026-12-07). On a phone (`on` false) these render NOTHING of their own: the children
+// are the same direct children of ScreenScroll as before, so the phone geometry is unchanged. On desktop it is ONE tree: the
+// outer box is a CSS container, and the stylesheet (index.html, `.trinity.desktop .t1-today-*`) turns the inner box into two
+// columns only while the Today column is wide enough (container query), one column in today's exact order otherwise. It is
+// never two JSX trees: that would remount MyChildrenCard and its subscriptions on every resize.
+function TodayCols({ on, children }) {
+  if (!on) return <React.Fragment>{children}</React.Fragment>;
+  return <div className="t1-today-cq"><div className="t1-today-cols">{children}</div></div>;
+}
+function TodayCol({ on, side, children }) {
+  if (!on) return <React.Fragment>{children}</React.Fragment>;
+  return <div className={'t1-today-col t1-today-' + side}>{children}</div>;
+}
+
 function ProgressRing({ value, size = 46, stroke = 4, color = 'var(--clay)' }) {
   const r = (size - stroke) / 2, c = 2 * Math.PI * r;
   return (
@@ -2508,7 +2522,9 @@ function TodayScreen({ ctx }) {
   // ABSENT = never touched it (gets the new default, minimised), '0' = chose expanded, '1' = chose minimised.
   // Only the absent case moves, so no member's existing choice is discarded. `!== '0'` and not `!== '1'` is
   // deliberate: an unreadable or unrecognised value falls to the default, never to the old one.
-  const [votdMin, setVotdMin] = React.useState(() => { try { return localStorage.getItem('trinityone.votd-min') !== '0'; } catch { return true; } });
+  // DESKTOP (owner 2026-12-07): with no stored choice at all, the computer layout starts OPEN; the phone stays minimised.
+  // Only the ABSENT key moves; '0' and '1' are a member's own choice and win on every layout.
+  const [votdMin, setVotdMin] = React.useState(() => { try { const v = localStorage.getItem('trinityone.votd-min'); return (v === null && ctx.desktop) ? false : v !== '0'; } catch { return !ctx.desktop; } });
   const toggleVotd = () => setVotdMin(v => { const nv = !v; try { localStorage.setItem('trinityone.votd-min', nv ? '1' : '0'); } catch {} return nv; });
   // This phone's "another verse" pick, { day, ref } — validated where the verse is chosen, below.
   const [votdPick, setVotdPick] = React.useState(() => { try { return lsGet('trinityone.votd-pick', null); } catch (e) { return null; } });
@@ -2894,13 +2910,18 @@ function TodayScreen({ ctx }) {
   // header row (the row's text must stay exactly "TrinityOne" and one line tall: todays-header-fits-the-phone).
   const hm = useHeaderMore();
 
+  // Desktop two-column Today: church content left, personal reading right (see TodayCols). One column on a phone, with no
+  // church, or when the left column would be empty (no What's happening, no plans/devotionals, verse of the day off).
+  const twoCol = !!ctx.desktop && !!ctx.church && !(!anyHappening && !resourcesOn && votdOff);
+
   return (
     <ScreenScroll top="calc(env(safe-area-inset-top, 0px) + 8px)">
       <SafetyBanner ctx={ctx} />
       <RecoveryNudge ctx={ctx} />
       <div style={{ marginBottom: 20 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', animation: 'trinityFade .5s ease both' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginRight: 16 }}>
+      <div style={{ display: 'flex', justifyContent: ctx.desktop ? 'flex-end' : 'space-between', alignItems: 'center', animation: 'trinityFade .5s ease both' }}>
+        {/* the sidebar already carries the wordmark on a computer, so the row keeps only its controls there */}
+        {!ctx.desktop && <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginRight: 16 }}>
           <svg viewBox="0 0 100 100" aria-label="TrinityOne" style={{ width: 28, height: 28, flexShrink: 0 }}>
             <path d="M81.2 67.9 A36 36 0 0 1 31.3 80.7" fill="none" stroke="var(--ink)" strokeWidth="7" strokeLinecap="round" />
             <path d="M18.8 68.0 A36 36 0 0 1 32.7 18.4" fill="none" stroke="var(--ink)" strokeWidth="7" strokeLinecap="round" />
@@ -2908,7 +2929,7 @@ function TodayScreen({ ctx }) {
             <circle cx="50" cy="50" r="6.5" fill="var(--gold)" />
           </svg>
           <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 16, letterSpacing: '.5px', textTransform: 'uppercase', color: 'var(--ink)' }}>Trinity<span style={{ color: 'var(--clay)' }}>One</span></div>
-        </div>
+        </div>}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {(() => {
             // 44px, the same target as the chevron beside it (it was 40)
@@ -2954,6 +2975,8 @@ function TodayScreen({ ctx }) {
           which meant the square opened at the door and then stayed open on Today for the rest of the
           morning. It is a section inside MyChildrenCard's fold now — WereHereSection — so the card's own
           collapse puts it away, and the whole of a member's children's-work business is in one place. */}
+      <TodayCols on={twoCol}>
+      <TodayCol on={twoCol} side="left">
       <MyChildrenCard ctx={ctx} />
 
       {/* cared-for: someone in the church has a care need open for me — surface it warmly, link to the Care tab */}
@@ -3228,6 +3251,8 @@ function TodayScreen({ ctx }) {
       </div>
       ))}
 
+      </TodayCol>
+      <TodayCol on={twoCol} side="right">
             {/* Continue reading */}
       <SectionLabel>Continue reading</SectionLabel>
       <div onClick={() => ctx.openReader()} style={{
@@ -3322,6 +3347,8 @@ function TodayScreen({ ctx }) {
       </div>
 
       <ShareNudge ctx={ctx} />
+      </TodayCol>
+      </TodayCols>
 
       {/* (The "From your network" section that sat here is gone -- owner 2026-11-19: Today stays about your own church. A network gets ONE
           line on the What's happening card above, only while something is unread: NetUpdateLine.) */}

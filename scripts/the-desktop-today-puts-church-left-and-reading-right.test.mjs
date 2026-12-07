@@ -1,0 +1,130 @@
+// ON A COMPUTER, TODAY IS TWO COLUMNS: THE CHURCH ON THE LEFT, YOUR OWN READING ON THE RIGHT.
+// Run: node --test scripts/the-desktop-today-puts-church-left-and-reading-right.test.mjs
+//
+// Owner layout, 2026-12-07 (PLAN-bible-webapp-desktop-space, [v4]/[v5]):
+//   · full width across the top, in order: the safety banner, the recovery nudge, the header row (bell + chevron, no wordmark);
+//   · LEFT column: My children ... What's happening ... the pinned/church cards ... Verse of the day;
+//   · RIGHT column: Continue reading (with its history), Keep it going, Search/Journal, then "Pass it on";
+//   · narrower than ~1000px of column, or with nothing for the left column to hold: ONE column in today's exact order.
+//
+// HOW IT ASSERTS (CLAUDE.md rules 1 and 3). The REAL TodayScreen is compiled by the build's esbuild and rendered through the
+// miniature React (scripts/render-jsx-screen.mjs) with ctx.desktop set exactly as app.jsx sets it; the tree is serialised, dressed in
+// index.html's own <style> with `.trinity.desktop` on the root as app.jsx puts it, and laid out in real Chromium at real widths.
+// Every assertion is a getBoundingClientRect() (or computed style) of the laid-out page; no text in app/*.jsx is matched. Delete the
+// two-column branch from the screen and the columns, the order and the fallbacks all go red (sabotage in the commit).
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { CHROME, mountToday, openBrowser, pageFor } from './desktop-space-harness.mjs';
+
+let B = null;
+before(async () => { B = await openBrowser(); });
+after(() => { B && B.close(); });
+const skip = !CHROME ? 'no chromium' : false;
+
+// What the page reports. Elements are found by what they ARE (a class the shell's CSS targets, a data-tour anchor the app's
+// tour uses, a control's accessible name or visible words), never by position in the source.
+const PROBE = `() => {
+  const r = e => { if (!e) return null; const b = e.getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), right: Math.round(b.right), bottom: Math.round(b.bottom), w: Math.round(b.width), h: Math.round(b.height) }; };
+  const root = document.querySelector('#col > div');
+  const withText = (scope, re) => [...scope.querySelectorAll('*')].filter(e => e.children.length === 0 && re.test(e.textContent || ''))[0] || null;
+  const cols = document.querySelector('.t1-today-cols'), left = document.querySelector('.t1-today-left'), right = document.querySelector('.t1-today-right');
+  const topKids = [...root.children].filter(e => !e.hasAttribute('data-player-room'));
+  const safety = topKids.find(e => /I need help/.test(e.textContent) && !e.querySelector('[aria-label="Notifications"]')) || null;
+  const header = topKids.find(e => e.querySelector('[aria-label="Notifications"]')) || null;
+  const cont = withText(root, /^Continue reading$/), keep = withText(root, /^Keep it going$/);
+  const happening = document.querySelector('[data-tour="happening"]'), votd = document.querySelector('[data-tour="votd"]');
+  const pass = withText(root, /^Pass it on$/);
+  const search = [...root.querySelectorAll('button')].find(b => /^Search/.test(b.textContent.trim()) && !b.hasAttribute('aria-label')) || null;
+  const inside = (a, b) => !!(a && b && b.contains(a));
+  return JSON.stringify({
+    vw: document.documentElement.clientWidth, col: r(document.getElementById('col')),
+    hasCols: !!cols, cols: r(cols), left: r(left), right: r(right),
+    gridTracks: cols ? getComputedStyle(cols).gridTemplateColumns.split(' ').length : 0,
+    safety: r(safety), header: r(header), wordmark: !!document.querySelector('svg[aria-label="TrinityOne"]'),
+    bell: r(document.querySelector('[aria-label="Notifications"]')), chev: r(document.querySelector('[data-hdr-more="chevron"]')),
+    happening: r(happening), votd: r(votd), cont: r(cont), keep: r(keep), pass: r(pass), search: r(search),
+    where: { happening: inside(happening, left) ? 'left' : inside(happening, right) ? 'right' : 'none',
+      votd: inside(votd, left) ? 'left' : inside(votd, right) ? 'right' : 'none',
+      cont: inside(cont, left) ? 'left' : inside(cont, right) ? 'right' : 'none',
+      keep: inside(keep, left) ? 'left' : inside(keep, right) ? 'right' : 'none',
+      pass: inside(pass, left) ? 'left' : inside(pass, right) ? 'right' : 'none',
+      search: inside(search, left) ? 'left' : inside(search, right) ? 'right' : 'none' },
+    // document order of the anchors, for the one-column fallback
+    order: [['happening', happening], ['votd', votd], ['cont', cont], ['keep', keep], ['pass', pass]].filter(x => x[1])
+      .sort((a, b) => (a[1].compareDocumentPosition(b[1]) & 4) ? -1 : 1).map(x => x[0]),
+  });
+}`;
+async function lay(opts, width) {
+  const M = mountToday({ desktop: true, width, safety: true, ...opts });
+  return B.measure(pageFor(M.tree, { desktop: true }), { width }, PROBE).then(JSON.parse);
+}
+
+test('at 1440 the church is on the left and Continue reading, Keep it going, Search and Pass it on are beside it on the right', { skip, timeout: 60000 }, async () => {
+  const m = await lay({}, 1440);
+  assert.ok(m.hasCols, 'no two-column container on desktop');
+  assert.equal(m.gridTracks, 2, `the columns are ${m.gridTracks} track(s) at 1440, not 2`);
+  for (const [name, side] of [['happening', 'left'], ['votd', 'left'], ['cont', 'right'], ['keep', 'right'], ['search', 'right'], ['pass', 'right']]) {
+    assert.ok(m[name], `${name} is not on the screen`);
+    assert.equal(m.where[name], side, `${name} is in the ${m.where[name]} column, expected ${side}`);
+  }
+  assert.ok(m.cont.x > m.happening.right - 1, `Continue reading (x=${m.cont.x}) is not to the right of What's happening (right=${m.happening.right})`);
+  // beside, not below: the two columns share vertical space
+  assert.ok(m.cont.y < m.happening.bottom, `Continue reading starts at y=${m.cont.y}, below the end of What's happening (${m.happening.bottom}): it is not beside it`);
+  assert.ok(m.pass.x >= m.right.x - 1, 'Pass it on is not in the right column');
+  // two EQUAL columns
+  assert.ok(Math.abs(m.left.w - m.right.w) <= 2, `columns are unequal: ${m.left.w} vs ${m.right.w}`);
+});
+
+test('the safety banner and the header sit ABOVE both columns, in their old order, full width', { skip, timeout: 60000 }, async () => {
+  const m = await lay({}, 1440);
+  assert.ok(m.safety && m.header, `missing: safety=${!!m.safety} header=${!!m.header}`);
+  assert.ok(m.safety.bottom <= m.header.y + 1, 'the safety banner is not above the header row');
+  assert.ok(m.header.bottom <= m.cols.y + 1, `the header row (bottom ${m.header.bottom}) is not above the columns (top ${m.cols.y})`);
+  assert.ok(m.safety.w >= m.cols.w - 2 && m.header.w >= m.cols.w - 2, 'the banner/header are narrower than the two columns: they were put in a column');
+  assert.ok(m.safety.x <= m.left.x + 1 && m.safety.right >= m.right.right - 1, 'the safety banner does not span both columns');
+});
+
+test('the wordmark is gone from the header on a computer; the bell and the chevron stay, right-aligned', { skip, timeout: 60000 }, async () => {
+  const m = await lay({}, 1440);
+  assert.equal(m.wordmark, false, 'the TrinityOne wordmark is still in the Today header on desktop (the sidebar shows it)');
+  assert.ok(m.bell && m.chev, 'the bell or the chevron is missing');
+  assert.ok(m.chev.right >= m.header.right - 20, `the controls are not right-aligned: chevron right ${m.chev.right}, header right ${m.header.right}`);
+  assert.ok(m.bell.x > m.header.x + m.header.w / 2, 'the bell is not in the right half of the row');
+});
+
+test('Dark mode is still reachable: the chevron opens a panel that has the Dark/Light item', { skip, timeout: 60000 }, async () => {
+  const M = mountToday({ desktop: true, width: 1440 });
+  const chev = (function f(n) { if (!n || typeof n !== 'object') return null; if (Array.isArray(n)) { for (const c of n) { const x = f(c); if (x) return x; } return null; } if (n.props && n.props['data-hdr-more'] === 'chevron') return n; for (const c of (n.kids || [])) { const x = f(c); if (x) return x; } return null; })(M.tree);
+  assert.ok(chev && typeof chev.props.onClick === 'function', 'no chevron to open');
+  chev.props.onClick({ stopPropagation() {} }); M.redraw();
+  const m = await B.measure(pageFor(M.tree, { desktop: true }), { width: 1440 }, `() => JSON.stringify([...document.querySelectorAll('[data-hdr-item]')].map(e => ({ id: e.getAttribute('data-hdr-item'), w: e.getBoundingClientRect().width })))`).then(JSON.parse);
+  assert.ok(m.some(x => x.id === 'mode' && x.w > 0), 'the Dark mode item is not on the open panel: ' + JSON.stringify(m));
+});
+
+test('narrower than the column needs (a 1000px window): ONE column, today\'s exact order, the same elements', { skip, timeout: 60000 }, async () => {
+  const wide = await lay({}, 1440), narrow = await lay({}, 1000);
+  assert.equal(narrow.gridTracks, 1, `${narrow.gridTracks} tracks at 1000px: the container query did not fall back to one column`);
+  assert.ok(Math.abs(narrow.left.x - narrow.right.x) <= 1, 'the columns are still side by side at 1000px');
+  assert.ok(narrow.cont.y >= narrow.votd.bottom - 1, 'in the one-column fallback Continue reading is not below the verse of the day');
+  assert.deepEqual(narrow.order, ['happening', 'votd', 'cont', 'keep', 'pass'], 'the one-column order is not today\'s');
+  assert.deepEqual(narrow.order, wide.order, 'the document order differs between widths: it must be ONE tree');
+});
+
+test('with nothing for the left column to hold, Today stays ONE column: no church, and a church with every left-hand card off', { skip, timeout: 60000 }, async () => {
+  const noChurch = await lay({ church: false, safety: false }, 1440);
+  assert.equal(noChurch.hasCols, false, 'a two-column container exists with no church');
+  assert.ok(noChurch.cont, 'Continue reading disappeared with no church');
+  // a church whose rota, calendar, care, kids, plans and verse are ALL off: the left column would be an empty box beside the right one
+  const empty = await lay({ safety: false, care: false, votdOff: true, features: { rota: false, calendar: false, resources: false } }, 1440);
+  assert.equal(empty.hasCols, false, 'a two-column container exists although the left column would be empty');
+  assert.ok(empty.cont && !empty.happening && !empty.votd, 'the empty-left fixture is not empty on the left');
+  // and the same church WITH the verse on has the columns again (the fallback is the emptiness, not the church)
+  const withVerse = await lay({ safety: false, care: false, features: { rota: false, calendar: false, resources: false } }, 1440);
+  assert.equal(withVerse.hasCols, true, 'with the verse of the day on, the left column has content and Today should be two columns');
+});
+
+test('the verse of the day and What\'s happening keep their tour anchors', { skip, timeout: 60000 }, async () => {
+  const m = await lay({}, 1440);
+  assert.ok(m.happening && m.votd, 'data-tour="happening" or "votd" is no longer on a laid-out element');
+  assert.ok(m.happening.w > 0 && m.votd.w > 0);
+});

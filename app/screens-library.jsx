@@ -70,17 +70,19 @@ function LibraryHome({ ctx }) {
         {D.COLLECTIONS.map((c) =>
         <button key={c.id} onClick={() => ctx.openCollection(c)} style={{
           flex: 1, minWidth: 0, padding: '13px 10px', borderRadius: 16, border: '1px solid var(--line)',
-          background: 'var(--surface)', cursor: 'pointer', textAlign: 'left', color: 'var(--ink)', boxShadow: 'var(--shadow)'
+          background: 'var(--surface)', cursor: 'pointer', textAlign: 'left', color: 'var(--ink)', boxShadow: 'var(--shadow)',
+          // DESKTOP: one slim row per counter (icon, number, name side by side) instead of a tall stack
+          ...(ctx.desktop ? { display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px' } : null)
         }}>
             <Icon name={c.icon} size={20} color="var(--clay)" />
-            <div style={{ fontFamily: 'var(--font-display)', fontSize: 21, fontWeight: 700, marginTop: 7, lineHeight: 1 }}>{window.MyData.count(c.id)}</div>
-            <div style={{ fontSize: 11, color: 'var(--ink-2)', fontWeight: 600, marginTop: 3, lineHeight: 1.15 }}>{c.name}</div>
+            <div style={{ fontFamily: 'var(--font-display)', fontSize: 21, fontWeight: 700, marginTop: ctx.desktop ? 0 : 7, lineHeight: 1 }}>{window.MyData.count(c.id)}</div>
+            <div style={{ fontSize: ctx.desktop ? 12.5 : 11, color: 'var(--ink-2)', fontWeight: 600, marginTop: ctx.desktop ? 0 : 3, lineHeight: 1.15 }}>{c.name}</div>
           </button>
         )}
       </div>
 
       <SectionLabel collapsed={!!folded.modules} onToggle={fold('modules')}>Modules</SectionLabel>
-      {!folded.modules && <div style={{ display: 'flex', flexDirection: 'column', gap: 9, marginBottom: 24, animation: 'lumenFade .5s ease .1s both' }}>
+      {!folded.modules && <div style={{ ...(ctx.desktop ? { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 9 } : { display: 'flex', flexDirection: 'column', gap: 9 }), marginBottom: 24, animation: 'lumenFade .5s ease .1s both' }}>
         {D.MODULES.map((m) => <ModuleTile key={m.id} m={{ ...m, count: countFor(m.id) }} onClick={() =>
           m.id === 'bibles' ? ctx.openStore('language', 'bibles')
           : m.id === 'dictionaries' ? ctx.openStore('featured', 'dictionaries')

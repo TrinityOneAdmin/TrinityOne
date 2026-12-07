@@ -155,6 +155,16 @@
   .reader-body .pp { display: block; height: .4em; }   /* paragraph break (was <br><br>): ~25% of the old one-line gap */
 
   @keyframes trinityFade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  /* DESKTOP TODAY: two columns (church left, personal reading right) once the Today column is wide enough. Everything is scoped
+     under .trinity.desktop (the class app.jsx adds only when its desktop gate is true); NEVER a viewport @media, because with
+     ?frame=1 in a wide window the phone frame shows while a media query would still fire. A container query on the column keeps
+     it ONE tree: narrower than 1000px the grid has one track and the children fall in today's exact order. */
+  .trinity.desktop .t1-today-cq { container-type: inline-size; container-name: t1today; }
+  .trinity.desktop .t1-today-cols { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .trinity.desktop .t1-today-col { min-width: 0; }
+  @container t1today (min-width: 1000px) {
+    .trinity.desktop .t1-today-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
+  }
   @keyframes trinityRise { from { opacity: 0; transform: translateY(100%); } to { opacity: 1; transform: none; } }
   @keyframes trinityScale { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
   @keyframes trinitySpin { to { transform: rotate(360deg); } }
