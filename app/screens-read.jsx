@@ -1744,7 +1744,7 @@ function ReadScreen({ ctx }) {
   const scrollRef = useR();
   // watch the scroller (the reader column) once it exists; it may mount after the first render (Bible still loading)
   const colObs = useR({ el: null, ro: null });
-  React.useLayoutEffect(() => {
+  (React.useLayoutEffect || useE)(() => {   // (the sim's mini-React has no useLayoutEffect)
     const el = ctx.desktop ? scrollRef.current : null;
     if (colObs.current.el === el) return;
     if (colObs.current.ro) colObs.current.ro.disconnect();
