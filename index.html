@@ -158,6 +158,8 @@
   .trinity.desktop .reader-body .parref { margin-bottom: .15em; }
   .trinity.desktop .reader-body .pp { height: .2em; }
   .trinity.desktop .commentary-body > :first-child { margin-top: 0; }
+  /* the docked note chip floats left; a list is its own formatting context so its bullets and numbers sit clear of the chip instead of under it */
+  .trinity.desktop .commentary-body ul, .trinity.desktop .commentary-body ol { overflow: hidden; }
 
   @keyframes trinityFade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
   /* DESKTOP TODAY: two columns (church left, personal reading right) once the Today column is wide enough. Everything is scoped

@@ -139,6 +139,23 @@ test('at 1024 the toolbar falls back to two rows: book name visible, nothing ove
   } finally { a2.close(); }
 });
 
+test('a list inside a docked note sits clear of the floated verse chip (its bullets are not drawn under the chip)', { skip, timeout: 240000 }, async () => {
+  const a = await reader();
+  try {
+    assert.equal(await installTTB(a), true);
+    await a.ev(`Bible.setActive('TTB')`);
+    await a.waitFor(`document.querySelector('.commentary-body')`, 'a note in the docked panel', 20000);
+    // the note's body gets a short lead-in then a list and a nested div>p, the shapes the chip floated badly around
+    await a.ev(`(() => { const b = document.querySelector('.commentary-body'); b.innerHTML = '<ul><li>first point of the note</li><li>second point</li></ul><ol><li>one</li><li>two</li></ol><div><p>a paragraph inside a div</p></div>'; })()`);
+    await sleep(300);
+    const m = JSON.parse(await a.ev(`JSON.stringify((() => { const body = document.querySelector('.commentary-body'); let chip = body.previousElementSibling; while (chip && !/^v\\d|^Note/.test(chip.textContent.trim())) chip = chip.previousElementSibling;
+      const c = chip.getBoundingClientRect(); const ul = body.querySelector('ul').getBoundingClientRect(); const li = body.querySelector('ul li').getBoundingClientRect();
+      return { chipRight: c.right, chipBottom: c.bottom, chipTop: c.top, ulLeft: ul.left, ulTop: ul.top, liLeft: li.left }; })())`));
+    assert.ok(m.ulTop < m.chipBottom, 'the list starts below the chip, so this does not exercise the float: ' + JSON.stringify(m));
+    assert.ok(m.ulLeft >= m.chipRight - 1, `the list box starts at ${m.ulLeft}, under the chip that ends at ${m.chipRight}`);
+  } finally { a.close(); }
+});
+
 for (const [width, want] of [[1440, 380], [1280, 320]]) {
   test(`the study panel is ${want}px wide at a ${width}px window`, { skip, timeout: 240000 }, async () => {
     const a = await reader({ width });
