@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrinityOne Bible — the Study Bible</title>
+<meta name="description" content="TrinityOne Bible: a complete study Bible in your pocket, with your church's whole life gathered around it. Free, open source, and it works with no internet.">
+<meta property="og:site_name" content="TrinityOne">
+<meta property="og:type" content="website">
+<meta property="og:title" content="TrinityOne Bible — the Study Bible">
+<meta property="og:description" content="A complete study Bible in your pocket, with your church's whole life gathered around it.">
+<meta property="og:image" content="https://trinityone.church/og-cover-v2.jpg">
+<meta property="og:image:alt" content="TrinityOne: A private home for your church">
+<meta property="og:url" content="https://trinityone.church/study-bible.html">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="TrinityOne Bible — the Study Bible">
+<meta name="twitter:description" content="A complete study Bible in your pocket, with your church's whole life gathered around it.">
+<meta name="twitter:image" content="https://trinityone.church/og-cover-v2.jpg">
+<meta name="twitter:image:alt" content="TrinityOne: A private home for your church">
+<style>
+  :root {
+    --paper: #F4EEE2;
+    --surface: #FFFDF8;
+    --ink: #221C16;
+    --ink-2: #6B6052;
+    --ink-3: #736958;
+    --line: rgba(34,28,22,0.10);
+    --clay: #C25A38;
+    --clay-ink: #A8462A;
+    --gold-soft: #E0B860;
+    --midnight: #17120B;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #16120C;
+      --surface: #211B13;
+      --ink: #F3ECDC;
+      --ink-2: #B6AB96;
+      --ink-3: #968C7B;
+      --line: rgba(243,236,220,0.11);
+      --clay: #E68A66;
+      --clay-ink: #EE9E7E;
+      --gold-soft: #D9AE5A;
+      --midnight: #0E0B07;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #16120C;
+    --surface: #211B13;
+    --ink: #F3ECDC;
+    --ink-2: #B6AB96;
+    --ink-3: #968C7B;
+    --line: rgba(243,236,220,0.11);
+    --clay: #E68A66;
+    --clay-ink: #EE9E7E;
+    --gold-soft: #D9AE5A;
+    --midnight: #0E0B07;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection { background: var(--gold-soft); color: var(--ink); }
+  a { color: var(--clay-ink); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  :focus-visible { outline: 2px solid var(--clay); outline-offset: 2px; border-radius: 4px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+  }
+
+  header {
+    padding: 28px 16px 0;
+    text-align: center;
+  }
+  header .wordmark {
+    font-weight: 800;
+    font-size: 22px;
+    letter-spacing: -0.3px;
+    color: var(--ink);
+    text-decoration: none;
+    display: inline-block;
+  }
+  header .wordmark:hover { text-decoration: none; }
+  header .wordmark .one { color: var(--clay); }
+  header .back {
+    display: block;
+    margin-top: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-3);
+  }
+  header .back:hover { color: var(--clay-ink); text-decoration: none; }
+
+  main {
+    max-width: 650px;
+    margin: 0 auto;
+    padding: 48px 16px 80px;
+  }
+  h1 {
+    font-size: 1.75rem;
+    font-weight: 800;
+    line-height: 1.2;
+    margin: 0 0 10px;
+    text-align: center;
+    color: var(--ink);
+  }
+  .tagline {
+    text-align: center;
+    font-size: 16px;
+    line-height: 1.5;
+    color: var(--ink-2);
+    margin: 0 0 32px;
+  }
+  main p {
+    font-size: 17px;
+    line-height: 1.72;
+    margin: 0 0 22px;
+  }
+
+  /* Honest status: NOT yet a registered charity. */
+  .status {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--clay);
+    border-radius: 12px;
+    padding: 16px 18px;
+    margin: 0 0 34px;
+  }
+  .status .label {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    color: var(--clay-ink);
+    margin-bottom: 6px;
+  }
+  .status p {
+    font-size: 15px;
+    line-height: 1.6;
+    margin: 0;
+    color: var(--ink-2);
+  }
+
+  h2 {
+    font-size: 1.1rem;
+    font-weight: 800;
+    margin: 40px 0 14px;
+    color: var(--ink);
+  }
+  ul.run {
+    list-style: none;
+    margin: 0 0 22px;
+    padding: 0;
+  }
+  ul.run li {
+    position: relative;
+    padding: 0 0 0 22px;
+    margin: 0 0 12px;
+    font-size: 16px;
+    line-height: 1.6;
+    color: var(--ink-2);
+  }
+  ul.run li::before {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: 10px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--gold-soft);
+  }
+  ul.run li b { color: var(--ink); font-weight: 700; }
+
+  .cta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 10px 0 0;
+  }
+  .btn {
+    display: inline-block;
+    padding: 12px 20px;
+    border-radius: 999px;
+    font-size: 15px;
+    font-weight: 700;
+    text-decoration: none;
+    border: 1px solid var(--line);
+  }
+  .btn:hover { text-decoration: none; }
+  .btn.primary {
+    background: var(--clay);
+    color: #FFF8F2;
+    border-color: var(--clay);
+  }
+  .btn.ghost {
+    background: var(--surface);
+    color: var(--ink);
+  }
+
+  footer {
+    text-align: center;
+    padding: 0 16px 40px;
+    font-size: 12.5px;
+    color: var(--ink-3);
+    line-height: 1.6;
+  }
+  header nav.links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 18px;
+    margin-top: 14px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  header nav.links a { color: var(--ink-3); }
+  header nav.links a:hover { color: var(--clay-ink); text-decoration: none; }
+  header nav.links a[aria-current="page"] { color: var(--clay-ink); }
+</style>
+</head>
+<body>
+
+<header>
+  <a href="https://trinityone.church/" class="wordmark">Trinity<span class="one">One</span></a>
+  <a href="https://trinityone.church/" class="back">&larr; Back to trinityone.church</a>
+  <nav class="links" aria-label="Site">
+    <a href="welcome.html#how">How it works</a>
+    <a href="study-bible.html" aria-current="page">Study bible</a>
+    <a href="welcome.html#features">Features</a>
+    <a href="help.html">Help</a>
+    <a href="foundation.html">Foundation</a>
+    <a href="welcome.html#churches">For churches</a>
+  </nav>
+</header>
+
+<main>
+  <h1>TrinityOne Bible</h1>
+  <p class="tagline">TrinityOne Bible &mdash; a complete study Bible in your pocket, with your church&rsquo;s whole life gathered around it.</p>
+
+  <p>TrinityOne Bible is the member app of TrinityOne: the Study Bible you open each day, and the same app you use to belong to your church. The Word comes first. Everything else is gathered around it.</p>
+
+  <h2>A complete Bible, with or without internet</h2>
+  <ul class="run">
+    <li><b>Ready on first open.</b> The Berean Standard Bible sets itself up the first time you open the app. Nothing to buy, nothing to sign up for.</li>
+    <li><b>More translations, free.</b> KJV, WEB and ASV, and over a thousand free translations in many languages, to download when you choose.</li>
+    <li><b>Works offline.</b> Once a translation is on your phone it is yours to read on the bus, in the garden or in church, with no internet at all.</li>
+  </ul>
+
+  <h2>Made for studying</h2>
+  <ul class="run">
+    <li><b>Reading plans and devotionals</b> to read with a rhythm, including the ones your church shares.</li>
+    <li><b>Highlights, notes and bookmarks</b> to keep what speaks to you. They stay private on your phone.</li>
+    <li><b>Cross-references and commentary</b> alongside the text, with study tools you add from the Library.</li>
+    <li><b>Bible search</b> across words and phrases, which you can narrow to one book.</li>
+  </ul>
+
+  <h2>Then the rest of church life</h2>
+  <p>The same app is how you live the rest of your church&rsquo;s week: your groups, prayer requests, serving rotas, care for someone in need, giving, and the events in the calendar. You do not need a second app, an email address or a password to join in. Your church holds all of it, not a company in the middle.</p>
+  <p>Your church decides what it turns on. The Bible works on its own, straight away; to join your church you will need their invite link or code.</p>
+
+  <div class="cta">
+    <a class="btn primary" href="welcome.html#get">Get the app</a>
+    <a class="btn ghost" href="help.html">Read the help</a>
+    <a class="btn ghost" href="welcome.html#features">All the features</a>
+  </div>
+</main>
+
+<footer>
+  TrinityOne &middot; Made for the Church.<br>
+  Contact <a href="mailto:hello@trinityone.church">hello@trinityone.church</a>
+</footer>
+
+</body>
+</html>
