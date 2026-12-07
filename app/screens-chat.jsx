@@ -3399,7 +3399,10 @@ function DMThread({ peer, open, onClose, ctx, docked }) {
               </div>
             ) : null}
             {rxFor === m.id && !(chatShareCard(m.card) && chatCardThoughts(chatShareCard(m.card), m.content) !== null) ? (
-              <div data-dm-rx="1" style={{ display: 'flex', gap: 3, marginTop: 5, padding: '5px 8px', background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 999, boxShadow: 'var(--shadow)' }}>
+              // Sibling of the verse-card picker above, which already scrolls itself clear of the composer.
+              // This one (a plain text message) did not, so on the last message it opened tucked under the
+              // text input. Same ref, same behaviour — fixing one of two was how half this defect shipped.
+              <div data-dm-rx="1" ref={el => el && el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })} style={{ display: 'flex', gap: 3, marginTop: 5, scrollMarginBottom: 12, padding: '5px 8px', background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 999, boxShadow: 'var(--shadow)' }}>
                 {DM_EMOJI.map(emo => (
                   <button key={emo} onClick={() => react(m, emo)} style={{ border: 'none', background: 'none', cursor: 'pointer', fontSize: 20, lineHeight: 1, padding: '2px 4px', borderRadius: 8, opacity: m.myReaction === emo ? 1 : 0.9 }}>{emo}</button>
                 ))}
