@@ -146,8 +146,9 @@ function VerseRow({ n, html, hl, note, bookmarked, bmIcon, selected, reading, on
 }
 
 // ── header ──
-function ReadHeader({ ctx, loc, version, onBook, onChapter, onVersion, onSettings, compare, onCompare, cmpAbbr, onCompareVersion, onListen, narrating, canListen }) {
-  const d = !!ctx.desktop;   // computer: ONE row (the same elements, moved, never a second toolbar)
+const ONE_ROW_MIN = 680;   // reader column width (px) at which the desktop toolbar fits on one row (measured need for "John" + BSB: 682 less the 4px spacer slack)
+function ReadHeader({ ctx, loc, version, onBook, onChapter, onVersion, onSettings, compare, onCompare, cmpAbbr, onCompareVersion, onListen, narrating, canListen, oneRow }) {
+  const d = !!ctx.desktop && oneRow !== false;   // computer: ONE row (the same elements, moved, never a second toolbar)
   const sq = { width: 36, height: 36 };
   const on = { width: 36, height: 36, background: 'var(--clay)', color: 'var(--on-clay)', borderColor: 'var(--clay)' };
   const tabs = <ReadPlansTabs ctx={ctx} compact={d} />;
@@ -156,7 +157,7 @@ function ReadHeader({ ctx, loc, version, onBook, onChapter, onVersion, onSetting
   const cmp = <IconBtn name="compare" size={18} onClick={onCompare} style={compare ? on : sq} />;
   const sliders = <IconBtn name="sliders" size={18} onClick={onSettings} style={sq} />;
   const studyOff = !!ctx.studyPanelOff;
-  const study = d && ctx.setStudyPanelOff ? <IconBtn name="comment" data-tour="study" size={18} aria-label={studyOff ? 'Show study panel' : 'Hide study panel'} title={studyOff ? 'Show study panel' : 'Hide study panel'} onClick={() => ctx.setStudyPanelOff(!studyOff)} style={studyOff ? sq : on} /> : null;
+  const study = ctx.desktop && ctx.setStudyPanelOff ? <IconBtn name="comment" data-tour="study" size={18} aria-label={studyOff ? 'Show study panel' : 'Hide study panel'} title={studyOff ? 'Show study panel' : 'Hide study panel'} onClick={() => ctx.setStudyPanelOff(!studyOff)} style={studyOff ? sq : on} /> : null;
   const bookBtn = <button onClick={onBook} style={{
           display: 'flex', alignItems: 'center', gap: 5, border: 'none', cursor: 'pointer', flexShrink: 1, minWidth: 0,
           background: 'var(--surface)', boxShadow: 'var(--shadow)', borderRadius: 12, padding: '9px 13px',
@@ -178,7 +179,7 @@ function ReadHeader({ ctx, loc, version, onBook, onChapter, onVersion, onSetting
           boxShadow: 'var(--shadow)', maxWidth: 150, whiteSpace: 'nowrap',
         }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{cmpAbbr}</span><Icon name="chevD" size={13} stroke={2.2} color="var(--sage)" style={{ flexShrink: 0 }} /></button> : null;
   return (
-    <div style={{
+    <div data-read-bar={d ? 'one-row' : 'two-row'} style={{
       position: 'absolute', top: 0, left: 0, right: 0, zIndex: 20, paddingTop: 'calc(env(safe-area-inset-top, 0px) + 8px)',
       background: 'color-mix(in oklab, var(--paper) 88%, transparent)',
       backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)',
@@ -195,7 +196,7 @@ function ReadHeader({ ctx, loc, version, onBook, onChapter, onVersion, onSetting
       {/* row 1 — Bible/Plans tabs share the line with the action icons */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 12px 0' }}>
         <div style={{ flex: 1, minWidth: 0 }}>{tabs}</div>
-        {search}{listen}{cmp}{sliders}
+        {search}{listen}{cmp}{sliders}{study}
       </div>
       {/* row 2 — book / chapter / version selectors get the full width to breathe */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px 11px' }}>
@@ -1691,7 +1692,11 @@ function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, read
 function ReadScreen({ ctx }) {
   // ONE constant for how far the reader's text sits below the top: the scroller's padding is H, its scroll-padding H+8 and the
   // top-verse tracking line H+18. Phone: 122 / 130 / 140 (unchanged). Desktop: the one-row toolbar is 54px tall.
-  const H = ctx.desktop ? 54 : 122;
+  // The one-row toolbar needs ~680px of reader column (measured at 1280: ~680px of controls, gaps and padding, John + BSB). Below ONE_ROW_MIN the
+  // desktop falls back to the phone's two rows, and H goes back to 122 with it. `colW` is the reader column, measured, never the viewport.
+  const [colW, setColW] = useS(null);
+  const oneRow = !!ctx.desktop && (colW == null || colW >= ONE_ROW_MIN);
+  const H = oneRow ? 54 : 122;
   const Bible = window.Bible;
   const loc = ctx.loc || Bible.defaultLoc() || { book: 43, chap: 1 };
   const version = ctx.version;
@@ -1737,6 +1742,19 @@ function ReadScreen({ ctx }) {
   const [narrateState, setNarrateState] = useS('idle');   // idle | playing | paused
   const [narrateV, setNarrateV] = useS(null);              // verse number currently being spoken
   const scrollRef = useR();
+  // watch the scroller (the reader column) once it exists; it may mount after the first render (Bible still loading)
+  const colObs = useR({ el: null, ro: null });
+  React.useLayoutEffect(() => {
+    const el = ctx.desktop ? scrollRef.current : null;
+    if (colObs.current.el === el) return;
+    if (colObs.current.ro) colObs.current.ro.disconnect();
+    colObs.current = { el, ro: null };
+    if (!el) { setColW(null); return; }
+    const measure = () => setColW(Math.round(el.getBoundingClientRect().width));
+    measure();
+    if (typeof ResizeObserver === 'function') { colObs.current.ro = new ResizeObserver(measure); colObs.current.ro.observe(el); }
+  });
+  useE(() => () => { if (colObs.current.ro) colObs.current.ro.disconnect(); }, []);
   // Cross-reference panel follows the reader: track the verse at the top of the reader, and let the panel
   // register a "scroll your list to verse N" callback so it can align to where the reader is (owner 2026-10-14).
   const topVerseRef = useR(null);
@@ -2046,7 +2064,7 @@ function ReadScreen({ ctx }) {
 
   return (
     <div style={{ position: 'absolute', inset: 0 }}>
-      <ReadHeader ctx={ctx} loc={{ book: bname, ch: loc.chap }} version={version}
+      <ReadHeader oneRow={oneRow} ctx={ctx} loc={{ book: bname, ch: loc.chap }} version={version}
         onBook={() => setSheet('book')} onChapter={(rect) => { setCvAnchor(rect); setSheet('cv'); }} onVersion={() => setSheet('version')}
         onSettings={() => setSheet('settings')} compare={!!compare} onCompare={() => { setCompare(c => c ? false : true); setCmpSide(null); }}
         cmpAbbr={compare && vlist.length > 1 ? cmpAbbr : null} onCompareVersion={() => setSheet('cmpVersion')}

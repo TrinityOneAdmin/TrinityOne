@@ -99,6 +99,37 @@ test('a one-line note in the docked study panel has its verse chip and its text 
   } finally { a.close(); }
 });
 
+// BELOW ~1180px the reader column (window - sidebar - study panel) is too narrow for one row: it falls back to the phone's two rows,
+// decided by the MEASURED column width, never the window. At 1024 the one row would need ~680px of a ~460px column: the book name vanished
+// and icons ran under the study panel.
+test('at 1024 the toolbar falls back to two rows: book name visible, nothing overflows, no control under the study panel, title clear of the bar; at 1440 it is still one row', { skip, timeout: 240000 }, async () => {
+  const NARROW = `JSON.stringify((() => { const bar = document.querySelector('[data-read-bar]'); const bb = bar.getBoundingClientRect();
+    const btns = [...bar.querySelectorAll('button')]; const book = btns.find(b => b.textContent.trim().startsWith('John')); const br = book.getBoundingClientRect(); const span = book.querySelector('span');
+    let col = bar.parentElement; const colR = col.getBoundingClientRect();
+    let a = bar; while (a && !(getComputedStyle(a).flexGrow === '1' && a.nextElementSibling)) a = a.parentElement;
+    const panelLeft = a && a.nextElementSibling ? a.nextElementSibling.getBoundingClientRect().left : Infinity;
+    const ctrls = [...bar.querySelectorAll('button')].map(b => b.getBoundingClientRect()).filter(r => r.width > 0);
+    const title = document.querySelector('h1').getBoundingClientRect();
+    return { layout: bar.getAttribute('data-read-bar'), bookW: br.width, spanVisible: span.scrollWidth <= span.clientWidth + 1 && span.clientWidth > 20, barSW: bar.scrollWidth, barCW: bar.clientWidth,
+      maxRight: Math.max(...ctrls.map(r => r.right)), minLeft: Math.min(...ctrls.map(r => r.left)), colRight: colR.right, colLeft: colR.left, panelLeft, barBottom: bb.bottom, titleTop: title.top, topSpread: Math.max(...ctrls.map(r => (r.top + r.bottom) / 2)) - Math.min(...ctrls.map(r => (r.top + r.bottom) / 2)) }; })())`;
+  const a1 = await reader({ width: 1024, ready: `document.querySelector('[data-read-bar]') && document.querySelector('#rv-1')` });
+  try {
+    const m = JSON.parse(await a1.ev(NARROW));
+    assert.equal(m.layout, 'two-row', 'at 1024 the toolbar did not fall back to two rows');
+    assert.ok(m.bookW > 60 && m.spanVisible, `the book name is clipped or gone: button ${m.bookW}px wide`);
+    assert.ok(m.barSW <= m.barCW, `the toolbar overflows its container: scrollWidth ${m.barSW} > clientWidth ${m.barCW}`);
+    assert.ok(m.maxRight <= m.panelLeft && m.maxRight <= m.colRight + 1 && m.minLeft >= m.colLeft - 1, `a toolbar control leaves the reader column or runs under the study panel: controls ${m.minLeft}..${m.maxRight}, column ${m.colLeft}..${m.colRight}, panel starts ${m.panelLeft}`);
+    assert.ok(m.titleTop >= m.barBottom - 1, `the chapter title (${m.titleTop}) is hidden behind the two-row toolbar (bottom ${m.barBottom})`);
+    assert.ok(m.topSpread >= 20, 'the fallback is not two rows: controls share a centre line within ' + m.topSpread + 'px');
+  } finally { a1.close(); }
+  const a2 = await reader({ width: 1440 });
+  try {
+    const m = JSON.parse(await a2.ev(NARROW));
+    assert.equal(m.layout, 'one-row');
+    assert.ok(m.topSpread <= 4, 'at 1440 the toolbar is no longer one row: centre lines spread ' + m.topSpread + 'px');
+  } finally { a2.close(); }
+});
+
 for (const [width, want] of [[1440, 380], [1280, 320]]) {
   test(`the study panel is ${want}px wide at a ${width}px window`, { skip, timeout: 240000 }, async () => {
     const a = await reader({ width });
