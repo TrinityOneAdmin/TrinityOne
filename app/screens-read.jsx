@@ -147,6 +147,36 @@ function VerseRow({ n, html, hl, note, bookmarked, bmIcon, selected, reading, on
 
 // ── header ──
 function ReadHeader({ ctx, loc, version, onBook, onChapter, onVersion, onSettings, compare, onCompare, cmpAbbr, onCompareVersion, onListen, narrating, canListen }) {
+  const d = !!ctx.desktop;   // computer: ONE row (the same elements, moved, never a second toolbar)
+  const sq = { width: 36, height: 36 };
+  const on = { width: 36, height: 36, background: 'var(--clay)', color: 'var(--on-clay)', borderColor: 'var(--clay)' };
+  const tabs = <ReadPlansTabs ctx={ctx} compact={d} />;
+  const search = <IconBtn name="search" size={18} onClick={() => ctx.openSearch()} style={sq} />;
+  const listen = canListen ? <IconBtn name="headphones" data-tour="listen" size={18} onClick={onListen} style={narrating ? on : sq} /> : null;
+  const cmp = <IconBtn name="compare" size={18} onClick={onCompare} style={compare ? on : sq} />;
+  const sliders = <IconBtn name="sliders" size={18} onClick={onSettings} style={sq} />;
+  const studyOff = !!ctx.studyPanelOff;
+  const study = d && ctx.setStudyPanelOff ? <IconBtn name="comment" data-tour="study" size={18} aria-label={studyOff ? 'Show study panel' : 'Hide study panel'} title={studyOff ? 'Show study panel' : 'Hide study panel'} onClick={() => ctx.setStudyPanelOff(!studyOff)} style={studyOff ? sq : on} /> : null;
+  const bookBtn = <button onClick={onBook} style={{
+          display: 'flex', alignItems: 'center', gap: 5, border: 'none', cursor: 'pointer', flexShrink: 1, minWidth: 0,
+          background: 'var(--surface)', boxShadow: 'var(--shadow)', borderRadius: 12, padding: '9px 13px',
+          fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15.5, color: 'var(--ink)', whiteSpace: 'nowrap',
+        }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{loc.book}</span><Icon name="chevD" size={14} stroke={2.2} color="var(--ink-3)" style={{ flexShrink: 0 }} /></button>;
+  const chapBtn = <button onClick={(ev) => onChapter(ev.currentTarget.getBoundingClientRect())} style={{
+          display: 'flex', alignItems: 'center', gap: 4, border: 'none', cursor: 'pointer', flexShrink: 0,
+          background: 'var(--surface)', boxShadow: 'var(--shadow)', borderRadius: 12, padding: '9px 13px',
+          fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15.5, color: 'var(--ink)', whiteSpace: 'nowrap',
+        }}>{loc.ch}<Icon name="chevD" size={14} stroke={2.2} color="var(--ink-3)" /></button>;
+  const verBtn = <button data-tour="version" onClick={onVersion} style={{
+          display: 'flex', alignItems: 'center', gap: 4, border: '1px solid var(--line)', cursor: 'pointer', background: 'var(--surface)', flexShrink: 1, minWidth: 0,
+          borderRadius: 12, padding: '9px 12px', fontWeight: 700, fontSize: 13, color: 'var(--clay)',
+          boxShadow: 'var(--shadow)', maxWidth: 150, whiteSpace: 'nowrap',
+        }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{version}</span><Icon name="chevD" size={13} stroke={2.2} color="var(--clay)" style={{ flexShrink: 0 }} /></button>;
+  const cmpBtn = compare && cmpAbbr ? <button data-tour="compare-version" onClick={onCompareVersion} style={{
+          display: 'flex', alignItems: 'center', gap: 4, border: '1px solid var(--line)', cursor: 'pointer', background: 'var(--surface)', flexShrink: 1, minWidth: 0,
+          borderRadius: 12, padding: '9px 12px', fontWeight: 700, fontSize: 13, color: 'var(--sage)',
+          boxShadow: 'var(--shadow)', maxWidth: 150, whiteSpace: 'nowrap',
+        }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{cmpAbbr}</span><Icon name="chevD" size={13} stroke={2.2} color="var(--sage)" style={{ flexShrink: 0 }} /></button> : null;
   return (
     <div style={{
       position: 'absolute', top: 0, left: 0, right: 0, zIndex: 20, paddingTop: 'calc(env(safe-area-inset-top, 0px) + 8px)',
@@ -154,38 +184,25 @@ function ReadHeader({ ctx, loc, version, onBook, onChapter, onVersion, onSetting
       backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)',
       borderBottom: '1px solid var(--line-2)',
     }}>
+      {d ? (
+        <div data-read-toolbar="one-row" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 12px 8px', boxSizing: 'border-box' }}>
+          <div style={{ flexShrink: 0 }}>{tabs}</div>
+          {bookBtn}{chapBtn}{verBtn}{cmpBtn}
+          <div style={{ flex: 1, minWidth: 4 }} />
+          {search}{listen}{cmp}{sliders}{study}
+        </div>
+      ) : (<React.Fragment>
       {/* row 1 — Bible/Plans tabs share the line with the action icons */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 12px 0' }}>
-        <div style={{ flex: 1, minWidth: 0 }}><ReadPlansTabs ctx={ctx} /></div>
-        <IconBtn name="search" size={18} onClick={() => ctx.openSearch()} style={{ width: 36, height: 36 }} />
-        {canListen ? <IconBtn name="headphones" data-tour="listen" size={18} onClick={onListen} style={narrating ? { width: 36, height: 36, background: 'var(--clay)', color: 'var(--on-clay)', borderColor: 'var(--clay)' } : { width: 36, height: 36 }} /> : null}
-        <IconBtn name="compare" size={18} onClick={onCompare} style={compare ? { width: 36, height: 36, background: 'var(--clay)', color: 'var(--on-clay)', borderColor: 'var(--clay)' } : { width: 36, height: 36 }} />
-        <IconBtn name="sliders" size={18} onClick={onSettings} style={{ width: 36, height: 36 }} />
+        <div style={{ flex: 1, minWidth: 0 }}>{tabs}</div>
+        {search}{listen}{cmp}{sliders}
       </div>
       {/* row 2 — book / chapter / version selectors get the full width to breathe */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px 11px' }}>
-        <button onClick={onBook} style={{
-          display: 'flex', alignItems: 'center', gap: 5, border: 'none', cursor: 'pointer', flexShrink: 1, minWidth: 0,
-          background: 'var(--surface)', boxShadow: 'var(--shadow)', borderRadius: 12, padding: '9px 13px',
-          fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15.5, color: 'var(--ink)', whiteSpace: 'nowrap',
-        }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{loc.book}</span><Icon name="chevD" size={14} stroke={2.2} color="var(--ink-3)" style={{ flexShrink: 0 }} /></button>
-        <button onClick={(ev) => onChapter(ev.currentTarget.getBoundingClientRect())} style={{
-          display: 'flex', alignItems: 'center', gap: 4, border: 'none', cursor: 'pointer', flexShrink: 0,
-          background: 'var(--surface)', boxShadow: 'var(--shadow)', borderRadius: 12, padding: '9px 13px',
-          fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15.5, color: 'var(--ink)', whiteSpace: 'nowrap',
-        }}>{loc.ch}<Icon name="chevD" size={14} stroke={2.2} color="var(--ink-3)" /></button>
-        <button data-tour="version" onClick={onVersion} style={{
-          display: 'flex', alignItems: 'center', gap: 4, border: '1px solid var(--line)', cursor: 'pointer', background: 'var(--surface)', flexShrink: 1, minWidth: 0,
-          borderRadius: 12, padding: '9px 12px', fontWeight: 700, fontSize: 13, color: 'var(--clay)',
-          boxShadow: 'var(--shadow)', maxWidth: 150, whiteSpace: 'nowrap',
-        }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{version}</span><Icon name="chevD" size={13} stroke={2.2} color="var(--clay)" style={{ flexShrink: 0 }} /></button>
-        {compare && cmpAbbr ? <button data-tour="compare-version" onClick={onCompareVersion} style={{
-          display: 'flex', alignItems: 'center', gap: 4, border: '1px solid var(--line)', cursor: 'pointer', background: 'var(--surface)', flexShrink: 1, minWidth: 0,
-          borderRadius: 12, padding: '9px 12px', fontWeight: 700, fontSize: 13, color: 'var(--sage)',
-          boxShadow: 'var(--shadow)', maxWidth: 150, whiteSpace: 'nowrap',
-        }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{cmpAbbr}</span><Icon name="chevD" size={13} stroke={2.2} color="var(--sage)" style={{ flexShrink: 0 }} /></button> : null}
+        {bookBtn}{chapBtn}{verBtn}{cmpBtn}
         <div style={{ flex: 1, minWidth: 4 }} />
       </div>
+      </React.Fragment>)}
     </div>
   );
 }
@@ -1237,6 +1254,7 @@ function linkifyCommentaryRefs(html, curBook, curChap) {
 }
 
 function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, readerVerse }) {
+  const shareCommentary = (b, srcBlk) => ctx.openShareSheet({ type: 'commentary', ref: label + (b.v ? ':' + b.v + (b.vTo && b.vTo > b.v ? '-' + b.vTo : '') : ''), source: srcBlk.name || srcBlk.abbr || '', text: commentaryPlainText(window.sanitizeHtml(b.html)), license: srcBlk.license || '', credit: commentaryInAppCredit(srcBlk.abbr, srcBlk.license, srcBlk.imported), warnLicence: commentaryLicenceWarns(srcBlk.license, srcBlk.imported) });
   const panelScrollRef = useR(null);
   // Scroll the cross-ref list so verse N's group sits near the top — how the panel "follows" the reader.
   const scrollToVerse = (v) => {
@@ -1633,11 +1651,14 @@ function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, read
             {filtered.length ? filtered.map((srcBlk, si) => (
             <div key={si} style={{ marginBottom: 22 }}>
               {srcBlk.rows.map((b, i) => (
-                <div key={i} style={{ marginBottom: 14 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                <div key={i} style={{ marginBottom: 14, ...(docked ? { display: 'flow-root' } : null) }}>
+                  {docked ? <React.Fragment>
+                    <span style={{ fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 11.5, color: 'var(--on-clay)', background: 'var(--clay)', padding: '3px 9px', borderRadius: 8, display: 'inline-block', float: 'left', margin: '2px 10px 2px 0' }}>{b.v && b.vTo && b.vTo > b.v ? `v${b.v}–${b.vTo}` : (b.v ? `v${b.v}` : 'Note')}</span>
+                    {ctx && ctx.openShareSheet ? <button type="button" aria-label="Share this commentary" title="Share this commentary" onClick={() => shareCommentary(b, srcBlk)} style={{ float: 'right', width: 28, height: 28, margin: '-2px -4px 2px 8px', border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0 }}><Icon name="share" size={16} /></button> : null}
+                  </React.Fragment> : (<div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
                   <span style={{ fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 11.5, color: 'var(--on-clay)', background: 'var(--clay)', padding: '3px 9px', borderRadius: 8, display: 'inline-block' }}>{b.v && b.vTo && b.vTo > b.v ? `v${b.v}–${b.vTo}` : (b.v ? `v${b.v}` : 'Note')}</span>
                   {ctx && ctx.openShareSheet ? <button type="button" aria-label="Share this commentary" title="Share this commentary" onClick={() => ctx.openShareSheet({ type: 'commentary', ref: label + (b.v ? ':' + b.v + (b.vTo && b.vTo > b.v ? '-' + b.vTo : '') : ''), source: srcBlk.name || srcBlk.abbr || '', text: commentaryPlainText(window.sanitizeHtml(b.html)), license: srcBlk.license || '', credit: commentaryInAppCredit(srcBlk.abbr, srcBlk.license, srcBlk.imported), warnLicence: commentaryLicenceWarns(srcBlk.license, srcBlk.imported) })} style={{ width: 44, height: 44, margin: '-11px -12px -11px 0', position: 'relative', zIndex: 1, border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0 }}><Icon name="share" size={16} /></button> : null}
-                  </div>
+                  </div>)}
                   <div className="commentary-body" style={{ fontFamily: 'var(--font-read)', fontSize: 16, lineHeight: 1.6, color: 'var(--ink)' }} onClick={(e) => { const el = e.target && e.target.closest && e.target.closest('[data-ref]'); if (el) { e.preventDefault(); e.stopPropagation(); setXrefPreview(el.getAttribute('data-ref')); } }} dangerouslySetInnerHTML={{ __html: linkifyCommentaryRefs(window.sanitizeHtml(b.html), loc.book, loc.chap) }} />
                 </div>
               ))}
@@ -1668,6 +1689,9 @@ function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, read
 }
 
 function ReadScreen({ ctx }) {
+  // ONE constant for how far the reader's text sits below the top: the scroller's padding is H, its scroll-padding H+8 and the
+  // top-verse tracking line H+18. Phone: 122 / 130 / 140 (unchanged). Desktop: the one-row toolbar is 54px tall.
+  const H = ctx.desktop ? 54 : 122;
   const Bible = window.Bible;
   const loc = ctx.loc || Bible.defaultLoc() || { book: 43, chap: 1 };
   const version = ctx.version;
@@ -1720,7 +1744,7 @@ function ReadScreen({ ctx }) {
   const syncRaf = useR(null);
   const readerTopVerse = () => {
     const sc = scrollRef.current; if (!sc) return null;
-    const line = sc.getBoundingClientRect().top + 140;   // just below the sticky header
+    const line = sc.getBoundingClientRect().top + H + 18;   // just below the sticky header
     let v = null;
     const els = sc.querySelectorAll('[id^="rv-"]');
     for (let i = 0; i < els.length; i++) {
@@ -2030,12 +2054,12 @@ function ReadScreen({ ctx }) {
 
       <div ref={scrollRef} className="no-scrollbar" onScroll={onReaderScroll}
         onTouchStart={onSwipeStart} onTouchMove={onSwipeMove} onTouchEnd={onSwipeEnd} onTouchCancel={() => { swipe.current = null; }}
-        style={{ position: 'absolute', inset: 0, overflowY: 'auto', overflowX: 'hidden', padding: 'calc(env(safe-area-inset-top, 0px) + 122px) 18px ' + ((typeof planReadBarShown === 'function' && planReadBarShown(ctx, loc)) ? 184 : 116) + 'px', scrollPaddingTop: 'calc(env(safe-area-inset-top, 0px) + 130px)', overflowAnchor: 'none' }}>
+        style={{ position: 'absolute', inset: 0, overflowY: 'auto', overflowX: 'hidden', padding: 'calc(env(safe-area-inset-top, 0px) + ' + H + 'px) 18px ' + ((typeof planReadBarShown === 'function' && planReadBarShown(ctx, loc)) ? 184 : 116) + 'px', scrollPaddingTop: 'calc(env(safe-area-inset-top, 0px) + ' + (H + 8) + 'px)', overflowAnchor: 'none' }}>
         <div style={{ animation: 'trinityFade .4s ease both' }}>
-          <div style={{ textAlign: 'center', marginBottom: 22 }}>
+          <div style={{ textAlign: 'center', marginBottom: ctx.desktop ? 11 : 22 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--clay)', letterSpacing: '1.5px', textTransform: 'uppercase' }}>{bname}</div>
             <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 27, fontWeight: 700, margin: '6px 0 0', letterSpacing: '-.4px' }}>Chapter {loc.chap}</h1>
-            <div style={{ width: 40, height: 3, borderRadius: 2, background: 'var(--clay)', margin: '14px auto 0', opacity: .5 }} />
+            <div style={{ width: 40, height: 3, borderRadius: 2, background: 'var(--clay)', margin: ctx.desktop ? '7px auto 0' : '14px auto 0', opacity: .5 }} />
           </div>
 
           {verses.length === 0 ? (() => {

@@ -210,19 +210,19 @@ function DesktopNav({ active, onChange, unread = {}, tabs = TABS, onProfile, pro
 window.DesktopNav = DesktopNav;
 
 // ── Bible / Plans segmented toggle (the Read tab holds both views) ──
-function ReadPlansTabs({ ctx, style = {} }) {
+function ReadPlansTabs({ ctx, style = {}, compact = false }) {
   const v = ctx.readView || 'bible';
   // The Plans tab is the `resources` feature (reading plans & devotionals); a steward can hide it from the
   // member app in Settings → Congregation → Features. Default-on (unset means on). app.jsx forces the Bible
   // view when resources is off, so this just removes the way back to Plans.
   const resourcesOn = !(ctx.church && ctx.church.features && ctx.church.features.resources === false);
   return (
-    <div style={{ display: 'flex', gap: 4, padding: 4, borderRadius: 13, background: 'var(--surface-2)', border: '1px solid var(--line)', ...style }}>
+    <div style={{ display: 'flex', gap: 4, padding: compact ? 2 : 4, borderRadius: 13, background: 'var(--surface-2)', border: '1px solid var(--line)', ...style }}>
       {[['bible', 'Bible', 'read'], ...(resourcesOn ? [['plans', 'Plans', 'plans']] : [])].map(([id, label, ic]) => {
         const on = v === id;
         return (
           <button key={id} onClick={() => ctx.setReadView(id)} style={{
-            flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '8px',
+            flex: compact ? 'none' : 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: compact ? '4px 12px' : '8px',
             borderRadius: 10, border: 'none', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 13.5,
             background: on ? 'var(--surface)' : 'transparent', color: on ? 'var(--clay)' : 'var(--ink-2)',
             boxShadow: on ? 'var(--shadow-sm)' : 'none', transition: 'all .2s',

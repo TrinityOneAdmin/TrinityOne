@@ -630,6 +630,9 @@ function App() {
   const [plan, setPlan] = useA(null);
   const [journal, setJournal] = useA(null);
   const [wordOv, setWordOv] = useA(null);
+  // desktop only: the member can hide the study pane; remembered on this device. Opening a word study shows it again.
+  const [studyPanelOff, _setStudyOff] = useA(() => { try { return localStorage.getItem('trinityone.study-panel-off') === '1'; } catch { return false; } });
+  const setStudyPanelOff = (off) => { _setStudyOff(!!off); try { localStorage.setItem('trinityone.study-panel-off', off ? '1' : '0'); } catch {} };
   const [video, setVideo] = useA(null);
   const extraParam = new URLSearchParams(location.search).get('extra');  // 'notif' | 'listen'
   // BLOCKED => RESET TO "FOLLOW A CHURCH" (owner, 2026-10-14), not a dead-end banner. The signal is the engine's
@@ -2669,7 +2672,8 @@ function App() {
         window.TrinityAudio.play(mine, queue);
       } catch (e) { toast('Couldn’t load: ' + (e.message || 'error'), { error: true }); }
     },
-    openWord: (id) => setWordOv(id),
+    openWord: (id) => { setWordOv(id); if (studyPanelOff) setStudyPanelOff(false); },
+    studyPanelOff, setStudyPanelOff,
     openConcordance: () => setConcord(true),
     openAllUses: (id) => setAllUses(id),
     openNotifications: () => setNotif(true),
@@ -3196,14 +3200,14 @@ function App() {
                   </div>
                 ) : readerShown ? (
                   <div style={{ flex: 1, display: 'flex', minWidth: 0, background: 'var(--paper)' }}>
-                    <div style={{ flex: 1, display: 'flex', justifyContent: 'center', minWidth: 0, borderRight: '1px solid var(--line)' }}>
+                    <div style={{ flex: 1, display: 'flex', justifyContent: 'center', minWidth: 0, borderRight: (studyPanelOff && !wordOv) ? 'none' : '1px solid var(--line)' }}>
                       <div style={{ position: 'relative', width: '100%', maxWidth: 760 }}>{screens.read}</div>
                     </div>
-                    <div style={{ width: 380, flexShrink: 0, position: 'relative', background: 'var(--surface)' }}>
+                    {(studyPanelOff && !wordOv) ? null : <div style={{ width: vw >= 1440 ? 380 : 320, flexShrink: 0, position: 'relative', background: 'var(--surface)' }}>
                       {wordOv ? <WordStudySheet id={wordOv} open={true} onClose={() => setWordOv(null)} docked />
                         : loc ? <CommentaryPanel loc={loc} label={Bible.bookName(loc.book) + ' ' + loc.chap} open={true} onClose={() => {}} ctx={ctx} docked />
                         : null}
-                    </div>
+                    </div>}
                   </div>
                 ) : (
                   <div style={{ flex: 1, display: 'flex', justifyContent: 'center', minWidth: 0, background: 'var(--paper)' }}>

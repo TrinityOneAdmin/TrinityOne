@@ -214,3 +214,63 @@ html,body{margin:0;padding:0} *{animation:none!important}
 #col>div.no-scrollbar{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden}</style>
 <div id="app" class="trinity${desktop ? ' desktop' : ''}"><div id="col">${body}</div></div>`;
 }
+
+// ── the WHOLE app (chunk C): a throwaway gateway + a Chromium window of a given size, ephemeral ports ─────────────────────
+// startGateway() -> { port, stop() }.  openApp({ port, width, seed, path }) -> { ev, send, setSize, reload, close }.
+// `seed` is written into localStorage BEFORE any script runs (only where the key is still unset, so a reload keeps the member's own choice).
+export async function startGateway() {
+  const { generateSecretKey, getPublicKey } = await import('nostr-tools/pure');
+  const { npubEncode } = await import('nostr-tools/nip19');
+  const port = await freePort();
+  const dataDir = mkdtempSync(join(tmpdir(), 'trin-dsg-'));
+  const relay = spawn(process.execPath, ['scripts/gateway.mjs', String(port)], { cwd: ROOT, stdio: 'ignore',
+    env: { ...process.env, TRINITY_DATA_DIR: dataDir, CHURCH_NPUB: npubEncode(getPublicKey(generateSecretKey())), RELAY_MAX_EVENTS: '5000' } });
+  const t0 = Date.now();
+  for (;;) { try { if ((await fetch(`http://127.0.0.1:${port}/status`)).ok) break; } catch {} if (Date.now() - t0 > 20000) throw new Error('gateway not ready'); await sleep(200); }
+  return { port, stop() { try { relay.kill('SIGKILL'); } catch {} try { rmSync(dataDir, { recursive: true, force: true }); } catch {} } };
+}
+// `override`: { '/app/screens-read.jsx': '<source text>' } answers those requests from the given text instead of the gateway (used to run the app
+// with the BASE commit's copy of a screen: the phone guard)
+export async function openApp({ port, width = 1440, height = 900, seed = {}, path = '/index.html', mobile = false, override = null }) {
+  const cdp = await freePort(), prof = mkdtempSync(join(tmpdir(), 'trin-dsa-'));
+  const chr = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${cdp}`, '--no-sandbox', '--disable-gpu',
+    '--host-resolver-rules=MAP app.trinityone.church 127.0.0.1:9, MAP *.ts.net 127.0.0.1:9, MAP trinityone.church 127.0.0.1:9',
+    `--user-data-dir=${prof}`, 'about:blank'], { stdio: 'ignore' });
+  let targets = null;
+  for (let i = 0; i < 60 && !(targets && targets.length); i++) { await sleep(300); try { targets = await (await fetch(`http://127.0.0.1:${cdp}/json`)).json(); } catch {} }
+  if (!(targets && targets.length)) throw new Error('chromium never exposed a debug target');
+  const ws = new WebSocket((targets.find(t => t.type === 'page') || targets[0]).webSocketDebuggerUrl, { perMessageDeflate: false, maxPayload: 5e8 });
+  await new Promise((res, rej) => { ws.on('open', res); ws.on('error', rej); });
+  let id = 0; const pend = new Map();
+  ws.on('message', d => {
+    const m = JSON.parse(d); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); }
+    if (m.method === 'Fetch.requestPaused' && override) {
+      const u = new URL(m.params.request.url); const body = override[u.pathname];
+      if (body != null) ws.send(JSON.stringify({ id: ++id, method: 'Fetch.fulfillRequest', params: { requestId: m.params.requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/javascript' }, { name: 'cache-control', value: 'no-store' }], body: Buffer.from(body).toString('base64') } }));
+      else ws.send(JSON.stringify({ id: ++id, method: 'Fetch.continueRequest', params: { requestId: m.params.requestId } }));
+    }
+  });
+  const send = (method, params = {}) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+  await send('Page.enable'); await send('Runtime.enable');
+  if (override) await send('Fetch.enable', { patterns: Object.keys(override).map(p => ({ urlPattern: '*' + p + '*' })) });
+  const setSize = (w, h = height) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile });
+  await setSize(width);
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { try { ${Object.entries(seed).map(([k, v]) => `if (localStorage.getItem(${JSON.stringify(k)}) === null) localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(JSON.stringify(v))});`).join('')} } catch (e) {} })()` });
+  await send('Page.navigate', { url: `http://127.0.0.1:${port}${path}` });
+  const ev = async expr => { const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }); if (r.result && r.result.exceptionDetails) throw new Error('page threw: ' + JSON.stringify(r.result.exceptionDetails).slice(0, 300)); return r.result && r.result.result ? r.result.result.value : undefined; };
+  const waitFor = async (cond, what, ms = 120000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { let ok = false; try { ok = await ev(`(() => { try { return !!(${cond}); } catch (e) { return false; } })()`); } catch {} if (ok) return; await sleep(400); } throw new Error('never reached: ' + what); };
+  return { ev, send, setSize, waitFor,
+    async reload() { await send('Page.reload', {}); await sleep(800); },
+    close() { try { ws.close(); } catch {} try { chr.kill('SIGKILL'); } catch {} try { rmSync(prof, { recursive: true, force: true }); } catch {} } };
+}
+// a church seed that makes the app boot straight into the member shell (a throwaway church key, never a real one)
+export async function churchSeed(features) {
+  const { generateSecretKey, getPublicKey } = await import('nostr-tools/pure');
+  const { npubEncode } = await import('nostr-tools/nip19');
+  const CH = npubEncode(getPublicKey(generateSecretKey()));
+  return { 'trinityone.onboarded': true, 'trinityone.activeChurch': CH,
+    'trinityone.followedChurches': [{ id: CH, npub: CH, name: 'Desktop Space Church', initials: 'DS', sub: 'Followed', ...(features ? { features } : {}) }] };
+}
+// a tiny USFM Bible (John 1 with 51 verses, one footnote on v1 and one long on v2) that Bible.installFromBytes accepts
+export const JOHN_USFM = (abbr = 'TST') => ['\\id JHN ' + abbr + ' Test Bible', '\\c 1',
+  ...Array.from({ length: 51 }, (_, i) => `\\v ${i + 1} Verse ${i + 1} of the test chapter, with enough words in it to take a line or two of the reading column when it is laid out.` + (i === 0 ? '\\f + \\ft A short note.\\f*' : ''))].join('\n') + '\n';
