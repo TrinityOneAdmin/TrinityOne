@@ -108,7 +108,7 @@ test('a one-line note in the docked study panel has its verse chip and its text 
   } finally { a.close(); }
 });
 
-// BELOW ~1180px the reader column (window - sidebar - study panel) is too narrow for one row: it falls back to the phone's two rows,
+// BELOW ~1240px of WINDOW (the reader column under ~680px, or what the book and version on screen really need) the reader column (window - sidebar - study panel) is too narrow for one row: it falls back to the phone's two rows,
 // decided by the MEASURED column width, never the window. At 1024 the one row would need ~680px of a ~460px column: the book name vanished
 // and icons ran under the study panel.
 test('at 1024 the toolbar falls back to two rows: book name visible, nothing overflows, no control under the study panel, title clear of the bar; at 1440 it is still one row', { skip, timeout: 240000 }, async () => {
@@ -239,3 +239,21 @@ test('phone guard: at 390px the Read screen has the same boxes as at the base co
   assert.ok(here.length > 30, 'too few boxes to be a real comparison: ' + here.length);
   assert.deepEqual(here, base);
 });
+
+// ── the audit round: the toolbar never clips what it shows ──
+for (const [width, name] of [[1280, 'Song of Solomon'], [1440, 'Song of Solomon'], [1280, '1 Thessalonians'], [1440, '1 Thessalonians']]) {
+  test(`the toolbar never clips the book name or the version label: ${name} at ${width}`, { skip, timeout: 240000 }, async () => {
+    const book = name === 'Song of Solomon' ? 22 : 52;
+    const a = await reader({ width, seed: { ...SEED, 'trinityone.readLoc.BSB': { book, chap: 1, verse: 1 } }, ready: `document.querySelector('[data-read-bar]') && document.querySelector('[id^="rv-"]')` });
+    try {
+      const m = JSON.parse(await a.ev(`JSON.stringify((() => { const bar = document.querySelector('[data-read-bar]'); const bb = [...bar.querySelectorAll('button')].find(b => b.textContent.trim().startsWith(${JSON.stringify(name)}));
+        const vb = bar.querySelector('[data-tour="version"]'); const bs = bb && bb.querySelector('span'); const vs = vb.querySelector('span');
+        return { layout: bar.getAttribute('data-read-bar'), hasBook: !!bb, bookClip: bs ? bs.scrollWidth - bs.clientWidth : 99, verClip: vs.scrollWidth - vs.clientWidth, verText: vs.textContent, barOver: bar.scrollWidth - bar.clientWidth }; })())`));
+      assert.equal(m.hasBook, true, 'the toolbar shows no button reading ' + name + ' in full');
+      assert.ok(m.bookClip <= 0, `the book name is clipped by ${m.bookClip}px (${m.layout})`);
+      assert.ok(m.verClip <= 0 && m.verText === 'BSB', `the version label is clipped by ${m.verClip}px: "${m.verText}" (${m.layout})`);
+      assert.ok(m.barOver <= 0, 'the toolbar overflows its box by ' + m.barOver);
+    } finally { a.close(); }
+  });
+}
+

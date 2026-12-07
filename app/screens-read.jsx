@@ -146,7 +146,7 @@ function VerseRow({ n, html, hl, note, bookmarked, bmIcon, selected, reading, on
 }
 
 // ── header ──
-const ONE_ROW_MIN = 680;   // reader column width (px) at which the desktop toolbar fits on one row (measured need for "John" + BSB: 682 less the 4px spacer slack)
+const ONE_ROW_MIN = 680;   // reader column width (px) assumed to fit the one-row toolbar until the real width has been MEASURED for the book/version on screen (see ReadScreen: `need`)
 function ReadHeader({ ctx, loc, version, onBook, onChapter, onVersion, onSettings, compare, onCompare, cmpAbbr, onCompareVersion, onListen, narrating, canListen, oneRow }) {
   const d = !!ctx.desktop && oneRow !== false;   // computer: ONE row (the same elements, moved, never a second toolbar)
   const sq = { width: 36, height: 36 };
@@ -159,7 +159,7 @@ function ReadHeader({ ctx, loc, version, onBook, onChapter, onVersion, onSetting
   const studyOff = !!ctx.studyPanelOff;
   const study = ctx.desktop && ctx.setStudyPanelOff ? <IconBtn name="comment" data-tour="study" size={18} aria-label={studyOff ? 'Show study panel' : 'Hide study panel'} title={studyOff ? 'Show study panel' : 'Hide study panel'} onClick={() => ctx.setStudyPanelOff(!studyOff)} style={studyOff ? sq : on} /> : null;
   const bookBtn = <button onClick={onBook} style={{
-          display: 'flex', alignItems: 'center', gap: 5, border: 'none', cursor: 'pointer', flexShrink: 1, minWidth: 0,
+          display: 'flex', alignItems: 'center', gap: 5, border: 'none', cursor: 'pointer', flexShrink: d ? 0 : 1, minWidth: 0,
           background: 'var(--surface)', boxShadow: 'var(--shadow)', borderRadius: 12, padding: '9px 13px',
           fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15.5, color: 'var(--ink)', whiteSpace: 'nowrap',
         }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{loc.book}</span><Icon name="chevD" size={14} stroke={2.2} color="var(--ink-3)" style={{ flexShrink: 0 }} /></button>;
@@ -169,14 +169,14 @@ function ReadHeader({ ctx, loc, version, onBook, onChapter, onVersion, onSetting
           fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15.5, color: 'var(--ink)', whiteSpace: 'nowrap',
         }}>{loc.ch}<Icon name="chevD" size={14} stroke={2.2} color="var(--ink-3)" /></button>;
   const verBtn = <button data-tour="version" onClick={onVersion} style={{
-          display: 'flex', alignItems: 'center', gap: 4, border: '1px solid var(--line)', cursor: 'pointer', background: 'var(--surface)', flexShrink: 1, minWidth: 0,
+          display: 'flex', alignItems: 'center', gap: 4, border: '1px solid var(--line)', cursor: 'pointer', background: 'var(--surface)', flexShrink: d ? 0 : 1, minWidth: 0,
           borderRadius: 12, padding: '9px 12px', fontWeight: 700, fontSize: 13, color: 'var(--clay)',
-          boxShadow: 'var(--shadow)', maxWidth: 150, whiteSpace: 'nowrap',
+          boxShadow: 'var(--shadow)', maxWidth: d ? 'none' : 150, whiteSpace: 'nowrap',
         }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{version}</span><Icon name="chevD" size={13} stroke={2.2} color="var(--clay)" style={{ flexShrink: 0 }} /></button>;
   const cmpBtn = compare && cmpAbbr ? <button data-tour="compare-version" onClick={onCompareVersion} style={{
-          display: 'flex', alignItems: 'center', gap: 4, border: '1px solid var(--line)', cursor: 'pointer', background: 'var(--surface)', flexShrink: 1, minWidth: 0,
+          display: 'flex', alignItems: 'center', gap: 4, border: '1px solid var(--line)', cursor: 'pointer', background: 'var(--surface)', flexShrink: d ? 0 : 1, minWidth: 0,
           borderRadius: 12, padding: '9px 12px', fontWeight: 700, fontSize: 13, color: 'var(--sage)',
-          boxShadow: 'var(--shadow)', maxWidth: 150, whiteSpace: 'nowrap',
+          boxShadow: 'var(--shadow)', maxWidth: d ? 'none' : 150, whiteSpace: 'nowrap',
         }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{cmpAbbr}</span><Icon name="chevD" size={13} stroke={2.2} color="var(--sage)" style={{ flexShrink: 0 }} /></button> : null;
   return (
     <div data-read-bar={d ? 'one-row' : 'two-row'} style={{
@@ -1695,12 +1695,17 @@ function ReadScreen({ ctx }) {
   // The one-row toolbar needs ~680px of reader column (measured at 1280: ~680px of controls, gaps and padding, John + BSB). Below ONE_ROW_MIN the
   // desktop falls back to the phone's two rows, and H goes back to 122 with it. `colW` is the reader column, measured, never the viewport.
   const [colW, setColW] = useS(null);
-  const oneRow = !!ctx.desktop && (colW == null || colW >= ONE_ROW_MIN);
-  const H = oneRow ? 54 : 122;
   const Bible = window.Bible;
   const loc = ctx.loc || Bible.defaultLoc() || { book: 43, chap: 1 };
   const version = ctx.version;
   const [compare, setCompare] = useS(false);
+  // `need` = the width the one-row toolbar ACTUALLY takes for the book / chapter / version on screen (its controls never shrink, so a long book name or
+  // version label is never clipped). It is measured while the one row is drawn and remembered, so the choice of row does not depend on which row is
+  // showing (no flip-flop): until it is known for this book/version the old ONE_ROW_MIN is used.
+  const [need, setNeed] = useS({ key: '', w: 0 });
+  const needKey = String(loc.book) + '|' + loc.chap + '|' + ctx.version + '|' + (compare ? 1 : 0);
+  const oneRow = !!ctx.desktop && (colW == null || colW >= (need.key === needKey ? need.w : ONE_ROW_MIN));
+  const H = oneRow ? 54 : 122;
   const [cmpSide, setCmpSide] = useS(null);
   const [scale, setScale] = useS(() => lsGet('trinityone.readerScale', 1.08));
   const [serif, setSerif] = useS(() => lsGet('trinityone.readerSerif', true));
@@ -1755,6 +1760,15 @@ function ReadScreen({ ctx }) {
     if (typeof ResizeObserver === 'function') { colObs.current.ro = new ResizeObserver(measure); colObs.current.ro.observe(el); }
   });
   useE(() => () => { if (colObs.current.ro) colObs.current.ro.disconnect(); }, []);
+  // measure the one-row toolbar's real need (controls + gaps + the 12px padding each side + the spacer's 4px minimum), after every render that draws it
+  (React.useLayoutEffect || useE)(() => {
+    if (!oneRow || !scrollRef.current) return;
+    const row = (scrollRef.current.parentElement || scrollRef.current).querySelector('[data-read-toolbar]');
+    if (!row) return;
+    const kids = [...row.children].filter(c => c.getBoundingClientRect().width > 0);
+    const w = Math.ceil(kids.reduce((t, c) => t + (c.style.flex ? 4 : c.getBoundingClientRect().width), 0) + 8 * (kids.length - 1) + 24);
+    if (need.key !== needKey || Math.abs(need.w - w) > 1) setNeed({ key: needKey, w });
+  });
   // Cross-reference panel follows the reader: track the verse at the top of the reader, and let the panel
   // register a "scroll your list to verse N" callback so it can align to where the reader is (owner 2026-10-14).
   const topVerseRef = useR(null);
