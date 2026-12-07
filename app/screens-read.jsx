@@ -1845,7 +1845,12 @@ function ReadScreen({ ctx }) {
   // Share still use plain `close` — they finish the job and have never cleared the selection.
   const dismiss = () => { setSel([]); setCarry([]); setArrived(null); setSheet(null); };
   const [wordVerse, setWordVerse] = useS(null);   // { book, chap, v, from } where the Strong's was opened, so its original form can be found
-  const openWord = (id, n, from) => { setWordStack([id]); setWordVerse(n == null ? null : { book: loc.book, chap: loc.chap, v: n, from: from || null }); setSheet('word'); };            // fresh lookup (tapping a verse's Strong's number)
+  // ON A COMPUTER a tap on a Strong's number opens the word study in the DOCKED study panel (ctx.openWord also brings back a hidden pane);
+  // the sheet is the phone's. A Define-sheet tap (from === 'define') keeps the sheet: its Back returns to the Define sheet.
+  const openWord = (id, n, from) => {
+    if (ctx.desktop && !from && typeof ctx.openWord === 'function') { ctx.openWord(id, n == null ? null : { book: loc.book, chap: loc.chap, v: n, from: null }); return; }
+    setWordStack([id]); setWordVerse(n == null ? null : { book: loc.book, chap: loc.chap, v: n, from: from || null }); setSheet('word');
+  };            // fresh lookup (tapping a verse's Strong's number)
   const pushWord = (id) => { setWordStack(s => [...s, id]); };                    // follow a cross-reference, keeping history
   const backWord = () => setWordStack(s => s.length > 1 ? s.slice(0, -1) : s);    // return to the previous definition
 

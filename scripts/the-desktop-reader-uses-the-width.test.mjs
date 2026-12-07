@@ -26,8 +26,17 @@ async function reader({ width = 1440, seed = SEED, path = '/index.html?tab=read'
 // the toolbar = the box ReadHeader draws; its one row carries data-read-toolbar
 const TOOLBAR = `(() => { const row = document.querySelector('[data-read-toolbar]'); const bar = row.parentElement; return { row, bar, bb: bar.getBoundingClientRect() }; })()`;
 const installTTB = a => a.ev(`(async () => { const r = await Bible.installFromBytes(new TextEncoder().encode(${JSON.stringify(JOHN_USFM('TST'))}), 'tst.usfm'); return !!(r && r.ok); })()`);
-// the reader's ctx, found from the fiber of a node it rendered (so a test can do what a tap does: ctx.openWord)
-const CTX = `(() => { let n = document.querySelector('[data-read-toolbar]'); const k = Object.keys(n).find(x => x.startsWith('__reactFiber$')); let f = n[k]; while (f) { const c = f.memoizedProps && f.memoizedProps.ctx; if (c && typeof c.openWord === 'function') return c; f = f.return; } return null; })()`;
+
+// A REAL word tap. The shipped Bibles carry Strong's numbers only in MySword files, which the browser cannot install here, so the one seam is DATA:
+// Bible.getVerses for the second Bible (TTB) returns verse 1 with the engine's own Strong's markup (<sup class="st" data-s="G25">), exactly what
+// parseVerse emits. Everything after that is the shipped reader: the click lands on the rendered <sup>, VerseRow's handler routes it.
+const tapWord = async a => {
+  assert.equal(await installTTB(a), true, 'the second Bible did not install');
+  await a.ev(`(() => { const g = Bible.getVerses; Bible.getVerses = (b, c, v) => { const r = g.call(Bible, b, c, v); return v === 'TTB' ? r.map(x => String(x.v) === '1' ? { ...x, html: x.html + ' love<sup class="st" data-s="G25">G25</sup>' } : x) : r; }; Bible.setActive('TTB'); })()`);
+  await a.waitFor(`document.querySelector('#rv-1 sup.st')`, 'a tappable Strong\'s number in the chapter', 20000);
+  await a.ev(`(() => { const s = document.querySelector('#rv-1 sup.st'); s.setAttribute('data-t1-tapword', '1'); s.click(); })()`);
+};
+const WORD_LABELS = `[...document.querySelectorAll('*')].filter(e => e.children.length === 0 && /^STRONG'S G25\\b/.test(e.textContent.trim()))`;
 
 test('at 1440 every toolbar control shares one top; the chapter title sits just under the toolbar; the first verse is not far under it', { skip, timeout: 240000 }, async () => {
   const a = await reader();
@@ -140,7 +149,7 @@ for (const [width, want] of [[1440, 380], [1280, 320]]) {
   });
 }
 
-test('the toolbar toggle hides the study panel, it stays hidden after a reload, the text stays 760 wide and centred, and a word study shows it again', { skip, timeout: 240000 }, async () => {
+test('the toolbar toggle hides the study panel, it stays hidden after a reload, the text stays 760 wide and centred, and TAPPING A WORD in the text shows it again', { skip, timeout: 240000 }, async () => {
   const a = await reader();
   const PANEL = `(() => { let a = document.querySelector('[data-read-toolbar]'); while (a) { if (getComputedStyle(a).flexGrow === '1' && getComputedStyle(a.parentElement).display === 'flex' && a.parentElement.children.length >= 1 && a.querySelector('[data-read-toolbar]')) return { panel: a.nextElementSibling ? Math.round(a.nextElementSibling.getBoundingClientRect().width) : 0, textW: Math.round(document.querySelector('[data-read-toolbar]').parentElement.getBoundingClientRect().width), textL: Math.round(document.querySelector('[data-read-toolbar]').parentElement.getBoundingClientRect().left), vw: document.documentElement.clientWidth }; a = a.parentElement; } return null; })()`;
   try {
@@ -158,27 +167,42 @@ test('the toolbar toggle hides the study panel, it stays hidden after a reload, 
     assert.equal(m.panel, 0, 'the panel came back after a reload');
     const gaps = JSON.parse(await a.ev(`JSON.stringify((() => { const r = document.querySelector('[data-read-toolbar]').parentElement.getBoundingClientRect(); const side = document.querySelector('.trinity.desktop').getBoundingClientRect(); let a = document.querySelector('[data-read-toolbar]'); while (a && !(getComputedStyle(a).flexGrow === '1' && getComputedStyle(a).justifyContent === 'center')) a = a.parentElement; const c = a.getBoundingClientRect(); return { l: r.left - c.left, r: c.right - r.right }; })())`));
     assert.ok(Math.abs(gaps.l - gaps.r) <= 2, `the text is not centred in the freed width: ${gaps.l} vs ${gaps.r}`);
-    await a.ev(`(${CTX}).openWord('G25')`);
+    await tapWord(a);
     await sleep(600);
     m = JSON.parse(await a.ev(`JSON.stringify(${PANEL})`));
-    assert.equal(m.panel, 380, 'opening a word study did not show the panel again');
+    assert.equal(m.panel, 380, 'tapping a word in the text did not show the hidden study panel again');
+    assert.equal(await a.ev(`!!document.querySelector('[data-t1-tapword]')`), true);
     assert.equal(await a.ev(`localStorage.getItem('trinityone.study-panel-off')`), '0');
   } finally { a.close(); }
 });
 
-test('with the church\'s Resources OFF and the Plans view, opening a word study mounts exactly ONE sheet, and it is docked at the right edge', { skip, timeout: 240000 }, async () => {
+test('with the church\'s Resources OFF, TAPPING a word in the text mounts exactly ONE word-study sheet, and it is docked at the right edge', { skip, timeout: 240000 }, async () => {
   const seed = await churchSeed({ resources: false });
-  const a = await openApp({ port: gw.port, width: 1440, seed, path: '/index.html?tab=plans' });
+  const a = await openApp({ port: gw.port, width: 1440, seed, path: '/index.html?tab=read' });
   try {
-    await a.waitFor(`document.querySelector('[data-read-toolbar]') && window.Bible && Bible.loaded`, 'the reader (readView plans, resources off)');
+    await a.waitFor(READY, 'the reader (resources off)');
     await sleep(1500);
-    await a.ev(`(${CTX}).openWord('G25')`);
+    await tapWord(a);
     await sleep(800);
-    const m = JSON.parse(await a.ev(`JSON.stringify((() => { const hits = [...document.querySelectorAll('div')].filter(d => d.children.length && /^STRONG'S G25/.test((d.firstElementChild && d.firstElementChild.textContent) || '') === false && false); 
-      const els = [...document.querySelectorAll('*')].filter(e => e.children.length === 0 && /^STRONG'S G25\\b/.test(e.textContent.trim()));
-      return { n: els.length, rights: els.map(e => Math.round(e.getBoundingClientRect().right)), vw: document.documentElement.clientWidth }; })())`));
+    const m = JSON.parse(await a.ev(`JSON.stringify((() => { const els = ${WORD_LABELS};
+      return { n: els.length, rights: els.map(e => Math.round(e.getBoundingClientRect().right)), lefts: els.map(e => Math.round(e.getBoundingClientRect().left)), vw: document.documentElement.clientWidth }; })())`));
     assert.equal(m.n, 1, `${m.n} word-study sheets are mounted`);
-    assert.ok(m.rights[0] <= m.vw && m.rights[0] > m.vw - 380, `the one sheet is not in the docked panel: right edge ${m.rights[0]} of ${m.vw}`);
+    assert.ok(m.rights[0] <= m.vw && m.lefts[0] >= m.vw - 380, `the one sheet is not in the docked panel: ${m.lefts[0]}..${m.rights[0]} of ${m.vw}`);
+  } finally { a.close(); }
+});
+
+test('PHONE: a word tap still opens the word-study SHEET (one, at the bottom, in the phone width), never a docked panel', { skip, timeout: 240000 }, async () => {
+  const a = await openApp({ port: gw.port, width: 390, height: 844, mobile: true, seed: SEED, path: '/index.html?tab=read' });
+  try {
+    await a.waitFor(`document.querySelector('#rv-1')`, 'the phone reader');
+    await sleep(1500);
+    await tapWord(a);
+    await sleep(800);
+    const m = JSON.parse(await a.ev(`JSON.stringify((() => { const els = ${WORD_LABELS}; const e = els[0]; const b = e && e.getBoundingClientRect();
+      return { n: els.length, top: b && b.top, right: b && b.right, vw: document.documentElement.clientWidth, vh: innerHeight, desktop: !!document.querySelector('.trinity.desktop') }; })())`));
+    assert.equal(m.desktop, false);
+    assert.equal(m.n, 1, `${m.n} word-study views on the phone`);
+    assert.ok(m.top > 100 && m.right <= m.vw, `the phone word study is not a sheet in the screen: top ${m.top}, right ${m.right} of ${m.vw}`);
   } finally { a.close(); }
 });
 

@@ -630,6 +630,7 @@ function App() {
   const [plan, setPlan] = useA(null);
   const [journal, setJournal] = useA(null);
   const [wordOv, setWordOv] = useA(null);
+  const [wordOvVerse, setWordOvVerse] = useA(null);   // { book, chap, v } where the word was tapped (the docked panel shows the original form)
   // desktop only: the member can hide the study pane; remembered on this device. Opening a word study shows it again.
   const [studyPanelOff, _setStudyOff] = useA(() => { try { return localStorage.getItem('trinityone.study-panel-off') === '1'; } catch { return false; } });
   const setStudyPanelOff = (off) => { _setStudyOff(!!off); try { localStorage.setItem('trinityone.study-panel-off', off ? '1' : '0'); } catch {} };
@@ -2672,7 +2673,7 @@ function App() {
         window.TrinityAudio.play(mine, queue);
       } catch (e) { toast('Couldn’t load: ' + (e.message || 'error'), { error: true }); }
     },
-    openWord: (id) => { setWordOv(id); if (studyPanelOff) setStudyPanelOff(false); },
+    openWord: (id, verse) => { setWordOvVerse(verse || null); setWordOv(id); if (studyPanelOff) setStudyPanelOff(false); },
     studyPanelOff, setStudyPanelOff,
     openConcordance: () => setConcord(true),
     openAllUses: (id) => setAllUses(id),
@@ -3204,7 +3205,7 @@ function App() {
                       <div style={{ position: 'relative', width: '100%', maxWidth: 760 }}>{screens.read}</div>
                     </div>
                     {(studyPanelOff && !wordOv) ? null : <div style={{ width: vw >= 1440 ? 380 : 320, flexShrink: 0, position: 'relative', background: 'var(--surface)' }}>
-                      {wordOv ? <WordStudySheet id={wordOv} open={true} onClose={() => setWordOv(null)} docked />
+                      {wordOv ? <WordStudySheet id={wordOv} verse={wordOvVerse} open={true} onClose={() => setWordOv(null)} docked />
                         : loc ? <CommentaryPanel loc={loc} label={Bible.bookName(loc.book) + ' ' + loc.chap} open={true} onClose={() => {}} ctx={ctx} docked />
                         : null}
                     </div>}
