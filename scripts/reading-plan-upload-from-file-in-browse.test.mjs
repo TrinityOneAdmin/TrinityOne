@@ -168,9 +168,9 @@ test('upfDeleteMyPlan removes myPlans, plansFollowed, plans and plansLast for th
 test('the shipped ctx.addMyPlan / ctx.deleteMyPlan / ctx.setPlanInMine (cut out of app.jsx and run) reach the same storage', () => {
   const S = settingsStore();
   const MD = { settings: S };
-  const add = liftLine('addMyPlan', { upfAddMyPlan: U.upfAddMyPlan, MD });
+  const add = liftLine('addMyPlan', { upfAddMyPlan: U.upfAddMyPlan, MD, plrNotePlanStart() {} });
   const del = liftLine('deleteMyPlan', { upfDeleteMyPlan: U.upfDeleteMyPlan, MD });
-  const spm = liftSetPlanInMine({ MD, upfDeleteMyPlan: U.upfDeleteMyPlan });
+  const spm = liftSetPlanInMine({ MD, upfDeleteMyPlan: U.upfDeleteMyPlan, plrNotePlanStart() {} });
   const r = add(parse('a.md', MD_FILE).plan);
   assert.equal(r.ok, true); assert.equal(S.o.myPlans.length, 1);
   spm(r.plan.id, true, false); assert.equal(S.o.myPlans.length, 1, 'adding a custom plan via setPlanInMine must not drop it');
@@ -189,7 +189,7 @@ function world({ churchPlans = [], settings = {} } = {}) {
   const Bible = { parseRef: (r) => { const m = /^(John|Luke|Psalm) (\d+)/.exec(r); return m ? { book: { John: 43, Luke: 42, Psalm: 19 }[m[1]], chap: +m[2] } : null; }, books: () => [43, 42, 19] };
   const win = { TrinityData: { PLANS: [] }, Bible, localStorage: { getItem: () => null, setItem() {} } };
   const toasts = [];
-  const add = liftLine('addMyPlan', { upfAddMyPlan: U.upfAddMyPlan, MD });
+  const add = liftLine('addMyPlan', { upfAddMyPlan: U.upfAddMyPlan, MD, plrNotePlanStart() {} });
   const del = liftLine('deleteMyPlan', { upfDeleteMyPlan: U.upfDeleteMyPlan, MD });
   const lib = loadScreen('app/plan-upload.jsx', ['UpfAddFromFile', 'UpfDeleteSheet'], { React, window: win, Icon, BottomSheet });
   globalThis.FileReader = FakeFileReader;

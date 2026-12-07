@@ -1,6 +1,45 @@
 // app.jsx — TrinityOne root: nav, theme, shared state, overlays, tweaks
 const { useState: useA, useEffect: useAE, useRef: useAR } = React;
 
+// ── reading-plan daily reminder (app/reminders.jsx syncPlans) ──
+// How many plans the member is actually IN and has not finished: church plans they have not removed, discover
+// plans they follow, plans they added from a file. Finishing or removing the last one takes this to 0, which
+// cancels the nudge. (Not "has any progress": that never drops, so the nudge would outlive the plan.)
+function plrStartedCount(builtIn, churchPlans, filePlans, followed, hidden, progress) {
+  const arr = (x) => (Array.isArray(x) ? x : []);   // a corrupt backup entry must never throw in the app root
+  builtIn = arr(builtIn); churchPlans = arr(churchPlans); filePlans = arr(filePlans); followed = arr(followed); hidden = arr(hidden); progress = (progress && typeof progress === 'object') ? progress : {};
+  const done = (id) => ((progress || {})[id] || []).length;
+  const len = (p) => (typeof p.len === 'number' ? p.len : (p.days || []).length);
+  const live = (p) => !(len(p) && done(p.id) >= len(p));
+  const ok = (p) => p && p.id && Array.isArray(p.days);
+  const fileIds = new Set((filePlans || []).filter(ok).map(p => p.id));
+  // a church plan merely SITTING in My Plans (shared, never opened) is not an engaged plan: it counts only once a day is done
+  const ch = (churchPlans || []).filter(p => ok(p) && !(hidden || []).includes(p.id) && !fileIds.has(p.id) && done(p.id) > 0);
+  const fl = (filePlans || []).filter(ok);
+  const bi = (builtIn || []).filter(p => ok(p) && (followed || []).includes(p.id) && !fileIds.has(p.id) && !ch.some(c => c.id === p.id));
+  return ch.concat(fl, bi).filter(live).length;
+}
+// May the one-time "daily nudge?" offer show? Only on an ACTIVE start, only once, only if they have not opted in.
+function plrShouldAsk(asked, prefs, hasNotif) {
+  return !!hasNotif && !asked && !(prefs && prefs.plans);
+}
+function PlanReminderPrompt({ open, time, onSet, onNo }) {
+  const b = (primary) => ({ width: '100%', padding: 14, borderRadius: 15, cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 15,
+    border: primary ? 'none' : '1px solid var(--line)', background: primary ? 'var(--clay)' : 'var(--surface)', color: primary ? 'var(--on-clay)' : 'var(--ink-2)' });
+  return (
+    <BottomSheet open={!!open} onClose={onNo} z={75}>
+      <div data-plan-reminder-prompt="" style={{ textAlign: 'center', padding: '6px 4px 4px' }}>
+        <div style={{ fontFamily: 'var(--font-display)', fontSize: 21, fontWeight: 700 }}>Keep it going?</div>
+        <p style={{ fontFamily: 'var(--font-read)', fontSize: 15.5, lineHeight: 1.55, color: 'var(--ink-2)', margin: '8px 0 18px' }}>Want a gentle daily nudge at {time} to do your reading?</p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+          <button data-plan-reminder-set="" onClick={onSet} style={b(true)}>Set a reminder</button>
+          <button data-plan-reminder-no="" onClick={onNo} style={b(false)}>No thanks</button>
+        </div>
+      </div>
+    </BottomSheet>
+  );
+}
+
 // `on` = the text colour that sits ON the accent fill. a11y (audit 2026-07-24): white on every DARK-mode
 // accent measured 2.16-2.69:1 — below even the 3:1 large-text floor — and dark mode is disproportionately
 // chosen by low-vision users. A dark ink on those same accents measures 6.18-7.70:1.
@@ -581,6 +620,7 @@ function App() {
   const plansFollowed = MD.settings.get('plansFollowed', []);                                   // discover-plan ids the member added to My Plans
   const plansHidden = MD.settings.get('plansHidden', []);                                       // church-plan ids the member removed from My Plans
   const myPlansList = MD.settings.get('myPlans', []);                                           // plans the member added from a file (app/plan-upload.jsx); device-only, rides the backup
+
 
   // overlays
   const [share, setShare] = useA(null);
@@ -2216,6 +2256,32 @@ function App() {
   // React merely re-renders. AUDIT-2026-08-29.
   const servKey = servConfirmed.map(s => s.serviceId + '|' + s.teamId + '|' + s.roleId + '|' + (s.date || '')).join(',');
   useAE(() => { if (window.TrinityReminders) window.TrinityReminders.sync(servConfirmed); }, [servKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // READING-PLAN DAILY NUDGE. The started set IS MD-reactive (it moves with plans / plansFollowed / plansHidden /
+  // myPlans); the prefs are NOT (localStorage, not MD), so each prefs change calls plrSyncPlansNow explicitly:
+  // the opt-in sheet, the Settings toggle and the time presets. This effect covers only the started set changing.
+  const plrCount = plrStartedCount((window.TrinityData || {}).PLANS, churchPlans, myPlansList, plansFollowed, plansHidden, planProgress);
+  const [plrAsk, setPlrAsk] = useA(false);
+  const plrSyncPlansNow = async () => {
+    const R = window.TrinityReminders, N = window.TrinityNotif;
+    if (R && R.syncPlans) await R.syncPlans(plrCount, N && N.get ? N.get().planTime : undefined);
+  };
+  useAE(() => { plrSyncPlansNow(); }, [plrCount]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useAE(() => { const R = window.TrinityReminders; if (R && R.onPlanNudgeTap) R.onPlanNudgeTap(() => { setReadView('plans'); setTab('read'); }); }, []);
+  // the one-time offer, from an ACTIVE start only (adding a plan, or a first day marked done) -- never from a plan that merely appears
+  const plrNotePlanStart = () => {
+    const N = window.TrinityNotif;
+    if (!plrShouldAsk(MD.settings.get('plansReminderAsked', false), N && N.get ? N.get() : null, !!N)) return;
+    setPlrAsk(true);
+  };
+  const plrAnswer = async (yes) => {
+    MD.settings.set('plansReminderAsked', true);
+    setPlrAsk(false);
+    if (!yes) return;
+    const N = window.TrinityNotif;
+    try { await N.set({ plans: true }); } catch (e) {}
+    await plrSyncPlansNow();
+  };
   useAE(() => { const pk = window.Fellowship && window.Fellowship.myPubkey; if (pk && window.TrinityReminders && window.TrinityReminders.registerPush) window.TrinityReminders.registerPush(pk); }, [servReqs, activeChurch]);
   // fellowship (chat + giving)
   const [group, setGroup] = useA(null);
@@ -2682,7 +2748,9 @@ function App() {
     devoProgress,
     churchPlans: churchPlans.map(p => (typeof p.len === 'number') ? p : { ...p, len: (p.days || []).length }),
     myPlans: Array.isArray(myPlansList) ? myPlansList : [],
-    addMyPlan: (plan) => upfAddMyPlan(MD.settings, plan),
+    addMyPlan: (plan) => { const r = upfAddMyPlan(MD.settings, plan); if (r && r.ok) plrNotePlanStart(); return r; },
+    plansStartedCount: plrCount,
+    syncPlanReminders: () => plrSyncPlansNow(),
     deleteMyPlan: (id) => upfDeleteMyPlan(MD.settings, id),
     churchDevos,
     churchPeople, churchPeopleLoading,   // prefetched at app load so the People screen is instant
@@ -2992,6 +3060,7 @@ function App() {
       MD.settings.set('plans', { ...prev, [pid]: [...set].sort((a, b) => a - b) });
       // remember WHEN a day was last marked done (not on undo) so Today's "Keep it going" shows the plan read most recently
       if (adding) MD.settings.set('plansLast', { ...MD.settings.get('plansLast', {}), [pid]: Date.now() });
+      if (adding && !(prev[pid] || []).length) plrNotePlanStart();   // first day ever marked done on this plan
     },
     toggleDevoDay: (did, day) => {
       const prev = MD.settings.get('devos', {});
@@ -3011,6 +3080,7 @@ function App() {
       const present = isChurch ? !inMine : inMine;
       const next = present ? [...new Set([...prev, id])] : prev.filter(x => x !== id);
       MD.settings.set(key, next);
+      if (inMine) plrNotePlanStart();
     },
   };
 
@@ -3164,6 +3234,7 @@ function App() {
             <ConcordanceIndex open={concord} onClose={() => setConcord(false)} ctx={ctx} />
             <AllUsesView id={allUses} open={!!allUses} onClose={() => setAllUses(null)} ctx={ctx} />
             <NotificationsScreen open={notif} onClose={() => setNotif(false)} ctx={ctx} />
+            <PlanReminderPrompt open={plrAsk} time={(window.TrinityNotif && window.TrinityNotif.get().planTime) || '08:00'} onSet={() => plrAnswer(true)} onNo={() => plrAnswer(false)} />
             <NotifSettingsScreen open={notifSettings} onClose={() => setNotifSettings(false)} ctx={ctx} />
             <CurrencyScreen open={currencyOpen} onClose={() => setCurrencyOpen(false)} ctx={ctx} />
             <ListenScreen open={listen} onClose={() => setListen(false)} ctx={ctx} />
