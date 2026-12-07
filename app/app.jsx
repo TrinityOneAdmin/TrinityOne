@@ -13,7 +13,8 @@ function plrStartedCount(builtIn, churchPlans, filePlans, followed, hidden, prog
   const live = (p) => !(len(p) && done(p.id) >= len(p));
   const ok = (p) => p && p.id && Array.isArray(p.days);
   const fileIds = new Set((filePlans || []).filter(ok).map(p => p.id));
-  const ch = (churchPlans || []).filter(p => ok(p) && !(hidden || []).includes(p.id) && !fileIds.has(p.id));
+  // a church plan merely SITTING in My Plans (shared, never opened) is not an engaged plan: it counts only once a day is done
+  const ch = (churchPlans || []).filter(p => ok(p) && !(hidden || []).includes(p.id) && !fileIds.has(p.id) && done(p.id) > 0);
   const fl = (filePlans || []).filter(ok);
   const bi = (builtIn || []).filter(p => ok(p) && (followed || []).includes(p.id) && !fileIds.has(p.id) && !ch.some(c => c.id === p.id));
   return ch.concat(fl, bi).filter(live).length;

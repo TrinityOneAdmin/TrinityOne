@@ -54,15 +54,26 @@ test('POINT OF USE: the app effect body calls syncPlans with the live started co
   await none();
 });
 
-test('POINT OF USE: the started count is what the member is IN and has not finished', () => {
+test('POINT OF USE: the started count is what the member is engaged in and has not finished', () => {
   const count = liftFn('plrStartedCount', {});
   const church = [P('c1'), P('c2'), P('c3')];
-  assert.equal(count([], church, [], [], [], {}), 3);                          // passively present church plans count once plans are on
-  assert.equal(count([], church, [], [], ['c2'], {}), 2);                      // removed (hidden) one drops
-  assert.equal(count([], church, [], [], [], { c1: [1, 2, 3, 4, 5] }), 2);     // finished drops
+  const some = { c1: [1], c2: [1], c3: [1] };
+  assert.equal(count([], church, [], [], [], some), 3);                        // church plans with a day done count
+  assert.equal(count([], church, [], [], ['c2'], some), 2);                    // removed (hidden) one drops
+  assert.equal(count([], church, [], [], [], { ...some, c1: [1, 2, 3, 4, 5] }), 2);   // finished drops
   assert.equal(count([P('b1')], [], [], [], [], {}), 0);                       // a built-in not followed is not in My Plans
-  assert.equal(count([P('b1')], [], [], ['b1'], [], {}), 1);
-  assert.equal(count([], [], [P('mine-1')], ['mine-1'], [], {}), 1);           // a file plan
+  assert.equal(count([P('b1')], [], [], ['b1'], [], {}), 1);                   // followed discover plan counts at 0 progress
+  assert.equal(count([], [], [P('mine-1')], ['mine-1'], [], {}), 1);           // a file plan counts at 0 progress
   assert.equal(count([], [], [P('mine-1')], [], [], { 'mine-1': [1, 2, 3, 4, 5] }), 0);
   assert.equal(count([], [{ id: 'x', days: days(3) }], [], [], [], { x: [1, 2, 3] }), 0);   // len derived from days when absent
+});
+
+test('POINT OF USE: a church plan that merely sits in My Plans does NOT count; opening it (a day done) does', () => {
+  const count = liftFn('plrStartedCount', {});
+  const church = [P('c1'), P('c2')];
+  assert.equal(count([], church, [], [], [], {}), 0);                          // shared by the church, never opened
+  assert.equal(count([], church, [], [], [], { c1: [] }), 0);
+  assert.equal(count([], church, [], [], [], { c1: [2] }), 1);                 // one day done -> engaged
+  assert.equal(count([], church, [P('mine-1')], ['mine-1'], [], {}), 1);      // only the member's own file plan
+  assert.equal(count([P('b1')], church, [], ['b1'], [], {}), 1);               // only the followed discover plan
 });

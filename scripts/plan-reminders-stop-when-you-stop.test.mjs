@@ -27,9 +27,9 @@ test('started count reaching 0 (finished / removed last plan) cancels the nudge 
 test('the count really drops to 0 when the last plan is finished or removed (the app function the effect feeds on)', () => {
   const count = liftFn('plrStartedCount', {});
   const p = { id: 'c1', days: [1, 2], len: 2 };
-  assert.equal(count([], [p], [], [], [], {}), 1);
+  assert.equal(count([], [p], [], [], [], { c1: [1] }), 1);
   assert.equal(count([], [p], [], [], [], { c1: [1, 2] }), 0);
-  assert.equal(count([], [p], [], [], ['c1'], {}), 0);
+  assert.equal(count([], [p], [], [], ['c1'], { c1: [1] }), 0);
 });
 
 test('turning the plan toggle off, or the master switch off, cancels the nudge but not serving', async () => {
