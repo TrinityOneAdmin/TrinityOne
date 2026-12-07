@@ -920,14 +920,18 @@ function ReactionsRow({ summary, onReact, pickerOpen, onOpenPicker, live, me, re
   const [whoEmoji, setWhoEmoji] = useC(null);   // which emoji's who-reacted popover is showing
   const lpRef = useCR(null);                     // long-press timer ref
   if (!live) return null;
-  const startLP = (emoji) => { clearTimeout(lpRef.current); lpRef.current = setTimeout(() => setWhoEmoji(emoji), 300); };
+  const startLP = (emoji) => { clearTimeout(lpRef.current); lpRef.current = setTimeout(() => {
+    setWhoEmoji(emoji);
+    // wipe any native long-press text selection the WebView began elsewhere on screen
+    try { const sel = window.getSelection && window.getSelection(); if (sel && sel.removeAllRanges) sel.removeAllRanges(); } catch (e) {}
+  }, 300); };
   const cancelLP = () => clearTimeout(lpRef.current);
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 5, flexWrap: 'wrap', justifyContent: me ? 'flex-end' : 'flex-start' }}>
       {summary.map(r => (
         <div key={r.emoji} style={{ position: 'relative' }}>
           <button onClick={() => { cancelLP(); onReact(r.emoji); }}
-            onPointerDown={() => startLP(r.emoji)} onPointerUp={cancelLP} onPointerLeave={cancelLP}
+            onPointerDown={(e) => { e.preventDefault(); startLP(r.emoji); }} onPointerUp={cancelLP} onPointerLeave={cancelLP}
             onContextMenu={e => { e.preventDefault(); e.stopPropagation(); }}
             style={{
             display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 8px', borderRadius: 999, cursor: 'pointer',
