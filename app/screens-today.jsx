@@ -2912,7 +2912,10 @@ function TodayScreen({ ctx }) {
 
   // Desktop two-column Today: church content left, personal reading right (see TodayCols). One column on a phone, with no
   // church, or when the left column would be empty (no What's happening, no plans/devotionals, verse of the day off).
-  const twoCol = !!ctx.desktop && !!ctx.church && !(!anyHappening && !resourcesOn && votdOff);
+  // Resources "on" alone fills nothing: the left column only gets the pinned sermon card or the church reading (both drawn below under
+  // resourcesOn), so those are what count, not the flag.
+  const leftHasResources = resourcesOn && ((ctx.pinnedSermon && ctx.pinnedSermon.sha256 && sermonSeen !== ctx.pinnedSermon.id) || (vpPage && vpVisible));
+  const twoCol = !!ctx.desktop && !!ctx.church && !(!anyHappening && !leftHasResources && votdOff);
 
   return (
     <ScreenScroll top="calc(env(safe-area-inset-top, 0px) + 8px)">

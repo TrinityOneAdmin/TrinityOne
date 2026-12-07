@@ -123,6 +123,13 @@ test('with nothing for the left column to hold, Today stays ONE column: no churc
   assert.equal(withVerse.hasCols, true, 'with the verse of the day on, the left column has content and Today should be two columns');
 });
 
+test('Resources ON with nothing pinned or shared and every happening feature off is still ONE column (the flag alone fills nothing)', { skip, timeout: 60000 }, async () => {
+  // features: rota/calendar off, resources left ON; no pinned sermon and no church reading in the fixture; verse of the day off; no care
+  const m = await lay({ safety: false, care: false, votdOff: true, features: { rota: false, calendar: false } }, 1440);
+  assert.equal(m.hasCols, false, 'a two-column container exists with an empty left column (resources on, nothing pinned or shared)');
+  assert.ok(m.cont && !m.happening && !m.votd, 'the fixture is not empty on the left');
+});
+
 test('the verse of the day and What\'s happening keep their tour anchors', { skip, timeout: 60000 }, async () => {
   const m = await lay({}, 1440);
   assert.ok(m.happening && m.votd, 'data-tour="happening" or "votd" is no longer on a laid-out element');
