@@ -782,7 +782,7 @@ function VersionSheet({ open, onClose, version, onPick, onAdd, ctx }) {
               <AbbrTile abbr={m.abbr} on={on} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15 }}>{m.name}</div>
-                <div style={{ fontSize: 12.5, color: 'var(--ink-2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.abbr}{m.kind && m.kind !== 'bible' ? ' · ' + m.kind : ''}</div>
+                <div style={{ fontSize: 12.5, color: 'var(--ink-2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.abbr}{m.kind === 'story' ? ' · Story' : (m.kind && m.kind !== 'bible' ? ' · ' + m.kind : '')}</div>
               </div>
               {on ? (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0, fontSize: 11, fontWeight: 800, letterSpacing: '.3px', color: 'var(--on-clay)', background: 'var(--clay)', padding: '5px 11px', borderRadius: 999 }}>
@@ -958,11 +958,11 @@ function SettingsSheet({ open, onClose, scale, setScale, serif, setSerif, showSt
 
 // ── book + chapter picker (live across the loaded module) ──
 function BookPicker({ open, onClose, onPick, version }) {
-  const B = window.Bible.bookMeta();
+  const B = window.Bible.bookMeta(version);
   const [book, setBook] = useS(null);   // selected book (showing chapters)
   const [chap, setChap] = useS(null);   // selected chapter (showing verses)
   useE(() => { if (!open) { setBook(null); setChap(null); } }, [open]);
-  const groups = [['ot', 'OLD TESTAMENT'], ['nt', 'NEW TESTAMENT'], ['ap', 'APOCRYPHA']].filter(([g]) => B.some(b => b.group === g));
+  const groups = [['ot', 'OLD TESTAMENT'], ['nt', 'NEW TESTAMENT'], ['ap', 'APOCRYPHA'], ['story', 'STORIES']].filter(([g]) => B.some(b => b.group === g));
   const back = () => { if (chap) setChap(null); else if (book) setBook(null); else onClose(); };
   const title = chap ? `${book.name} ${chap}` : book ? book.name : 'Books';
   const cellBtn = { aspectRatio: '1', borderRadius: 13, border: '1px solid var(--line)', background: 'var(--surface)', cursor: 'pointer', fontWeight: 700, fontSize: 15, color: 'var(--ink)', fontFamily: 'var(--font-display)' };
@@ -995,7 +995,9 @@ function BookPicker({ open, onClose, onPick, version }) {
             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.6px', margin: '4px 0 10px' }}>CHAPTER</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 9 }}>
               {Array.from({ length: book.ch }, (_, i) => i + 1).map(c => (
-                <button key={c} onClick={() => setChap(c)} style={cellBtn}>{c}</button>
+                book.chapterLabels
+                  ? <button key={c} onClick={() => setChap(c)} style={{ ...cellBtn, gridColumn: '1 / -1', aspectRatio: 'auto', padding: '12px 14px', textAlign: 'left', fontSize: 14.5 }}>{book.chapterLabels[c - 1] || c}</button>
+                  : <button key={c} onClick={() => setChap(c)} style={cellBtn}>{c}</button>
               ))}
             </div>
           </React.Fragment>
