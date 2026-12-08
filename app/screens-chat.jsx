@@ -1715,9 +1715,11 @@ function chatApplyEditTo(msgs, stash, origId) {
   if (m.text === ed.text && m.edited) return msgs;
   const next = msgs.slice(); next[i] = { ...m, text: ed.text, edited: true }; return next;
 }
-// Is "Edit" offered on this message? Own, settled (not still queued/failed), plain text — and never in a private room that is
-// not sealed (invite-only/team, no encryption): the edit's text would sit unsealed under a kind an older relay does not gate
-// (plan R2). `room` = the group object ({ invite, team, encrypted }), or null for a DM.
+// Is "Edit" offered on this message? Own, settled (not still queued/failed), plain text. `room` = the group object
+// ({ invite, team, encrypted }), or null for a DM. An unsealed invite-only/team room is NOT held back (owner 2026-12-08:
+// enable edit in private/team rooms): the edit is a KIND_EDIT the relay's read gate serves to members only — proven in
+// scripts/an-edit-of-a-chat-line-is-gated-like-the-line-itself — so it is no more exposed than the room's own plaintext
+// messages. The pre-2026-07-29-relay leak (plan R2) cannot occur on the current fleet, which has no such relays.
 function chatCanEdit(m, room, engineHasEdit) {
   if (!m || !engineHasEdit) return false;
   if (!(m.me || m.mine)) return false;
@@ -1726,7 +1728,6 @@ function chatCanEdit(m, room, engineHasEdit) {
   if (m.kind && m.kind !== 'flagged') return false;
   if (m.card || m.eventId || m.careOffer) return false;                         // DM cards / event notices are not plain text
   if (typeof (m.text !== undefined ? m.text : m.content) !== 'string') return false;
-  if (room && (room.invite || room.team) && !room.encrypted) return false;
   return true;
 }
 function evtToMsg(e) {
