@@ -351,6 +351,23 @@
      "desc": "Add a cross-reference file you already have (.json with meta.kind = crossref)."
     }
    ]
+  },
+  {
+   "id": "stories",
+   "name": "Bible Stories",
+   "icon": "book",
+   "items": [
+    {
+     "id": "childrens-bible",
+     "name": "The Children's Bible",
+     "kind": "story-collection",
+     "format": "JSON",
+     "url": "modules/childrens-bible.json",
+     "lang": "English",
+     "license": "Public domain (CCEL)",
+     "desc": "Bible stories retold for children, one short story at a time."
+    }
+   ]
   }
  ]
 }
