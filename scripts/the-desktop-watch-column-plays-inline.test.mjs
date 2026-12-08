@@ -160,7 +160,8 @@ test('frameAllowedByCsp, run as shipped: comma-joined policies must ALL allow; c
     const H = 'https://www.youtube-nocookie.com';
     const cases = [[`frame-src 'self' ${H}`, true], [`frame-src 'self'`, false], [`default-src 'self'; frame-src 'self' ${H}, frame-src 'self'`, false],
       [`default-src 'self'; frame-src 'self' ${H}, img-src *`, true], [`child-src https:`, true], [`default-src 'self'`, false], [`default-src 'self' ${H}`, true],
-      [`img-src *`, true], [`frame-src 'none'`, false], [``, null], [`frame-src 'self'; child-src ${H}`, false]];
+      [`img-src *`, true], [`frame-src 'none'`, false], [``, null], [`frame-src 'self'; child-src ${H}`, false],
+      [`frame-src 'self', frame-src 'self' ${H}`, false]];   // the allowing policy is SECOND: a parser that never splits on the comma reads it as one policy and says yes
     const out = JSON.parse(await a.ev(`JSON.stringify(${JSON.stringify(cases.map(c => c[0]))}.map(h => frameAllowedByCsp(h)))`));
     assert.deepEqual(out, cases.map(c => c[1]));
   } finally { a.close(); }
