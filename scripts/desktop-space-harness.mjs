@@ -160,7 +160,7 @@ export function mountLibrary({ file = 'app/screens-library.jsx', desktop, width 
 export async function openBrowser() {
   if (!CHROME) return null;
   const cdp = await freePort();
-  const dir = mkdtempSync(join(tmpdir(), 'trin-dsk-'));
+  const dir = mkdtempSync(join(tmpdir(), 'trin-dsk-chr-'));
   let current = '';
   const srv = createServer((req, res) => {
     const p = decodeURIComponent(req.url.split('?')[0]);
@@ -229,12 +229,12 @@ export async function startGateway({ churchNpub } = {}) {
     env: { ...process.env, TRINITY_DATA_DIR: dataDir, CHURCH_NPUB: churchNpub || npubEncode(getPublicKey(generateSecretKey())), RELAY_MAX_EVENTS: '5000', RELAY_SYNC: '0' } });
   const t0 = Date.now();
   for (;;) { try { if ((await fetch(`http://127.0.0.1:${port}/status`)).ok) break; } catch {} if (Date.now() - t0 > 20000) throw new Error('gateway not ready'); await sleep(200); }
-  return { port, stop() { try { relay.kill('SIGKILL'); } catch {} try { rmSync(dataDir, { recursive: true, force: true }); } catch {} } };
+  return { port, dataDir, stop() { try { relay.kill('SIGKILL'); } catch {} try { rmSync(dataDir, { recursive: true, force: true }); } catch {} } };
 }
 // `override`: { '/app/screens-read.jsx': '<source text>' } answers those requests from the given text instead of the gateway (used to run the app
 // with the BASE commit's copy of a screen: the phone guard)
 export async function openApp({ port, width = 1440, height = 900, seed = {}, path = '/index.html', mobile = false, override = null }) {
-  const cdp = await freePort(), prof = mkdtempSync(join(tmpdir(), 'trin-dsa-'));
+  const cdp = await freePort(), prof = mkdtempSync(join(tmpdir(), 'trin-dsa-chr-'));
   const chr = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${cdp}`, '--no-sandbox', '--disable-gpu',
     '--host-resolver-rules=MAP app.trinityone.church 127.0.0.1:9, MAP *.ts.net 127.0.0.1:9, MAP trinityone.church 127.0.0.1:9',
     `--user-data-dir=${prof}`, 'about:blank'], { stdio: 'ignore' });
