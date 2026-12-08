@@ -158,7 +158,7 @@ export function mountLibrary({ file = 'app/screens-library.jsx', desktop, width 
 export async function openBrowser() {
   if (!CHROME) return null;
   const cdp = await freePort();
-  const dir = mkdtempSync(join(tmpdir(), 'trin-dsk-'));
+  const dir = mkdtempSync(join(tmpdir(), 'trin-dsk-chr-'));
   let current = '';
   const srv = createServer((req, res) => {
     const p = decodeURIComponent(req.url.split('?')[0]);
