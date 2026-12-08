@@ -321,11 +321,32 @@ function MemberTourHost({ page, inChurch, admitted, pendingAtBoot, hold }) {
     if (c) { memberTourSeenSet(c.key); setTip(c); }
   });
   // Waiting behind something that sends no event (a sheet closing, the keyboard closing): look again shortly.
+  // A RUN that is blocked is NOT waited for here any more: while a tip or a run is on screen the 250ms check below owns it (it sees the block
+  // lift and the bubble comes back), so `run` is not in this 700ms list. The two never run for the same wait.
   React.useEffect(() => {
-    if (!((typing || groupsWait) && pending) && (!blocked || !(pending || run || (!tip && tipsLeft())))) return undefined;
+    if (!((typing || groupsWait) && pending) && (!blocked || !(pending || (!run && !tip && tipsLeft())))) return undefined;
     const t = setTimeout(() => force(x => x + 1), 700);
     return () => clearTimeout(t);
   });
+  // WHILE A TIP OR A RUN IS ON SCREEN, WATCH FOR SOMETHING OPENING OVER IT. memberTourBlocked() is only read at render, and nothing re-renders this host when
+  // a sheet mounts after it (its back-stack entry and aria-modal panel appear in effects), so a tip drawn first floated over the sheet (z 70 over 45).
+  // The 250ms check only LOOKS: it renders (force) only when `blocked`, or a tip's anchor being present, differs from the last render's value, so an idle tip
+  // costs a few DOM reads a second and no renders. Phone tips now hide promptly under any sheet, and so does the desktop More menu.
+  const watchRef = React.useRef({});
+  watchRef.current = { blocked, hold, present, tipTarget: tip ? tip.targets[0] : null, tipPresent: tip ? present(tip.targets[0]) : null };
+  React.useEffect(() => {
+    if (!tip && !run) return undefined;
+    const iv = setInterval(() => {
+      const w = watchRef.current;
+      const b = !!w.hold || memberTourBlocked();
+      const p = w.tipTarget ? w.present(w.tipTarget) : null;
+      if (b !== w.blocked || p !== w.tipPresent) {
+        try { if (window.__memberTourForces != null) window.__memberTourForces++; } catch (e) {}   // test harness counter; absent in production
+        force(x => x + 1);
+      }
+    }, 250);
+    return () => clearInterval(iv);
+  }, [!!tip, !!run]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (run) {
     if (blocked) return null;
     const step = run.plan[run.i];
