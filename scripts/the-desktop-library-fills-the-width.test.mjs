@@ -67,7 +67,9 @@ test('SHOT: the Library page at 1900x1000, for a person to look at', { skip, tim
   try {
     await a.setSize(1900, 1000); await new Promise(r => setTimeout(r, 1200));
     const r = await a.send('Page.captureScreenshot', { format: 'png' });
-    mkdirSync(join(homedir(), 'trin-shots'), { recursive: true });
-    writeFileSync(join(homedir(), 'trin-shots', 'round4-library-1900.png'), Buffer.from(r.result.data, 'base64'));
+    if (process.env.TRIN_SHOTS) {   // the picture is written only when asked for (TRIN_SHOTS=1); the measurements above always run
+      mkdirSync(join(homedir(), 'trin-shots'), { recursive: true });
+      writeFileSync(join(homedir(), 'trin-shots', 'round4-library-1900.png'), Buffer.from(r.result.data, 'base64'));
+    }
   } finally { a.close(); }
 });

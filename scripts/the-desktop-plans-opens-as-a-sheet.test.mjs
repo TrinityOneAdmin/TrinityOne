@@ -230,8 +230,10 @@ test('SHOT: the sheet at 1900x1000, for a person to look at', { skip, timeout: 3
     await openSheet(a); await sleep(600);
     await a.ev(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'Got it'); if (b) b.click(); })()`); await sleep(600);   // the first-run reader tip (it draws above the sheet)
     const r = await a.send('Page.captureScreenshot', { format: 'png' });
-    mkdirSync(SHOTS, { recursive: true });
-    writeFileSync(join(SHOTS, 'round4-plans-sheet-1900.png'), Buffer.from(r.result.data, 'base64'));
+    if (process.env.TRIN_SHOTS) {   // the picture is written only when asked for (TRIN_SHOTS=1); the sheet assertion below always runs
+      mkdirSync(SHOTS, { recursive: true });
+      writeFileSync(join(SHOTS, 'round4-plans-sheet-1900.png'), Buffer.from(r.result.data, 'base64'));
+    }
     assert.equal(await hasDialog(a), true);
   } finally { a.close(); }
 });

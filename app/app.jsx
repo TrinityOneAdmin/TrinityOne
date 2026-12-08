@@ -3174,7 +3174,7 @@ function App() {
   // DESKTOP PLANS SHEET (2026-12-08): on a desktop BROWSER (never the native app, which can be >= 900px on a tablet) the Plans view is a floating
   // sheet over the reader instead of a page that replaces it. Derived from readView, so EVERY way into Plans (toolbar, More menu, ?tab=plans, ctx.go,
   // ctx.openPlans, the nudge tap) opens it and every exit that sets readView 'bible' (openPlanDay, gotoRef, openReader ...) closes it. Computed HERE,
-  // after resourcesOn, and put on ctx below the literal: a read of resourcesOn inside the ctx literal (line ~2589) would be a TDZ blank app.
+  // after resourcesOn, which is declared later in App(), and put on ctx below the literal.
   const _native = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
   const plansSheet = !!(desktop && !_native && tab === 'read' && readView === 'plans' && resourcesOn && Bible.loaded);
   ctx.plansSheet = plansSheet;
