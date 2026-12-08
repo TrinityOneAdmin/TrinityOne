@@ -16,7 +16,7 @@ const scrollFocusCenter = e => { const t = e.target; setTimeout(() => { try { t.
 // tap on a grey link permanently closed the only door back into an existing account, while two other screens
 // went on telling the member to "restore your 12-word phrase". The other restore pane (NostrSheet) has never
 // had a caller at all; see the note at the top of this file.
-function IdentityOnboarding({ open, identity, onSave, onSkip, initialRestore, suggestedName, followChurch }) {
+function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initialRestore, suggestedName, followChurch }) {
   const D = window.TrinityData;
   const [step, setStep] = useId(0);   // 0 name, 1 back up the 12 words, 2 confirm a couple
   // A11Y: THIS WIZARD COVERS THE WHOLE APP AND WAS JUST A STACK OF <div>s.
@@ -573,9 +573,11 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, initialRestore, su
   // ── Welcome: new person, or someone coming back? Asked BEFORE the create-an-account wizard, because the
   // wrong answer here is expensive: a returning member who is walked into making a new identity ends up as a
   // stranger to their own church, with a second entry on the roster and no way back to the first.
+  // WEB ONLY: a browser visitor's way out reads as what it is. The installed app (Capacitor) keeps "Skip setup for now".
+  const _justRead = !!onJustRead && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
   if (intro && !restoring) return (
     <div {...DLG} style={{ position: 'absolute', inset: 0, zIndex: 71, background: 'var(--paper)', display: 'flex', flexDirection: 'column', animation: 'trinityFade .3s ease both' }}>
-      <div className="no-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', alignItems: 'center', padding: '32px 22px 18px' }}>
+      <div className="no-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', alignItems: 'safe center', padding: '32px 22px 18px' }}>
         <div style={{ maxWidth: 440, margin: '0 auto', width: '100%' }}>
           {/* The FIRST thing anyone sees of TrinityOne, so it is the actual mark — the same halo the launcher
               icon shows, so the app they just tapped and the screen that greets them are recognisably one
@@ -616,7 +618,8 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, initialRestore, su
       </div>
       <div style={{ flexShrink: 0, padding: '10px 22px 26px', background: 'var(--paper)' }}>
         <div style={{ maxWidth: 440, margin: '0 auto' }}>
-          <button onClick={onSkip} style={{ width: '100%', padding: 12, borderRadius: 14, border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', fontWeight: 600, fontSize: 13.5, fontFamily: 'var(--font-ui)' }}>Skip setup for now</button>
+          <button data-welcome-skip="1" onClick={_justRead ? onJustRead : onSkip} style={{ width: '100%', padding: _justRead ? '12px 12px 2px' : 12, borderRadius: 14, border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', fontWeight: 600, fontSize: 13.5, fontFamily: 'var(--font-ui)' }}>{_justRead ? 'Just read the Bible' : 'Skip setup for now'}</button>
+          {_justRead ? <div style={{ textAlign: 'center', fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.4, fontFamily: 'var(--font-ui)' }}>No sign-up needed. You can set up later.</div> : null}
         </div>
       </div>
     </div>

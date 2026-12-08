@@ -171,7 +171,7 @@ test('CONTROL: App mounts the tour host, and an already set-up member with no re
   assert.equal(f.out, null, 'something showed with nothing asking for it');
 });
 
-test('POINT OF USE: skipping the setup screen starts the Bible tour — not over the setup screen, not over the follow sheet', () => {
+test('POINT OF USE: skipping the setup screen starts the Bible tour — not over the setup screen, not over the follow sheet (the onSkip path: native "Skip setup for now" and the wizard step-0 link)', () => {
   const h = bootApp({ onboarded: false });
   h.endSplash();
   let f = h.show();
@@ -192,6 +192,23 @@ test('POINT OF USE: skipping the setup screen starts the Bible tour — not over
   assert.equal(h.store.getItem('trinityone.tour.bible'), '1', 'the Bible part was not recorded as seen on this device');
   assert.deepEqual(walkApp(h), BIBLE_TITLES);
 });
+
+test('POINT OF USE: "Just read the Bible" (onJustRead) lands on Read with NO follow-a-church sheet, and the tour still starts', () => {
+  const h = bootApp({ onboarded: false });
+  h.endSplash();
+  let f = h.show();
+  const ob = h.el(f.tree, h.mod.IdentityOnboarding);
+  assert.ok(ob && typeof ob.props.onJustRead === 'function', 'App gave the setup screen no onJustRead');
+  ob.props.onJustRead();                               // the handler App really gave it
+  f = h.show();
+  const sw = h.el(f.tree, h.mod.ChurchSwitcher);
+  assert.ok(!sw || sw.props.open !== true, 'the follow-a-church sheet opened on the Just-read path');
+  assert.equal(h.el(f.tree, h.mod.TabBar).props.active, 'read', 'Just read did not land on the Read tab');
+  const b = bubbleOf(f, h);
+  assert.ok(b, 'the tour did not start after Just read');
+  assert.equal(b.step.title, 'Welcome');
+});
+
 
 test('POINT OF USE: the verse-of-the-day step says what the card itself offers (owner, 2026-11-19: option a)', () => {
   // Journal is not on the card and Share only shows once it is opened up, so the step says just that.
