@@ -6735,9 +6735,10 @@ window.Fellowship = {
   // creates a bubble: readers fold it onto the message named by ['e', origId], newest edit wins, and only if the edit's author
   // is the message's author. Sealed under the room's CURRENT key exactly as publishMessage seals (so an edit in an encrypted
   // room is ciphertext on the relay); refused, never sent in clear, when the room wants encryption and this phone has no key.
-  // opts.encrypted = what the screen knows (as publishMessage); opts.privateRoom = the room is invite-only/team: an UNSEALED
-  // private room is refused ('private-unencrypted'), because a relay older than the 2026-07-29 read-gate inversion would serve
-  // an unknown kind's plaintext to non-members (plan risk R2). Queued first (edit:true: never drawn as a pending bubble).
+  // opts.encrypted = what the screen knows (as publishMessage); opts.privateRoom (invite-only/team) is accepted now that the
+  // relay's KIND_EDIT read gate serves these only to members (owner 2026-12-08 enabled edit in private/team rooms; the
+  // pre-2026-07-29-relay R2 leak cannot occur on the current fleet). An edit in an UNSEALED private room goes out in clear,
+  // exactly as that room's own messages already do. Queued first (edit:true: never drawn as a pending bubble).
   async editMessage(groupId, origId, newText, opts = {}) {
     if (!sk) await window.Fellowship.ready;
     const text = typeof newText === 'string' ? newText.trim() : '';
@@ -6747,7 +6748,6 @@ window.Fellowship = {
     const gkey = (_gkeys[_gkKey(cp, groupId)] || [])[0];
     const wantsEnc = _wantsEncrypted(groupId, opts.encrypted);
     if (wantsEnc && !gkey) return { _refused: 'nokey' };
-    if (opts.privateRoom && !gkey) return { _refused: 'private-unencrypted' };
     if (cp && _leavingFor(cp)) return { _refused: 'leaving' };
     if (_outboxFull()) return { _refused: 'queue-full' };
     if (_failedFull()) return { _refused: 'failed-full' };

@@ -110,16 +110,16 @@ test('chatFoldEdit refuses a malformed edit (no target, no author, non-string te
 });
 
 // ═══ 2. THE MENU PREDICATE (Edit is yours only) ═════════════════════════════════════════════════════════════
-test('chatCanEdit: offered on your OWN settled plain-text message; not on others\', not while queued/failed, not on cards/verses/polls, not in an UNSEALED private room, not without the engine', () => {
+test('chatCanEdit: offered on your OWN settled plain-text message; not on others\', not while queued/failed, not on cards/verses/polls, offered in a private room too (owner 2026-12-08), not without the engine', () => {
   const mine = msg('m1', ME, 'hi');
   assert.equal(chatCanEdit(mine, { invite: false, team: false, encrypted: false }, true), true, 'control: your own message must offer Edit');
   assert.equal(chatCanEdit(msg('m2', PEER, 'hi', { me: false }), {}, true), false, 'Edit offered on somebody else\'s message');
   assert.equal(chatCanEdit({ ...mine, _pending: true }, {}, true), false); assert.equal(chatCanEdit({ ...mine, _failed: true }, {}, true), false);
   assert.equal(chatCanEdit({ ...mine, kind: 'verse' }, {}, true), false); assert.equal(chatCanEdit({ ...mine, kind: 'poll' }, {}, true), false); assert.equal(chatCanEdit({ ...mine, card: { type: 'verse' } }, {}, true), false);
   assert.equal(chatCanEdit({ ...mine, kind: 'flagged', flag: 'prayer' }, {}, true), true, 'a flagged prayer line is plain words and may be edited');
-  assert.equal(chatCanEdit(mine, { invite: true, encrypted: false }, true), false, 'an edit in an UNSEALED invite-only room would sit in clear under a kind older relays do not gate (R2)');
-  assert.equal(chatCanEdit(mine, { team: true, encrypted: false }, true), false);
-  assert.equal(chatCanEdit(mine, { invite: true, encrypted: true }, true), true, 'a SEALED private room is fine (the edit is ciphertext)');
+  assert.equal(chatCanEdit(mine, { invite: true, encrypted: false }, true), true, 'owner 2026-12-08: Edit IS offered in an unsealed invite-only room (the relay serves the KIND_EDIT to members only)');
+  assert.equal(chatCanEdit(mine, { team: true, encrypted: false }, true), true, 'same for an unsealed team room');
+  assert.equal(chatCanEdit(mine, { invite: true, encrypted: true }, true), true, 'a sealed private room too (the edit is ciphertext)');
   assert.equal(chatCanEdit(mine, {}, false), false, 'no engine, no Edit');
   assert.equal(chatCanEdit(msg('me-123', ME, 'mock'), {}, true), false);
 });
@@ -317,9 +317,9 @@ test('POINT OF USE (group): choosing Edit and sending calls editMessage(group, i
   assert.deepEqual(t.calls[0].slice(1, 4), ['g1', 'm1', 'meet at 12']);
   t.redraw(); assert.match(texts(t.tree()).join(' | '), /meet at 12/);
 });
-test('POINT OF USE (group): in an UNSEALED invite-only room there is no Edit (R2: the text would sit in clear under a kind older relays do not gate); a sealed one has it', () => {
+test('POINT OF USE (group): Edit is offered in an unsealed invite-only room too (owner 2026-12-08; the relay serves the KIND_EDIT to members only — see an-edit-of-a-chat-line-is-gated-like-the-line-itself), as in a sealed one', () => {
   const open = roomScreen({ group: { id: 'g2', name: 'P', kind: 'open', invite: true, encrypted: false } }); open.feed(open.ev('m1', ME, 'x', 1000)); open.openMenu(0);
-  assert.equal(button(open.tree(), 'Edit').length, 0, 'Edit offered in an unsealed private room');
+  assert.equal(button(open.tree(), 'Edit').length, 1, 'Edit not offered in an unsealed private room');
   const sealed = roomScreen({ group: { id: 'g3', name: 'P', kind: 'open', invite: true, encrypted: true } }); sealed.feed(sealed.ev('m1', ME, 'x', 1000)); sealed.openMenu(0);
   assert.equal(button(sealed.tree(), 'Edit').length, 1, 'control: a sealed private room lost Edit');
 });
@@ -352,11 +352,14 @@ test('editMessage (group): in a SEALED room the content is CIPHERTEXT (the plain
   assert.ok(evt.tags.some(t => t[0] === 'enc'), 'no enc tag'); assert.doesNotMatch(evt.content, /secret correction/, 'THE EDIT WENT OUT IN CLEAR FROM A SEALED ROOM');
   assert.equal(nip44.decrypt(evt.content, gkey), 'secret correction');
 });
-test('editMessage (group): refuses — and sends/queues NOTHING — a sealed room with no key, and an unsealed PRIVATE room (R2)', async () => {
+test('editMessage (group): refuses a sealed room with no key; an unsealed PRIVATE room now SENDS in clear (owner 2026-12-08)', async () => {
   const noKey = editHarness({ wantsEnc: true }); assert.deepEqual(await noKey.fn('g1', 'o', 'x', { encrypted: true }), { _refused: 'nokey' });
   assert.equal(noKey.published.length, 0); assert.equal(noKey.outbox.length, 0);
-  const priv = editHarness(); assert.deepEqual(await priv.fn('g1', 'o', 'x', { privateRoom: true }), { _refused: 'private-unencrypted' });
-  assert.equal(priv.published.length, 0); assert.equal(priv.outbox.length, 0);
+  // owner 2026-12-08: an unsealed PRIVATE room is no longer refused — the edit goes out in clear, exactly like that
+  // room's own messages, and the relay's KIND_EDIT read gate serves it to members only (an-edit-of-a-chat-line-is-gated-like-the-line-itself).
+  const priv = editHarness(); const pv = await priv.fn('g1', 'o', 'x', { privateRoom: true });
+  assert.ok(pv && pv.id, 'an unsealed private-room edit was refused instead of sent'); assert.equal(pv.content, 'x', 'it should go out in clear, like the room');
+  assert.equal(priv.published.length, 1, 'the private-room edit did not publish');
 });
 test('editMessage (group): a failed publish stays QUEUED with edit:true (never drawn as a bubble by outboxFor) and reports _delivered false', async () => {
   const body = fnBody(BUNDLE, 'async editMessage(groupId, origId, newText, opts = {}) {', 'editMessage');   // rebuilt below with a publisher that fails
