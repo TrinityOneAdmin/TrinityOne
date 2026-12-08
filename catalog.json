@@ -77,6 +77,26 @@
      "format": "USFM",
      "url": "modules/ahirani-usfm.zip",
      "desc": "An example of a non-English module (open.bible USFM)."
+    },
+    {
+     "id": "kids-sherman-kent",
+     "name": "Kids Bible — Sherman & Kent",
+     "kind": "story-collection",
+     "format": "JSON",
+     "url": "modules/kids-sherman-kent.json",
+     "lang": "English",
+     "license": "Public domain (Project Gutenberg)",
+     "desc": "The Children’s Bible (1922) by Henry A. Sherman & Charles Foster Kent — 217 stories across the Old and New Testaments."
+    },
+    {
+     "id": "kids-lathbury",
+     "name": "Kids Bible — Lathbury",
+     "kind": "story-collection",
+     "format": "JSON",
+     "url": "modules/kids-lathbury.json",
+     "lang": "English",
+     "license": "Public domain (Project Gutenberg)",
+     "desc": "A child’s story of the Bible (1898) by Mary A. Lathbury — 82 short stories retold simply."
     }
    ]
   },
@@ -349,23 +369,6 @@
      "kind": "import",
      "accept": "crossref",
      "desc": "Add a cross-reference file you already have (.json with meta.kind = crossref)."
-    }
-   ]
-  },
-  {
-   "id": "stories",
-   "name": "Bible Stories",
-   "icon": "book",
-   "items": [
-    {
-     "id": "childrens-bible",
-     "name": "Kids Bible",
-     "kind": "story-collection",
-     "format": "JSON",
-     "url": "modules/childrens-bible.json",
-     "lang": "English",
-     "license": "Public domain (CCEL)",
-     "desc": "Bible stories retold for children, one short story at a time."
     }
    ]
   }
