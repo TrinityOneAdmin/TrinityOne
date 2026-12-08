@@ -160,7 +160,8 @@ window.shareOneFile = shareOneFile;
 //   · a catalogue Bible or commentary (.zip / .mybible / .cmt.mybible.zip) — imports on every pilot build;
 //   · a record under imported/ — it exists only because the same import accepted that very file once
 //     (installFromBytes records it, after saving the bytes, once loadModuleBytes accepted it). Bibles, commentaries and dictionaries only.
-// NOT offered: JSON dictionaries / word definitions / original-language data (the import refuses them), cross-
+// Offered too: a story collection (.json) — it imports like any file. NOT offered: OTHER JSON — dictionaries /
+// word definitions / original-language data (the import refuses them), cross-
 // references (only builds from 2026-11-03 import them — owner: not in v1), devotionals (no module bytes), and a
 // record with no or an unknown category.
 function isShareableModule(r) {
@@ -168,7 +169,9 @@ function isShareableModule(r) {
   if (r.quarantined) return false;   // a file the app refused to open must never be handed on
   const cat = r.category;
   if (r.url.indexOf('imported/') === 0) return cat === 'bibles' || cat === 'commentaries' || cat === 'dictionaries';
-  if (/\.json$/i.test(r.url)) return false;
+  // a story collection is a .json but DOES import (loadModuleBytes/installFromBytes accept it), so it is shared;
+  // every other .json (dictionaries, word-defs, original-language, cross-references) the import refuses, so it is not.
+  if (/\.json$/i.test(r.url)) return r.kind === 'story' || r.kind === 'story-collection' || r.storyBook >= 1001;
   return cat === 'bibles' || cat === 'commentaries';
 }
 window.isShareableModule = isShareableModule;

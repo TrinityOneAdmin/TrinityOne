@@ -1408,20 +1408,7 @@ const NOTIFICATIONS = [];   // no seeded notifications
 
 const LISTEN = { now: null, queue: [] };   // no seeded audio
 
-// -- STORY COLLECTIONS FEATURE FLAG: hidden unless ?stories=1 or localStorage trinityone.flags.stories === '1'.
-function storiesEnabled() {
-  try {
-    if (new URLSearchParams(location.search).get('stories') === '1') return true;
-    return localStorage.getItem('trinityone.flags.stories') === '1';
-  } catch (e) { return false; }
-}
-// the Library hides the "stories" catalogue category unless the flag is on; every other category is untouched.
-function visibleCatalogCategories(cats, enabled) {
-  return (cats || []).filter(c => enabled || !(c && c.id === 'stories'));
-}
-
 window.TrinityData = {
-  storiesEnabled, visibleCatalogCategories,
   BOOKS, LEXICON, CONCORDANCE, TAGS, CROSSREFS, COMMENTARY, DEVOTIONAL, VOTD, VOTD_POOL,
   PLANS, MODULES, MODULE_ITEMS, COLLECTIONS, COLLECTION_ITEMS, BOOK_TEXT, JOURNAL, PRAYER_SEED, SEARCH_SEED, SEARCH_RESULTS,
   VIDEO_CATS, CHANNELS, VIDEOS, NOTIFICATIONS, LISTEN, MEMBERS,

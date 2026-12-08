@@ -121,3 +121,16 @@ test('S4 — a catalogue-installed story survives a reboot (restore re-registers
   assert.equal(verses.length, SAMPLE.stories[0].body.length, 'restored story does not read back its paragraphs as verses');
   assert.equal(p.Bible.bookGroup(STORY_BOOK, v.abbr), 'story', 'restored book is not grouped as a story');
 });
+
+test('S5 — Bible.storyTitle feeds the reader heading: the story title for a story, "" for a real Bible', async () => {
+  const p = await readyPhone();
+  const r = await p.Bible.installFromBytes(file('childrens-bible-sample.json'), 'childrens-bible.json');
+  const abbr = r.abbr;
+  const last = SAMPLE.stories.length;
+  // the reader's <h1> (screens-read.jsx) shows Bible.storyTitle(version, chap) IN PLACE OF "Chapter N" for a story
+  assert.equal(p.Bible.storyTitle(abbr, 1), SAMPLE.stories[0].title, 'storyTitle chap 1 is not the first story title');
+  assert.equal(p.Bible.storyTitle(abbr, last), SAMPLE.stories[last - 1].title, 'storyTitle last chapter is not that story title');
+  assert.ok(!/^Chapter /.test(p.Bible.storyTitle(abbr, 1)), 'storyTitle still says "Chapter N"');
+  // a real Bible returns "" so the reader keeps "Chapter N" for it
+  assert.equal(p.Bible.storyTitle('BSB', 1), '', 'storyTitle must be "" for a non-story version');
+});
