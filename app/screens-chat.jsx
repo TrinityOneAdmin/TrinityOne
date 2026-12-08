@@ -2380,7 +2380,7 @@ function ChatRoom({ group, open, onClose, ctx, docked }) {
     Promise.resolve(window.Fellowship.editMessage(group.id, ed.id, text, { encrypted: !!(group && group.encrypted), privateRoom: !!(group && (group.invite || group.team)) })).then(evt => {
       if (evt && evt._refused) {   // nothing was queued: the words go back to the composer, still in edit mode
         setEditing(ed); setDraft(d => d || text);
-        ctx.toast(evt._refused === 'private-unencrypted' ? 'This private room isn’t encrypted, so its messages can’t be edited.' : 'Couldn’t send that edit — your words are still here. Try again in a moment.');
+        ctx.toast('Couldn’t send that edit — your words are still here. Try again in a moment.');
         return;
       }
       if (evt && evt.id) {   // show it at once; the relay's echo carries the same id, so it folds to the same text
