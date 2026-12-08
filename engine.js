@@ -2057,6 +2057,16 @@ window.safeImgUrl = function (v) {
   }
   function refKey(loc, v){ return loc.book + "." + loc.chap + "." + v; }
 
+  // A story collection's per-chapter cross-references (its "In the Bible" list, e.g. ["Genesis 1:1", ...]),
+  // or [] for any non-story version. The reader surfaces these as tappable chips; the refs themselves were
+  // built in loadStoryCollection (src.storyRefs). Tiny read-through so the reader never reaches into a src.
+  function storyRefs(version, chap){
+    const s = src(version);
+    if(!s || s.kind !== "story" || typeof s.storyRefs !== "function") return [];
+    const r = s.storyRefs(chap);
+    return Array.isArray(r) ? r.slice() : [];
+  }
+
   // ── full-text search over the active module ──
   // bookFilter (optional): null/undefined = all books (default, fully backward compatible); a single book
   // number, or an array of book numbers, to scope results. A multi-word term is AND: a verse matches iff it
@@ -2241,7 +2251,7 @@ window.safeImgUrl = function (v) {
     // a record written by an older build can carry a name no loaded module has.
     get activeUrl(){ return (active && urlOf[urlKey("bibles", active)]) || null; },
     setActive(v){ if(modules[v]){ active = v; _saveTranslation(v); notify(); } },   // a member's pick: the only writer of active that saves it
-    versions, books, maxChapter, getVerses, firstChapter, passageFor, getCommentary, commentaryList, getCrossRefs, crossrefLicense, crossrefList, getOriginal, originalList, hasOriginal, getDefinition, defineText, worddefsLicense, worddefsState, retryWorddefs, bookMeta, defaultLoc, step, refLabel, refKey, search, searchDict,
+    versions, books, maxChapter, getVerses, firstChapter, passageFor, getCommentary, commentaryList, getCrossRefs, crossrefLicense, crossrefList, getOriginal, originalList, hasOriginal, getDefinition, defineText, worddefsLicense, worddefsState, retryWorddefs, bookMeta, defaultLoc, step, refLabel, refKey, storyRefs, search, searchDict,
     _error: null
   };
 

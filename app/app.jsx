@@ -2566,7 +2566,17 @@ function App() {
     // 'plans'/'bible' aren't top-level tabs — they're the Read tab's two views, so route them there
     go: (t) => { if (t === 'plans') { setReadView('plans'); setTab('read'); } else if (t === 'bible') { setReadView('bible'); setTab('read'); } else setTab(t); },
     toast,
-    loc, setLoc, version, setVersion: (v) => Bible.setActive(v),
+    loc, setLoc, version,
+    // A member's deliberate pick of the active translation. Switching INTO a story collection (reserved book
+    // >= 1001) must LAND ON A STORY, not an empty chapter: a story version has no Genesis, so leaving loc on a
+    // real-Bible book paints the "not in this version" screen. Real Bibles are untouched — the reset fires only
+    // when the picked version is kind "story" AND loc is not already on a story book. gotoRef/the return pill
+    // (screens-read.jsx) set loc themselves AFTER this, so a story-ref jump into a real Bible still wins.
+    setVersion: (v) => {
+      Bible.setActive(v);
+      const picked = Bible.versions().find(x => x.abbr === v);
+      if (picked && picked.kind === 'story' && (!loc || loc.book < 1001)) setLoc({ book: 1001, chap: 1 });
+    },
     gotoRef: (book, chap, verse) => { setPlanRead(null); setLoc({ book, chap, verse }); setReadView('bible'); setTab('read'); },
     // A PASSAGE BOOKMARK (Library, Study panel): the range travels IN the location, like a plan day ("John 3:16-21"),
     // and ReadScreen's loc-driven inArrived() lights every verse. It used to hand a pendingPassage to ReadScreen, which
