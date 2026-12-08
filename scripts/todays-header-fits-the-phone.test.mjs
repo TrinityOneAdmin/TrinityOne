@@ -657,7 +657,11 @@ test('index.html carries none of the 2026-11-14 fold CSS, and the shared header 
   // and has nothing to do with the header; it is removed here so this guard still fails on any OTHER container rule (e.g. a header one).
   const html = readFileSync(join(ROOT, 'index.html'), 'utf8')
     .replace(/[^\n]*\.trinity\.desktop \.t1-today-cq \{[^}]*\}\n/, '')
-    .replace(/  @container t1today \([^)]*\) \{\n[^\n]*\n  \}\n/, '');
+    .replace(/  @container t1today \([^)]*\) \{\n[^\n]*\n  \}\n/, '')
+    // 2026-12-08: the desktop STUDY PANEL's tab row is the SECOND legitimate named container (t1study, desktop-read). Both strips are
+    // SINGLE-LINE patterns: a reformatted multi-line t1study rule stops matching and this guard then fails loudly (the safe direction).
+    .replace(/[^\n]*\.trinity\.desktop \.t1-study \{[^}]*\}\n/, '')
+    .replace(/[^\n]*@container t1study \([^)]*\) \{[^\n]*\n/, '');
   assert.ok(!/trn-hdr/.test(html), 'a .trn-hdr-* rule is still in index.html: left in, `.trn-hdr-chev,.trn-hdr-panel{display:none !important}` would hide the menu for ever');
   assert.ok(!/container-type\s*:\s*inline-size/.test(html), 'a container-type rule is still in index.html');
   assert.ok(!/@container\b/.test(html), 'an @container rule is still in index.html');

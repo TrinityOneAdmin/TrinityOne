@@ -31,7 +31,7 @@ const ENGINE = readFileSync(new URL('../engine.js', import.meta.url), 'utf8');
 function liftEngineRefs() {
   const a = ENGINE.indexOf('  const BOOK_NAMES = [');
   const b = ENGINE.indexOf('  const USFM_BOOK = {');
-  const c = ENGINE.indexOf('  function refLabel(loc, v)');
+  const c = ENGINE.indexOf('  function refLabel(loc, v');
   const d = ENGINE.indexOf('\n', ENGINE.indexOf('  function refKey(loc, v)'));
   assert.ok(a > 0 && b > a && c > b && d > c, 're-anchor: engine.js reference helpers moved');
   const src = ENGINE.slice(a, b) + ENGINE.slice(c, d) + '\nreturn { bookName, parseRef, refLabel, refKey };';
@@ -73,7 +73,7 @@ function reader(opts = {}) {
     defaultLoc: () => ({ ...start }),
     versions: () => [{ abbr: 'WEB', name: 'World English Bible' }],
     step: (l, d) => { const c = l.chap + d; return c >= 1 && c <= 21 ? { book: l.book, chap: c } : null; },
-    subscribe: () => () => {}, getCommentary: () => null, lex: () => ({ missing: true }),
+    subscribe: () => () => {}, getCommentary: opts.getCommentary || (() => []), lex: () => ({ missing: true }),
     getCatalog: async () => [], isInstalled: () => true, isInstalling: () => false, installModule: async () => ({}),
   };
   const mod = loadScreen('app/screens-read.jsx', ['ReadScreen', 'verseRefLabel'], {
@@ -136,6 +136,15 @@ function reader(opts = {}) {
 }
 
 // ═══ ITEM 36 ═══════════════════════════════════════════════════════════════════════════════════════════════
+
+test('36: a commentary engine that hands back null (never the shipped one, which always returns an array) does not blank the Study panel', () => {
+  // 2026-12-08: a3f9824b moved `comm[0]` to the top of CommentaryPanel, so ONE null from getCommentary threw on every render, Notes tab included.
+  // The shipped engine returns [] (engine.js getCommentary), so this is defence, not a reachable bug.
+  const R = reader({ getCommentary: () => null });
+  R.openNotesPanel();
+  R.press(/New note/);
+  assert.match(R.panelText(), /Notes/, 'the Study panel did not draw with a null commentary');
+});
 
 test('36: a note saved on a verse through the verse card is listed in the Study panel', () => {
   // 2026-10-14: the verse card no longer has a Note tile (owner), so the note is made from the panel's

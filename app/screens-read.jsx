@@ -1465,9 +1465,9 @@ function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, read
     const read = () => {
       try {
         const c = window.Bible.getCommentary ? window.Bible.getCommentary(loc.book, loc.chap) : [];
-        setComm(c);
+        setComm(Array.isArray(c) ? c : []);
         const all = window.Bible.commentaryList ? window.Bible.commentaryList(ctx.version) : [];
-        setCommAll(all);
+        setCommAll(Array.isArray(all) ? all : []);
       } catch (e) { setComm([]); }
     };
     read();
