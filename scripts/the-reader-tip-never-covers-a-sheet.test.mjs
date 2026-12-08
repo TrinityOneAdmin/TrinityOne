@@ -16,7 +16,9 @@ async function fresh({ width = 1280, height = 900, mobile = false } = {}) {
   const a = await openApp({ port: gw.port, width, height, seed: SEED, path: '/index.html?tab=read', mobile });
   await a.waitFor(`document.querySelector('#rv-1')`, 'the reader', 150000);
   await a.waitFor(TIP, 'the first-run reader tip', 60000);
-  await sleep(500);
+  // let the page go QUIET first: any other re-render of the app after the sheet opens would re-read the blocker for the tour by accident and hide the very
+  // bug this file tests (measured: with the watch timer off, the host did not render again for 1.5s after the sheet opened and the tip stayed up)
+  await sleep(2000);
   return a;
 }
 const tipBox = a => a.ev(`JSON.stringify((() => { const t = ${TIP}; if (!t) return null; const b = t.getBoundingClientRect(); const e = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
