@@ -758,8 +758,9 @@ function VersionSheet({ open, onClose, version, onPick, onAdd, ctx }) {
     ctx.toast('Adding ' + item.abbr + '…');
     window.Bible.installModule(item).then((res) => {
       const abbr = (res && res.abbr) || item.abbr;
-      if (res && res.kind === 'bible') ctx.setVersion(abbr);   // jump the reader straight to the new translation
-      ctx.toast(abbr + ' — now reading');
+      const jumped = !!(res && res.kind === 'bible');
+      if (jumped) ctx.setVersion(abbr);   // jump the reader straight to the new translation (a story collection is not switched in here)
+      ctx.toast(abbr + (jumped ? ' — now reading' : ' — added'));
     }).catch(() => ctx.toast("Couldn't add " + item.abbr));
   };
 

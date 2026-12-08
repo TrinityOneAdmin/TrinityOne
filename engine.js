@@ -1377,12 +1377,16 @@ window.safeImgUrl = function (v) {
         // only knowable once the module is loaded, which is here, so the repair happens on the next launch
         // and costs a localStorage write only when the two actually differ.
         if((meta.format || "").toUpperCase() === "JSON") {
-          const raw = bytes, u = url, isXr = meta.kind === "crossref", isWd = meta.kind === "worddef", isOr = meta.kind === "original";
+          const raw = bytes, u = url, isXr = meta.kind === "crossref", isWd = meta.kind === "worddef", isOr = meta.kind === "original", isStory = meta.kind === "story-collection" || meta.kind === "story";
           // A word-definitions module is NOT a dictionary: it is parsed straight into `worddefs` (never queued in
           // _pendingDicts, so removeDict has nothing to find and lex() never sees it), but it is filed under
           // "dictionaries" so the Library lists it with them.
           if(isWd) noteLoadedFrom(u, loadWorddefsJSON(JSON.parse(new TextDecoder().decode(raw)), meta.abbr), "dictionaries");
           else if(isOr) noteLoadedFrom(u, loadOriginalJSON(JSON.parse(new TextDecoder().decode(raw)), meta.abbr), "dictionaries");
+          // A story collection is a synthetic TRANSLATION, not a dictionary: route it to loadStoryCollection so it
+          // re-registers via addSource into versions()/the reader. Without this case a catalogue-installed story
+          // (format:"JSON") fell through to loadDictJSON on every boot and reloaded as a junk dictionary entry.
+          else if(isStory) noteLoadedFrom(u, loadStoryCollection(JSON.parse(new TextDecoder().decode(raw)), { abbr: meta.abbr, name: meta.name, category: "bibles" }).abbr, "bibles");
           else _pendingDicts.push({ abbr: meta.abbr, url: u, run: () => noteLoadedFrom(u,
             isXr ? loadCrossrefsJSON(JSON.parse(new TextDecoder().decode(raw)), meta.abbr)
                  : loadDictJSON(JSON.parse(new TextDecoder().decode(raw)), meta.abbr),

@@ -12,7 +12,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readyPhone, file, ROOT } from './install-bible-harness.mjs';
+import { readyPhone, phone, newStores, file, ROOT } from './install-bible-harness.mjs';
 
 const SAMPLE = JSON.parse(readFileSync(ROOT + 'childrens-bible-sample.json', 'utf8'));
 const STORY_BOOK = 1001;
@@ -49,7 +49,11 @@ test('S2 — the labels resolve to the collection name and the story titles (NOT
   const p = await readyPhone();
   const r = await p.Bible.installFromBytes(file('childrens-bible-sample.json'), 'childrens-bible.json');
   const abbr = r.abbr;
-  const name = SAMPLE.name;                 // "The Children's Bible"
+  // Use the engine's REGISTERED name, not SAMPLE.name: the shipped catalogue now carries an entry also named
+  // "The Children's Bible", so a file-import of the same name is correctly de-duped to "… (from a file)".
+  // The point of these assertions is that the label resolves the COLLECTION name (not "Book 1001"), whatever
+  // de-dup produced — so compare against what the engine actually registered.
+  const name = p.Bible.versions().find(v => v.abbr === abbr).name;
   const title1 = SAMPLE.stories[0].title;   // "The Story of Creation"
 
   // the "book" label is the COLLECTION NAME — both with the version named and via the owning-src lookup
@@ -88,4 +92,32 @@ test('S3 — untrusted prose cannot inject markup (paragraphs are HTML-escaped)'
   const html = p.Bible.getVerses(STORY_BOOK, 1, r.abbr)[0].html;
   assert.ok(!/<script>/.test(html), 'raw <script> survived into the html');
   assert.ok(html.includes('&lt;script&gt;') && html.includes('&amp;') && html.includes('&quot;'), 'prose was not HTML-escaped');
+});
+
+// POINT OF USE for the restore/reboot path. A CATALOGUE-installed story collection carries a record with
+// format:"JSON" + kind:"story-collection". On every cold boot restoreInstalled must route that record to
+// loadStoryCollection (re-registering the synthetic translation), NOT fall through to loadDictJSON (which
+// silently reloaded it as a junk dictionary and dropped it from versions()/the reader). This test seeds the
+// installed map + cache exactly as a catalogue install leaves them, reboots a fresh engine on the same state,
+// and proves the collection comes back as a readable story version. It FAILS if the "story" restore case is removed.
+test('S4 — a catalogue-installed story survives a reboot (restore re-registers it, not as a dictionary)', async () => {
+  const state = newStores();
+  const key = 'modules/childrens-bible.json';
+  // mimic what a catalogue install (installModule JSON branch + recordInstalled) leaves on disk:
+  state.stores.set('modules', new Map([[key, file('childrens-bible-sample.json')]]));
+  state.ls.set('trinityone.installed', JSON.stringify({
+    [key]: { url: key, id: 'childrens-bible', abbr: 'childrens-bible', name: SAMPLE.name,
+             kind: 'story-collection', format: 'JSON', category: 'bibles' }
+  }));
+  // cold boot a fresh engine on that persisted state → restoreInstalled runs
+  const p = phone({ state });
+  await p.boot();
+  for (let t = 0; t < 2000 && !p.Bible.versions().some(v => v.kind === 'story'); t += 25) await new Promise(r => setTimeout(r, 25));
+
+  const v = p.Bible.versions().find(x => x.kind === 'story');
+  assert.ok(v, 'after reboot the story collection is gone from versions() (restore reloaded it as a dictionary)');
+  assert.equal(v.name, SAMPLE.name, 'restored collection lost its name');
+  const verses = p.Bible.getVerses(STORY_BOOK, 1, v.abbr);
+  assert.equal(verses.length, SAMPLE.stories[0].body.length, 'restored story does not read back its paragraphs as verses');
+  assert.equal(p.Bible.bookGroup(STORY_BOOK, v.abbr), 'story', 'restored book is not grouped as a story');
 });
