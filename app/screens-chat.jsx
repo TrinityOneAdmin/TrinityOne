@@ -1769,7 +1769,7 @@ function ServingEntry({ ctx }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '9px 14px', borderTop: '1px solid var(--line)', fontSize: 12.5, fontWeight: 700, minWidth: 0,
             background: pending ? 'color-mix(in oklab, var(--gold) 9%, var(--surface))' : 'color-mix(in oklab, var(--sage) 8%, var(--surface))', color: pending ? '#8a6717' : 'var(--sage)' }}>
             <Icon name={pending ? 'sparkle' : 'calCheck'} size={14} color="currentColor" />
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{pending ? `${pending} request${pending > 1 ? 's' : ''} waiting for your reply` : `You’re serving · ${next.teamName} · ${next.role}`}</span>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{pending ? `${pending} request${pending > 1 ? 's' : ''} waiting for your reply${typeof svStripChurch === "function" ? svStripChurch(ctx, ctx.servPending, null) : ""}` : `You’re serving · ${next.teamName} · ${next.role}${typeof svStripChurch === "function" ? svStripChurch(ctx, null, next) : ""}`}</span>
             {!pending ? <span role="button" tabIndex={0} onClick={dismiss} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') dismiss(e); }} aria-label="Dismiss" title="Dismiss — it comes back for your next slot" style={{ flexShrink: 0, width: 40, height: 40, margin: '-13px -8px -13px auto', borderRadius: 999, background: 'transparent', color: 'var(--ink-3)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, lineHeight: 1 }}>✕</span> : null}
           </div>
         ) : null}

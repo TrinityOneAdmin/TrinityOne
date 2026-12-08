@@ -2118,6 +2118,14 @@ function App() {
 
   // ── unified notifications feed: church resources + broadcasts + network announcements ──
   const _churchNameFor = (churches.find(c => c.id === activeChurch) || {}).name || 'Your church';
+  // serving requests span EVERY followed church (one cross-church subscription), so the bell names the church
+  // that SENT each one (item.church = hex), not the active church. Broadcasts/devos/events stay on _churchNameFor.
+  const _servChurchNameFor = (cp) => {
+    const F = window.Fellowship;
+    if (!cp) return _churchNameFor;
+    const c = F && F.toPub ? churches.find(x => { try { return x.npub && F.toPub(x.npub) === cp; } catch (e) { return false; } }) : null;
+    return (c && c.name) || 'Your church';
+  };
   const NOTIF_WINDOW = 60 * 24 * 3600;   // only surface things from the last ~60 days
   const _nowSec = Math.floor(Date.now() / 1000);
   const _childSafeGroupIds = React.useMemo(() => { const s = new Set(); churchGroups.forEach(g => { if (g && g.childsafe) s.add(g.id); }); return s; }, [churchGroups]);
@@ -2138,9 +2146,9 @@ function App() {
     notifFeatureRows({ churchDevos, pinnedSermon, churchPlans, churchEvents, churchName: _churchNameFor, eventVisible: _eventVisibleToMe, calOn: _notifCalOn, resOn: _notifResOn }).forEach(x => out.push(x));
     // asked to serve / put on the rota (sim 2026-10-02 #49) - built by notifServingItems in screens-extras.jsx
     const _d0 = new Date(); const _todayIso = _d0.getFullYear() + '-' + String(_d0.getMonth() + 1).padStart(2, '0') + '-' + String(_d0.getDate()).padStart(2, '0');
-    notifServingItems(servReqs, _todayIso, _churchNameFor).forEach(x => out.push(x));
+    notifServingItems(servReqs, _todayIso, _servChurchNameFor).forEach(x => out.push(x));
     return out.filter(n => n.ts && (_nowSec - n.ts) < NOTIF_WINDOW).sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 40);
-  }, [netAnnouncements, broadcastMsgs, churchDevos, pinnedSermon, churchPlans, churchEvents, churchGroups, safeguard, assumeMinor, _churchNameFor, servReqs, _notifCalOn, _notifResOn]);   // eslint-disable-line
+  }, [netAnnouncements, broadcastMsgs, churchDevos, pinnedSermon, churchPlans, churchEvents, churchGroups, safeguard, assumeMinor, _churchNameFor, servReqs, churches, _notifCalOn, _notifResOn]);   // eslint-disable-line
   // unread tracking (drives the bell badge); "seen" = newest ts the user has opened the panel at
   const [netSeenTs, setNetSeenTs] = useA(() => { try { return Number(localStorage.getItem('trinityone.net-seen') || 0); } catch { return 0; } });
   // A network update read on its Network tab (markNetTabSeen) is read here too: the bell does not keep counting what the member has seen.
@@ -2256,7 +2264,10 @@ function App() {
   // the scheduler's input changes — which is what publishing a rota does, through myRotaSlots — and not when
   // React merely re-renders. AUDIT-2026-08-29.
   const servKey = servConfirmed.map(s => s.serviceId + '|' + s.teamId + '|' + s.roleId + '|' + (s.date || '')).join(',');
-  useAE(() => { if (window.TrinityReminders) window.TrinityReminders.sync(servConfirmed); }, [servKey]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // reminders.jsx has no ctx: name the church on the local notification only for a member of 2+ real churches
+  // (a confirmed slot is always the ACTIVE church). Same gate as svChurchLabel.
+  const _remChurch = churches.filter(c => c && c.npub).length >= 2 ? ((churches.find(c => c.id === activeChurch) || {}).name || '') : '';
+  useAE(() => { if (window.TrinityReminders) window.TrinityReminders.sync(servConfirmed.map(s => _remChurch ? { ...s, churchName: _remChurch } : s)); }, [servKey, _remChurch]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // READING-PLAN DAILY NUDGE. The started set IS MD-reactive (it moves with plans / plansFollowed / plansHidden /
   // myPlans); the prefs are NOT (localStorage, not MD), so each prefs change calls plrSyncPlansNow explicitly:

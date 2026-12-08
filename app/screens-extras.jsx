@@ -31,12 +31,15 @@ function notifWhen(n) {
 // "You've been put on the rota" - the member's own serving requests, as notifications. Until now a member was
 // asked to serve and the bell stayed silent (sim #49). Only requests this phone can read and that are still
 // ahead of today; the request already carries role, team, date and the time it was sent.
+// `churchName` is a string (one church) OR a resolver cp -> name: the serving feed spans EVERY followed church,
+// so each row must name the church that SENT it (r.church, hex), never the active church.
 function notifServingItems(reqs, todayIso, churchName) {
   const out = [];
   (reqs || []).forEach(r => {
     if (!r || r._locked || r._unreadable || !r.id || !r.ts || !r.date || String(r.date) < todayIso) return;
-    if (r.cancelled) { out.push({ id: 'req:' + r.id, kind: 'serving', group: churchName, text: 'No longer needed' + (r.role ? ' · ' + r.role : '') + (r.teamName ? ' · ' + r.teamName : ''), ts: r.ts, go: 'serving', req: r }); return; }
-    out.push({ id: 'req:' + r.id, kind: 'serving', group: churchName, text: 'Asked you to serve' + (r.role ? ' · ' + r.role : '') + (r.teamName ? ' · ' + r.teamName : ''), ts: r.ts, go: 'serving', req: r });
+    const group = typeof churchName === 'function' ? churchName(r.church) : churchName;
+    if (r.cancelled) { out.push({ id: 'req:' + r.id, kind: 'serving', group, text: 'No longer needed' + (r.role ? ' · ' + r.role : '') + (r.teamName ? ' · ' + r.teamName : ''), ts: r.ts, go: 'serving', req: r }); return; }
+    out.push({ id: 'req:' + r.id, kind: 'serving', group, text: 'Asked you to serve' + (r.role ? ' · ' + r.role : '') + (r.teamName ? ' · ' + r.teamName : ''), ts: r.ts, go: 'serving', req: r });
   });
   return out;
 }

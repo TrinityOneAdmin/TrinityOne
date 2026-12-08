@@ -3001,8 +3001,8 @@ function TodayScreen({ ctx }) {
                 color: servPendingN ? "#8a6717" : "var(--sage)", fontSize: 12.5, fontWeight: 700, minWidth: 0 }}>
                 <Icon name={servPendingN ? "sparkle" : "calCheck"} size={14} color="currentColor" />
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>{servPendingN
-                  ? <React.Fragment>{servPendingN} request{servPendingN > 1 ? "s" : ""} waiting for your reply</React.Fragment>
-                  : <React.Fragment>You{"’"}re serving {"·"} {servNext.teamName} {"·"} {servNext.role} {"·"} {fmtServe(servNext.date)}</React.Fragment>}</span>
+                  ? <React.Fragment>{servPendingN} request{servPendingN > 1 ? "s" : ""} waiting for your reply{typeof svStripChurch === "function" ? svStripChurch(ctx, ctx.servPending, null) : ""}</React.Fragment>
+                  : <React.Fragment>You{"’"}re serving {"·"} {servNext.teamName} {"·"} {servNext.role} {"·"} {fmtServe(servNext.date)}{typeof svStripChurch === "function" ? svStripChurch(ctx, null, servNext) : ""}</React.Fragment>}</span>
                 {!servPendingN ? <button onClick={dismissServStrip} aria-label="Dismiss" title="Dismiss — it comes back for your next slot" style={{ flexShrink: 0, width: 40, height: 40, margin: "-13px -8px -13px auto", borderRadius: 999, border: "none", background: "transparent", color: "var(--ink-3)", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 15, lineHeight: 1 }}>{"✕"}</button> : null}
               </div>
             ) : null}

@@ -271,6 +271,41 @@ function ServDateBlock({ iso, accent = 'var(--clay)', tint = true }) {
 function svPrimary() { return { width: '100%', padding: 16, borderRadius: 15, border: 'none', cursor: 'pointer', background: 'var(--clay)', color: 'var(--on-clay)', fontWeight: 700, fontSize: 16, fontFamily: 'var(--font-ui)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 9 }; }
 function svGhost() { return { flex: 1, padding: 14, borderRadius: 14, border: '1px solid var(--line)', cursor: 'pointer', background: 'var(--surface)', color: 'var(--ink)', fontWeight: 700, fontSize: 14, fontFamily: 'var(--font-ui)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }; }
 
+// Which church a serving item is from — shown ONLY to a member who follows 2+ real churches (the
+// 2026-09-11 single-church UI stays untouched). Pending asks carry .church (hex); confirmed slots carry none
+// and are always the ACTIVE church. '' = show nothing (single church, or the name has not resolved yet).
+function svChurchLabel(ctx, item) {
+  const real = ((ctx && ctx.churches) || []).filter(c => c && c.npub);
+  if (real.length < 2) return '';
+  const F = window.Fellowship;
+  const cp = item && item.church;
+  let c = null;
+  if (cp) { if (F && F.toPub) c = real.find(x => { try { return F.toPub(x.npub) === cp; } catch (e) { return false; } }); }
+  else c = real.find(x => x.id === ctx.activeChurch);
+  return (c && c.name) || '';
+}
+
+// Church names (never content) for the sealed requests — '' when single-church / unresolved.
+function svLockedChurches(ctx, locked) {
+  const names = [];
+  (locked || []).forEach(r => { const n = svChurchLabel(ctx, r); if (n && names.indexOf(n) < 0) names.push(n); });
+  return names.join(' · ');
+}
+
+// One-line church suffix for the Today / chat serving strip: the church name when every waiting request is
+// from one church (or for the confirmed slot), "N churches" when they span several (per-request naming is on
+// the Serving screen). '' for a single-church member / unresolved.
+function svStripChurch(ctx, pendingList, next) {
+  if (pendingList && pendingList.length) {
+    const names = [];
+    pendingList.forEach(r => { const n = svChurchLabel(ctx, r); if (n && names.indexOf(n) < 0) names.push(n); });
+    if (names.length > 1) return ' \u00b7 ' + names.length + ' churches';
+    return names.length ? ' \u00b7 ' + names[0] : '';
+  }
+  const n = next ? svChurchLabel(ctx, next) : '';
+  return n ? ' \u00b7 ' + n : '';
+}
+
 // ── respond to a "can you serve?" request ──
 function RespondSheet({ open, req, onClose, onSwap, ctx }) {
   if (!req) return null;
@@ -288,6 +323,7 @@ function RespondSheet({ open, req, onClose, onSwap, ctx }) {
             <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 16 }}>{req.teamName} · {req.role}</span>
           </div>
           <div style={{ fontSize: 13, color: 'var(--ink-2)' }}>{req.time} · {req.service}</div>
+          {svChurchLabel(ctx, req) ? <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2 }}>{svChurchLabel(ctx, req)}</div> : null}
         </div>
       </div>
       {req.note ? <div style={{ display: 'flex', gap: 10, padding: 13, borderRadius: 14, background: 'color-mix(in oklab, var(--gold) 9%, var(--surface))', border: '1px solid color-mix(in oklab, var(--gold) 26%, transparent)', marginBottom: 18 }}>
@@ -1631,6 +1667,7 @@ function ServingScreen({ open, onClose, ctx, docked }) {
               <div style={{ borderRadius: 20, padding: 16, marginBottom: 16, background: 'var(--surface-2)', border: '1px solid var(--line)', fontSize: 13.5, lineHeight: 1.55, color: 'var(--ink-2)' }}>
                 <b style={{ color: 'var(--ink)' }}>{pendingLocked.length} request{pendingLocked.length === 1 ? '' : 's'} you can’t open yet.</b>{' '}
                 Your church sent {pendingLocked.length === 1 ? 'it' : 'them'} sealed, and this phone is still waiting for the key. {pendingLocked.length === 1 ? 'It' : 'They'} will appear on {pendingLocked.length === 1 ? 'its' : 'their'} own.
+                {svLockedChurches(ctx, pendingLocked) ? <div style={{ marginTop: 4, color: 'var(--ink-3)' }}>{svLockedChurches(ctx, pendingLocked)}</div> : null}
               </div>
             ) : null}
             {/* A TEAMMATE ASKED ME TO COVER (owner, 2026-10-02). The ask arrives from the other member's phone, not
@@ -1678,6 +1715,7 @@ function ServingScreen({ open, onClose, ctx, docked }) {
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}><Icon name={req.icon || 'hand'} size={17} color={req.accent || 'var(--clay)'} /><span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 16 }}>{req.teamName} · {req.role}</span></div>
                     <div style={{ fontSize: 13, color: 'var(--ink-2)', marginTop: 2 }}>{req.time} · {req.service}</div>
+                    {svChurchLabel(ctx, req) ? <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2 }}>{svChurchLabel(ctx, req)}</div> : null}
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: 9 }}>
@@ -1714,7 +1752,7 @@ function ServingScreen({ open, onClose, ctx, docked }) {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 11.5, fontWeight: 700, letterSpacing: '1px', textTransform: 'uppercase', opacity: .92 }}><Icon name="calCheck" size={15} color="#fff" /> You’re next serving</div>
                   <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12, margin: '14px 0 4px' }}>
                     <div style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 40, lineHeight: .9, letterSpacing: '-1px' }}>{svParts(next.date).dow} {svParts(next.date).day}</div>
-                    <div style={{ paddingBottom: 4 }}><div style={{ fontWeight: 700, fontSize: 15 }}>{svParts(next.date).mon} · {next.time}</div><div style={{ fontSize: 12.5, opacity: .9 }}>{next.service}</div></div>
+                    <div style={{ paddingBottom: 4 }}><div style={{ fontWeight: 700, fontSize: 15 }}>{svParts(next.date).mon} · {next.time}</div><div style={{ fontSize: 12.5, opacity: .9 }}>{next.service}</div>{svChurchLabel(ctx, next) ? <div style={{ fontSize: 12.5, opacity: .9 }}>{svChurchLabel(ctx, next)}</div> : null}</div>
                   </div>
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: 'rgba(255,255,255,.18)', backdropFilter: 'blur(4px)', padding: '7px 13px', borderRadius: 999, fontSize: 13.5, fontWeight: 700, marginTop: 8 }}><Icon name={next.icon || 'hand'} size={16} color="#fff" /> {next.teamName} · {next.role}</div>
 
@@ -1787,6 +1825,7 @@ function ServingScreen({ open, onClose, ctx, docked }) {
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}><Icon name={it.icon || 'hand'} size={16} color={it.accent || 'var(--clay)'} /><span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15.5 }}>{it.teamName}</span></div>
                     <div style={{ fontSize: 13, color: 'var(--ink-2)', marginTop: 2 }}>{it.role} · {it.time}</div>
+                    {svChurchLabel(ctx, it) ? <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 2 }}>{svChurchLabel(ctx, it)}</div> : null}
                   </div>
                   <span style={{ fontSize: 11.5, fontWeight: 700, color: '#345c41', background: 'var(--sage-soft)', borderRadius: 999, padding: '4px 10px' }}>Confirmed</span>
                 </button>
