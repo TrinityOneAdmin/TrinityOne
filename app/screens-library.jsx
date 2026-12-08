@@ -50,16 +50,19 @@ function LibraryScreen({ ctx }) {
 
 // DESKTOP ONLY (ctx.desktop): the two halves of the Library page. No @media: the row wraps by itself, so below ~1080px of window
 // (flex bases 440 + 340 + the 24px gap, plus the 240px sidebar and 36px of padding) Library stacks under Watch & Listen.
+// 2026-12-08 (round 4): the page is no longer a centred 1180 column. Watch & Listen sits by the sidebar and takes ALL the room left over (grow 100000);
+// Library keeps the width it had (45% of the row minus 22px, 340..493: the old 55/45 split's own arithmetic, capped where the 1180 column used to cap it)
+// and sits at the right edge. Stacked (< 1080) each half is alone on its line, so Library's grow 1 fills the line as before.
 function DesktopLibrary({ ctx }) {
   const head = { margin: '0 0 14px', fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 24, letterSpacing: '-.3px', color: 'var(--ink)' };
   return (
     <ScreenScroll top="calc(env(safe-area-inset-top, 0px) + 8px)">
       <div data-desktop-library style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' }}>
-        <section data-lib-half="watch" style={{ flex: '55 1 440px', minWidth: 0 }}>
+        <section data-lib-half="watch" style={{ flex: '100000 1 440px', minWidth: 0 }}>
           <h2 data-lib-heading="watch" style={head}>Watch &amp; Listen</h2>
           <WatchView ctx={ctx} />
         </section>
-        <section data-lib-half="library" style={{ flex: '45 1 340px', minWidth: 0 }}>
+        <section data-lib-half="library" style={{ flex: '1 0 clamp(340px, calc(45% - 22px), 493px)', minWidth: 0 }}>
           <h2 data-lib-heading="library" style={head}>Library</h2>
           <LibraryHome ctx={ctx} />
         </section>

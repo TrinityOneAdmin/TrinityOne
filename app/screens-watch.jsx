@@ -404,7 +404,7 @@ function DesktopWatchColumn({ ctx, ch, ytVideos, audioSermons, videoSermons, chN
     <div style={{ animation: 'trinityFade .4s ease both' }}>
       {!hero && feedItems.length ? <div data-watch-source-note style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.4, marginBottom: 18 }}>{sourceNote(feedItems)}</div> : null}
       {hero ? (
-        <div data-watch-hero style={{ marginBottom: 22 }}>
+        <div data-watch-hero style={{ marginBottom: 22, maxWidth: 1120 }}>
           <div style={{ position: 'relative', width: '100%', aspectRatio: '16 / 9', borderRadius: 20, overflow: 'hidden', background: '#000' }}>
             {live ? (
               <iframe data-watch-frame title={'Video: ' + heroTitle} width="100%" height="100%" style={{ border: 'none', display: 'block' }}

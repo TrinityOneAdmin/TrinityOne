@@ -77,16 +77,16 @@ const COLUMN = `() => {
     gapL: c.left - a.left, gapR: a.right - c.right, borderRight: getComputedStyle(col).borderRightWidth, borderLeft: getComputedStyle(col).borderLeftWidth };
 }`;
 
+// 2026-12-08 (round 4): the Library page is NOT a centred column any more. Watch & Listen sits by the sidebar and Library at the right edge, so the page
+// column is the whole content area (no cap, no gap either side). These two replace the two "Library at W is centred and <= 1180" tests (-2 +2).
 for (const width of [1920, 1440]) {
-  test(`Library at ${width}: the page column is centred in the content area and has no right border`, { skip: !CHROME ? 'no chromium' : false, timeout: 180000 }, async () => {
+  test(`Library at ${width}: the page column fills the content area (no gap either side, no 1180 cap) and has no right border`, { skip: !CHROME ? 'no chromium' : false, timeout: 180000 }, async () => {
     const m = await inApp({ path: '/index.html?tab=library', width, seed: seedFor(null),
       ready: `document.querySelector('.trinity.desktop [data-player-room]') && document.body.innerText.includes('Modules')`, probe: COLUMN });
     assert.equal(m.vw, width, 'the window is not the width under test');
-    // at 1440 the content area (window minus the sidebar) is barely wider than the 1180px cap, so only the 1920 case has real slack to see
-    if (width === 1920) assert.ok(m.gapL > 40, `the left gap is ${m.gapL}px: the column is flush left at ${width}px`);
-    assert.ok(Math.abs(m.gapL - m.gapR) <= 2, `left gap ${m.gapL}px vs right gap ${m.gapR}px at ${width}px: the column is not centred`);
-    assert.equal(m.borderRight, '0px', `the column still has a ${m.borderRight} right border, which now floats mid-screen`);
-    assert.ok(m.colW <= 1180 + 1, `the Library column is ${m.colW}px wide, past the 1180px cap`);
+    assert.ok(m.gapL <= 1 && m.gapR <= 1, `gaps of ${m.gapL}px left / ${m.gapR}px right at ${width}px: the Library column is still a capped, centred column`);
+    assert.ok(m.colW > 1181 - 1 || width < 1440, `the Library column is ${m.colW}px wide at ${width}px`);
+    assert.equal(m.borderRight, '0px', `the column still has a ${m.borderRight} right border`);
   });
 }
 
