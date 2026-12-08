@@ -1288,7 +1288,7 @@ function ModuleStore({ open, onClose, ctx, initialView, category }) {
           // THE DEVOTIONAL IMPORT ROW IS HIDDEN HERE, not edited out of catalog.json (older apps read that file too):
           // the engine cannot read a .dvn.mybible, so the row could only ever fail. Its section goes with it when
           // that was its only row. The cross-reference import row stays.
-          : (cat.categories || []).filter(c => !category || c.id === category || (category === 'commentaries' && c.id === 'crossrefs'))
+          : window.TrinityData.visibleCatalogCategories(cat.categories, window.TrinityData.storiesEnabled()).filter(c => !category || c.id === category || (category === 'commentaries' && c.id === 'crossrefs'))
             .map(c => ({ c, items: (c.items || []).filter(it => !(it && it.kind === 'import' && it.accept === 'devotional')) }))
             .filter(g => g.items.length || !(g.c.items || []).length).map(({ c, items }) => {
             const ic = (CAT_STYLE[c.id] || CAT_STYLE.bibles).icon;

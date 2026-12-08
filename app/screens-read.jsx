@@ -938,8 +938,9 @@ function VersionSheet({ open, onClose, version, onPick, onAdd, ctx }) {
     ctx.toast('Adding ' + item.abbr + '…');
     window.Bible.installModule(item).then((res) => {
       const abbr = (res && res.abbr) || item.abbr;
-      if (res && res.kind === 'bible') ctx.setVersion(abbr);   // jump the reader straight to the new translation
-      ctx.toast(abbr + ' — now reading');
+      const jumped = !!(res && res.kind === 'bible');
+      if (jumped) ctx.setVersion(abbr);   // jump the reader straight to the new translation (a story collection is not switched in here)
+      ctx.toast(abbr + (jumped ? ' — now reading' : ' — added'));
     }).catch(() => ctx.toast("Couldn't add " + item.abbr));
   };
 
@@ -962,7 +963,7 @@ function VersionSheet({ open, onClose, version, onPick, onAdd, ctx }) {
               <AbbrTile abbr={m.abbr} on={on} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15 }}>{m.name}</div>
-                <div style={{ fontSize: 12.5, color: 'var(--ink-2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.abbr}{m.kind && m.kind !== 'bible' ? ' · ' + m.kind : ''}</div>
+                <div style={{ fontSize: 12.5, color: 'var(--ink-2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.abbr}{m.kind === 'story' ? ' · Story' : (m.kind && m.kind !== 'bible' ? ' · ' + m.kind : '')}</div>
               </div>
               {on ? (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0, fontSize: 11, fontWeight: 800, letterSpacing: '.3px', color: 'var(--on-clay)', background: 'var(--clay)', padding: '5px 11px', borderRadius: 999 }}>
@@ -1138,11 +1139,11 @@ function SettingsSheet({ open, onClose, scale, setScale, serif, setSerif, showSt
 
 // ── book + chapter picker (live across the loaded module) ──
 function BookPicker({ open, onClose, onPick, version }) {
-  const B = window.Bible.bookMeta();
+  const B = window.Bible.bookMeta(version);
   const [book, setBook] = useS(null);   // selected book (showing chapters)
   const [chap, setChap] = useS(null);   // selected chapter (showing verses)
   useE(() => { if (!open) { setBook(null); setChap(null); } }, [open]);
-  const groups = [['ot', 'OLD TESTAMENT'], ['nt', 'NEW TESTAMENT'], ['ap', 'APOCRYPHA']].filter(([g]) => B.some(b => b.group === g));
+  const groups = [['ot', 'OLD TESTAMENT'], ['nt', 'NEW TESTAMENT'], ['ap', 'APOCRYPHA'], ['story', 'STORIES']].filter(([g]) => B.some(b => b.group === g));
   const back = () => { if (chap) setChap(null); else if (book) setBook(null); else onClose(); };
   const title = chap ? `${book.name} ${chap}` : book ? book.name : 'Books';
   const cellBtn = { aspectRatio: '1', borderRadius: 13, border: '1px solid var(--line)', background: 'var(--surface)', cursor: 'pointer', fontWeight: 700, fontSize: 15, color: 'var(--ink)', fontFamily: 'var(--font-display)' };
@@ -1175,7 +1176,9 @@ function BookPicker({ open, onClose, onPick, version }) {
             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.6px', margin: '4px 0 10px' }}>CHAPTER</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,1fr)', gap: 9 }}>
               {Array.from({ length: book.ch }, (_, i) => i + 1).map(c => (
-                <button key={c} onClick={() => setChap(c)} style={cellBtn}>{c}</button>
+                book.chapterLabels
+                  ? <button key={c} onClick={() => setChap(c)} style={{ ...cellBtn, gridColumn: '1 / -1', aspectRatio: 'auto', padding: '12px 14px', textAlign: 'left', fontSize: 14.5 }}>{book.chapterLabels[c - 1] || c}</button>
+                  : <button key={c} onClick={() => setChap(c)} style={cellBtn}>{c}</button>
               ))}
             </div>
           </React.Fragment>
@@ -1911,6 +1914,14 @@ function ReadScreen({ ctx }) {
   const wordId = wordStack.length ? wordStack[wordStack.length - 1] : null;
   const [cvAnchor, setCvAnchor] = useS(null);   // header chapter-pill rect for the chapter/verse dropdown
   const [commentaryOpen, setCommentaryOpen] = useS(false);
+  // ── story-collection cross-refs ("In the Bible") ──────────────────────────────────────────────────────
+  // When a story collection is the active version its chapter carries cross-references (Bible.storyRefs).
+  // Tapping one leaves the collection (which has no Genesis) and opens the verse in a real Bible, remembering
+  // where to return. `storyReturn` = { story:<collection abbr>, chap:<story chapter>, name:<collection name> }
+  // while the member is away in a Bible; the "Back to …" pill restores it. lastRealRef tracks the last real
+  // Bible read, so the jump lands in the translation the member was using.
+  const [storyReturn, setStoryReturn] = useS(null);
+  const lastRealRef = useR(null);
   // ── bookmark tag picker ──
   const [tagPick, setTagPick] = useS(null);       // ref being tagged, or null
   const [pickTags, setPickTags] = useS([]);        // currently selected tags in picker
@@ -2021,6 +2032,34 @@ function ReadScreen({ ctx }) {
   // every reader of a verse's note below goes through THIS map, so a note kept under the older "John 1:4" key
   // is on its verse, in its editor and in Share note, exactly like one made from the verse card
   const notes = notesByVerse(ctx.notes);
+
+  // ── story-collection "In the Bible" refs + switch-and-return ──────────────────────────────────────────
+  const activeKind = (vlist.find(v => v.abbr === version) || {}).kind;
+  const isStory = activeKind === 'story';
+  const collName = isStory ? ((vlist.find(v => v.abbr === version) || {}).name || version) : null;
+  // the current story's cross-references, via the public engine accessor the chip row renders (point of use)
+  const chapRefs = isStory ? Bible.storyRefs(version, loc.chap) : [];
+  // remember the last REAL Bible read, so a story-ref jump lands in the member's own translation
+  useE(() => { const v = vlist.find(x => x.abbr === version); if (v && v.kind !== 'story') lastRealRef.current = version; }, [version]);
+  // tap a story cross-reference: remember the story to return to, switch to a real Bible, open the verse.
+  const openStoryRef = (refStr) => {
+    const t = Bible.parseRef(refStr);
+    if (!t || !t.book) return;
+    const vers = Bible.versions();
+    const last = lastRealRef.current && vers.find(v => v.abbr === lastRealRef.current && v.kind !== 'story');
+    const real = last ? lastRealRef.current : (vers.find(v => v.kind !== 'story') || {}).abbr;
+    if (!real) { ctx.toast('Add a Bible translation to open references'); return; }
+    setStoryReturn({ story: version, chap: loc.chap, name: collName || version });
+    ctx.setVersion(real);                       // switch active to the real Bible (does not move loc for a Bible)
+    ctx.gotoRef(t.book, t.chap, t.verse);       // then land on the verse
+  };
+  // the "Back to <collection>" pill: return to the story we left
+  const backToStory = () => {
+    if (!storyReturn) return;
+    ctx.setVersion(storyReturn.story);                          // switch active back to the collection
+    ctx.setLoc({ book: 1001, chap: storyReturn.chap });         // and restore its chapter (reserved story book)
+    setStoryReturn(null);
+  };
 
   const close = () => setSheet(null);
   // tap a verse to select (opens the action sheet); tap the same verse again to deselect.
@@ -2378,6 +2417,19 @@ function ReadScreen({ ctx }) {
             </div>
           )}
 
+          {/* "In the Bible": the current story's cross-references, as tappable chips — story collections only */}
+          {isStory && chapRefs.length > 0 && (
+            <div style={{ marginTop: 28, paddingTop: 20, borderTop: '1px solid var(--line-2)' }}>
+              <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: '.4px', color: 'var(--ink-3)', textTransform: 'uppercase', marginBottom: 11 }}>In the Bible</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {chapRefs.map((r, i) => (
+                  <button key={r + '-' + i} onClick={() => openStoryRef(r)}
+                    style={{ padding: '7px 13px', borderRadius: 999, border: '1px solid var(--clay)', background: 'color-mix(in oklab, var(--clay) 10%, var(--surface))', color: 'var(--clay)', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 13.5, cursor: 'pointer' }}>{r}</button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* footer nav (the phone; a computer has the floating pager) */}
           {ctx.desktop ? null : <div style={{ display: 'flex', gap: 10, marginTop: 26 }}>
             <button disabled={!prev} onClick={() => prev && ctx.setLoc(prev)} style={{ ...navBtnStyle, opacity: prev ? 1 : .4 }}>
@@ -2406,6 +2458,17 @@ function ReadScreen({ ctx }) {
             <button type="button" disabled={!next} aria-label={lab('Next', next)} title={lab('Next', next)} onClick={() => next && ctx.setLoc(next)} style={{ ...pb, opacity: next ? 1 : .35, color: 'var(--clay)' }}><Icon name="chevR" size={16} /></button>
           </div>);
       })() : null}
+
+      {/* Return affordance: set after a story cross-reference was tapped and the member is now in a real Bible.
+          Floats above the tab bar; tapping it switches back to the collection and the story chapter it left. */}
+      {storyReturn && !isStory && (
+        <button onClick={backToStory}
+          style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 92px)', zIndex: 40,
+                   display: 'flex', alignItems: 'center', gap: 6, padding: '10px 18px', borderRadius: 999, border: 'none',
+                   background: 'var(--clay)', color: 'var(--on-clay)', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 13.5, boxShadow: 'var(--shadow)', cursor: 'pointer' }}>
+          <Icon name="chevL" size={15} /> Back to {storyReturn.name}
+        </button>
+      )}
 
       <ActionSheet label={rangeRef} multi={multi} ctx={sheetCtx} open={sheet === 'action'} onClose={dismiss}
         curColor={passageKeys.length && passageKeys.every(k => ctx.highlights[k] === ctx.highlights[passageKeys[0]]) ? ctx.highlights[passageKeys[0]] : null}
