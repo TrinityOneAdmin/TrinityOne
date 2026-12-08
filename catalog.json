@@ -359,7 +359,7 @@
    "items": [
     {
      "id": "childrens-bible",
-     "name": "The Children's Bible",
+     "name": "Kids Bible",
      "kind": "story-collection",
      "format": "JSON",
      "url": "modules/childrens-bible.json",
