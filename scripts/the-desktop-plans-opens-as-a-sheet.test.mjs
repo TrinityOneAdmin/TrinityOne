@@ -26,8 +26,8 @@ after(() => { opened.forEach(a => { try { a.close(); } catch {} }); try { gw && 
 
 const DIALOG = `document.querySelector('[role="dialog"][aria-label="Reading plans"]')`;
 const READY = `document.querySelector('[data-read-bar]') && document.querySelector('#rv-1') && document.querySelector('.t1-study')`;
-async function app({ width = 1280, height = 900, path = '/index.html?tab=read', mobile = false, ready = READY } = {}) {
-  const a = await openApp({ port: gw.port, width, height, seed: K.seed, path, mobile });
+async function app({ width = 1280, height = 900, path = '/index.html?tab=read', mobile = false, ready = READY, seed = K.seed } = {}) {
+  const a = await openApp({ port: gw.port, width, height, seed, path, mobile });
   opened.push(a);
   await a.waitFor(ready, 'the app at ' + width, 150000);
   await sleep(1200);
@@ -224,10 +224,11 @@ test('11. The NATIVE app (Capacitor, 1280 wide: a tablet) keeps the full-page Pl
 });
 
 test('SHOT: the sheet at 1900x1000, for a person to look at', { skip, timeout: 300000 }, async () => {
-  const a = await app({ width: 1900, height: 1000 });
+  const a = await app({ width: 1900, height: 1000, seed: { ...K.seed, 'trinityone.tour.bible': 1, 'trinityone.tour.community': 1 } });   // first-run tips off so the picture is of the sheet
   try {
     await seedPlan(a); await sleep(600);
     await openSheet(a); await sleep(600);
+    await a.ev(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'Got it'); if (b) b.click(); })()`); await sleep(600);   // the first-run reader tip (it draws above the sheet)
     const r = await a.send('Page.captureScreenshot', { format: 'png' });
     mkdirSync(SHOTS, { recursive: true });
     writeFileSync(join(SHOTS, 'round4-plans-sheet-1900.png'), Buffer.from(r.result.data, 'base64'));

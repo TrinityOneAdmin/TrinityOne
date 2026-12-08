@@ -113,10 +113,11 @@ test('with Resources OFF and the Plans view requested, the Read tab is the reade
     ready: `document.querySelector('.trinity.desktop') && document.body.innerText.length > 200`, probe: READER });
   assert.equal(m.panel, true, `no 403px docked panel at the right edge: the reader layout is not used. Page text: ${JSON.stringify(m.text)}`);
 });
-test('control: with Resources ON, ?tab=plans still shows the Plans list in the generic column (no docked panel)', { skip: !CHROME ? 'no chromium' : false, timeout: 180000 }, async () => {
+// 2026-12-08 (round 4): this control pinned the OLD behaviour (Plans replaces the reader with a list in the generic column). Plans is now a floating sheet
+// over a reader that stays mounted, so the control says that instead (one test replaced by one: the count does not move).
+test('control: with Resources ON, ?tab=plans shows the Plans SHEET over the mounted reader and its study panel, not a generic column', { skip: !CHROME ? 'no chromium' : false, timeout: 180000 }, async () => {
   const m = await inApp({ path: '/index.html?tab=plans', width: 1440, seed: seedFor(null),
-    ready: `document.querySelector('.trinity.desktop') && document.body.innerText.length > 200`, probe: READER });
-  assert.equal(m.anyPanel, false, 'a study panel appears next to the Plans list');
-  assert.equal(m.reader, false, 'the reader toolbar is drawn: this is not the generic Plans column, so this control proves nothing');
-  assert.ok(/Plans/.test(m.text), 'the Plans list is not on screen, so "no panel" is vacuous: ' + JSON.stringify(m.text));
+    ready: `document.querySelector('[role="dialog"][aria-label="Reading plans"]')`, probe: READER });
+  assert.equal(m.anyPanel, true, 'the study panel is not mounted under the Plans sheet');
+  assert.equal(m.reader, true, 'the reader toolbar is not mounted under the Plans sheet');
 });

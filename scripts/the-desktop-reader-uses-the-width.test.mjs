@@ -255,12 +255,14 @@ test('a docked word study never becomes a sheet elsewhere: leaving the reader fo
     await tapWord(a);
     await sleep(600);
     assert.equal(await wordLabels(a), 1, 'the docked study did not open');
+    // 2026-12-08 (round 4): Plans is a floating sheet over a reader that STAYS mounted, so the docked study stays in its own panel (still exactly ONE view,
+    // never a second copy as a sheet); closing the sheet leaves it as it was. (Was: Plans replaced the reader and the study was dropped.)
     assert.equal(await clickBtn(a, 'Plans'), true, 'no Plans tab');
     await sleep(900);
-    assert.equal(await wordLabels(a), 0, 'switching the reader to Plans left a word-study sheet over it');
-    assert.equal(await clickBtn(a, 'Bible', '.trinity.desktop'), true);
+    assert.equal(await wordLabels(a), 1, 'opening the Plans sheet duplicated or dropped the docked word study');
+    await a.ev(`document.querySelector('[role="dialog"][aria-label="Reading plans"] [aria-label="Close"]').click()`);
     await sleep(900);
-    assert.equal(await wordLabels(a), 0, 'the docked study came back by itself after Plans');
+    assert.equal(await wordLabels(a), 1, 'the docked study changed after the Plans sheet closed');
     await tapWord(a);
     await sleep(600);
     assert.equal(await wordLabels(a), 1);

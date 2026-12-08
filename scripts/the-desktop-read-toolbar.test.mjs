@@ -176,7 +176,8 @@ test('More: it opens a menu of the hidden controls, takes focus, closes on Escap
     // the Plans row
     await a.ev(`document.querySelector('[data-read-more]').click()`); await sleep(400);
     await a.ev(`document.querySelector('[data-more-row="plans"]').click()`); await sleep(900);
-    assert.equal(await a.ev(`!document.querySelector('[data-read-bar]')`), true, 'the Plans row did not leave the reader for Plans');
+    // 2026-12-08 (round 4): Plans is a floating sheet over the reader, so the reader stays mounted and the Reading plans dialog is up (was: the reader left the page)
+    assert.equal(await a.ev(`!!document.querySelector('[role="dialog"][aria-label="Reading plans"]') && !!document.querySelector('[data-read-bar]')`), true, 'the Plans row did not open the Plans sheet over the reader');
   } finally { a.close(); }
 });
 
