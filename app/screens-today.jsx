@@ -2417,11 +2417,33 @@ function votdDayPick(pool, date) {
 function votdInTranslation(pick, Bible) {
   // A refs-only pool entry has no `text`: '' (never undefined) until the Bible supplies it, so no consumer prints "undefined".
   let out = { ref: pick.ref, text: pick.text || '', version: 'WEB' };
-  const loc = Bible && Bible.parseRef ? Bible.parseRef(pick.ref) : null;
-  if (loc && Bible.loaded && Bible.books().includes(loc.book)) {
-    const row = Bible.getVerses(loc.book, loc.chap).find(v => String(v.v) === String(loc.verse));
-    if (row) out = { ref: pick.ref, text: row.text, version: Bible.activeVersion };
-  }
+  if (!Bible || !Bible.parseRef) return out;
+  const loc = Bible.parseRef(pick.ref);
+  if (!loc) return out;
+  // A translation is consulted only when it LISTS this book (Bible.books() is book NUMBERS, as parseRef returns);
+  // a draft/portion that lacks the book is skipped rather than read as empty. verseIn('' = active) reads one verse.
+  const lists = (version) => { try { return !!(Bible.books && Bible.books(version).includes(loc.book)); } catch (e) { return false; } };
+  const verseIn = (version) => {
+    try { const rows = Bible.getVerses(loc.book, loc.chap, version); const row = rows && rows.find(v => String(v.v) === String(loc.verse)); return row ? row.text : ''; }
+    catch (e) { return ''; }
+  };
+  // 1) the member's active translation, when loaded and listing this book
+  if (Bible.loaded && lists(undefined)) { const t = verseIn(undefined); if (t) return { ref: pick.ref, text: t, version: Bible.activeVersion }; }
+  // 2) the pool entry's own baked text (the original ~365 carry a WEB rendering; refs-only entries do not)
+  if (pick.text) return { ref: pick.ref, text: pick.text, version: 'WEB' };
+  // 3) DEVICE 2026-12-08: a refs-only verse has NO baked text, so when the active translation cannot supply it
+  //    (a partial translation was active - a children's story bible with one book made EVERY refs-only verse
+  //    render as a bare reference) fall back to any OTHER installed translation that lists and holds the verse,
+  //    so the card shows scripture rather than just "Genesis 1:27".
+  try {
+    const vers = (Bible.versions ? Bible.versions() : []) || [];
+    for (const vinfo of vers) {
+      const ab = vinfo && (vinfo.abbr || vinfo);
+      if (!ab || ab === Bible.activeVersion || !lists(ab)) continue;
+      const t = verseIn(ab);
+      if (t) return { ref: pick.ref, text: t, version: ab };
+    }
+  } catch (e) {}
   return out;
 }
 // The home-screen widget's text for ONE passage of the church's verse prompt, in the member's own translation.
