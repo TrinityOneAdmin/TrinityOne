@@ -57,7 +57,7 @@
       slots.forEach(s => {
         const at = remindAt(s.date); if (!at || at.getTime() <= now) return;
         const id = hashId(s.id || (s.date + s.role)); if (done[id]) return;
-        toSchedule.push({ id, title: 'You’re serving tomorrow', body: `${s.teamName || 'Serving'} · ${s.role || ''}${s.time ? ' at ' + s.time : ''}`, schedule: { at }, smallIcon: 'ic_stat_icon' });
+        toSchedule.push({ id, title: 'You’re serving tomorrow', body: `${s.teamName || 'Serving'} · ${s.role || ''}${s.time ? ' at ' + s.time : ''}${s.churchName ? ' · ' + s.churchName : ''}`, schedule: { at }, smallIcon: 'ic_stat_icon' });
         done[id] = true;
       });
       if (toSchedule.length) { try { await LN.schedule({ notifications: toSchedule }); save(done); } catch (e) { /* leave unsaved so we retry */ } }
@@ -70,7 +70,7 @@
       const id = hashId(s.id || (s.date + s.role)); const ms = at.getTime() - now;
       if (ms <= 0 || ms > 1000 * 60 * 60 * 24 * 20) return;     // setTimeout caps ~24.8 days
       if (webTimers[id]) return;
-      webTimers[id] = setTimeout(() => { try { new Notification('You’re serving tomorrow', { body: `${s.teamName || 'Serving'} · ${s.role || ''}${s.time ? ' at ' + s.time : ''}` }); } catch (e) {} }, ms);
+      webTimers[id] = setTimeout(() => { try { new Notification('You’re serving tomorrow', { body: `${s.teamName || 'Serving'} · ${s.role || ''}${s.time ? ' at ' + s.time : ''}${s.churchName ? ' · ' + s.churchName : ''}` }); } catch (e) {} }, ms);
       done[id] = true;
     });
     save(done);
