@@ -156,11 +156,13 @@ test('a list inside a docked note sits clear of the floated verse chip (its bull
   } finally { a.close(); }
 });
 
-for (const [width, want] of [[1440, 380], [1280, 320]]) {
+// [chunk 1] the docked panel is now clamp(320, 28% of the window, 560): 320 / 358 / 403 / 538 (was 380 at >=1440, else 320)
+for (const [width, want] of [[1024, 320], [1280, 358], [1440, 403], [1920, 538]]) {
   test(`the study panel is ${want}px wide at a ${width}px window`, { skip, timeout: 240000 }, async () => {
-    const a = await reader({ width });
+    // [chunk 1] the panel is wider, so the reader column can fall under the one-row need (two rows at 1024 and 1280): wait for the bar, whichever row
+    const a = await reader({ width, ready: `document.querySelector('[data-read-bar]') && document.querySelector('#rv-1')` });
     try {
-      const w = await a.ev(`(() => { let a = document.querySelector('[data-read-toolbar]'); while (a) { if (a.nextElementSibling && getComputedStyle(a).flexGrow === '1' && getComputedStyle(a).borderRightWidth !== '0px') return Math.round(a.nextElementSibling.getBoundingClientRect().width); a = a.parentElement; } return 0; })()`);
+      const w = await a.ev(`(() => { let a = document.querySelector('[data-read-bar]'); while (a) { if (a.nextElementSibling && getComputedStyle(a).flexGrow === '1' && getComputedStyle(a).borderRightWidth !== '0px') return Math.round(a.nextElementSibling.getBoundingClientRect().width); a = a.parentElement; } return 0; })()`);
       assert.equal(w, want);
     } finally { a.close(); }
   });
@@ -168,26 +170,26 @@ for (const [width, want] of [[1440, 380], [1280, 320]]) {
 
 test('the toolbar toggle hides the study panel, it stays hidden after a reload, the text stays 760 wide and centred, and TAPPING A WORD in the text shows it again', { skip, timeout: 240000 }, async () => {
   const a = await reader();
-  const PANEL = `(() => { let a = document.querySelector('[data-read-toolbar]'); while (a) { if (getComputedStyle(a).flexGrow === '1' && getComputedStyle(a.parentElement).display === 'flex' && a.parentElement.children.length >= 1 && a.querySelector('[data-read-toolbar]')) return { panel: a.nextElementSibling ? Math.round(a.nextElementSibling.getBoundingClientRect().width) : 0, textW: Math.round(document.querySelector('[data-read-toolbar]').parentElement.getBoundingClientRect().width), textL: Math.round(document.querySelector('[data-read-toolbar]').parentElement.getBoundingClientRect().left), vw: document.documentElement.clientWidth }; a = a.parentElement; } return null; })()`;
+  const PANEL = `(() => { let a = document.querySelector('[data-read-toolbar]'); while (a) { if (getComputedStyle(a).flexGrow === '1' && getComputedStyle(a.parentElement).display === 'flex' && a.parentElement.children.length >= 1 && a.querySelector('[data-read-toolbar]')) return { panel: a.nextElementSibling ? Math.round(a.nextElementSibling.getBoundingClientRect().width) : 0, textW: Math.round(document.querySelector('[data-reader-column]').getBoundingClientRect().width), textL: Math.round(document.querySelector('[data-reader-column]').getBoundingClientRect().left), vw: document.documentElement.clientWidth }; a = a.parentElement; } return null; })()`;
   try {
-    assert.equal((JSON.parse(await a.ev(`JSON.stringify(${PANEL})`))).panel, 380, 'the panel is not there to begin with');
+    assert.equal((JSON.parse(await a.ev(`JSON.stringify(${PANEL})`))).panel, 403, 'the panel is not there to begin with');
     await a.ev(`tourKitFind('study').click()`);
     await sleep(500);
     let m = JSON.parse(await a.ev(`JSON.stringify(${PANEL})`));
     assert.equal(m.panel, 0, 'the toggle did not hide the panel');
-    assert.equal(m.textW, 760, 'the text is no longer 760 wide');
+    assert.equal(m.textW, 724, 'the text column is no longer 724 wide (the old 760 box less the scroller\'s 18px each side)');
     // centred: the sidebar is to its left, so compare the gap on each side inside the content area
     await a.reload();
     await a.waitFor(READY, 'the reader after a reload');
     await sleep(1500);
     m = JSON.parse(await a.ev(`JSON.stringify(${PANEL})`));
     assert.equal(m.panel, 0, 'the panel came back after a reload');
-    const gaps = JSON.parse(await a.ev(`JSON.stringify((() => { const r = document.querySelector('[data-read-toolbar]').parentElement.getBoundingClientRect(); const side = document.querySelector('.trinity.desktop').getBoundingClientRect(); let a = document.querySelector('[data-read-toolbar]'); while (a && !(getComputedStyle(a).flexGrow === '1' && getComputedStyle(a).justifyContent === 'center')) a = a.parentElement; const c = a.getBoundingClientRect(); return { l: r.left - c.left, r: c.right - r.right }; })())`));
+    const gaps = JSON.parse(await a.ev(`JSON.stringify((() => { const r = document.querySelector('[data-reader-column]').getBoundingClientRect(); const c = document.querySelector('[data-read-toolbar]').parentElement.getBoundingClientRect(); return { l: r.left - c.left, r: c.right - r.right }; })())`));
     assert.ok(Math.abs(gaps.l - gaps.r) <= 2, `the text is not centred in the freed width: ${gaps.l} vs ${gaps.r}`);
     await tapWord(a);
     await sleep(600);
     m = JSON.parse(await a.ev(`JSON.stringify(${PANEL})`));
-    assert.equal(m.panel, 380, 'tapping a word in the text did not show the hidden study panel again');
+    assert.equal(m.panel, 403, 'tapping a word in the text did not show the hidden study panel again');
     assert.equal(await a.ev(`!!document.querySelector('[data-t1-tapword]')`), true);
     assert.equal(await a.ev(`localStorage.getItem('trinityone.study-panel-off')`), '0');
   } finally { a.close(); }
@@ -204,7 +206,7 @@ test('with the church\'s Resources OFF, TAPPING a word in the text mounts exactl
     const m = JSON.parse(await a.ev(`JSON.stringify((() => { const els = ${WORD_LABELS};
       return { n: els.length, rights: els.map(e => Math.round(e.getBoundingClientRect().right)), lefts: els.map(e => Math.round(e.getBoundingClientRect().left)), vw: document.documentElement.clientWidth }; })())`));
     assert.equal(m.n, 1, `${m.n} word-study sheets are mounted`);
-    assert.ok(m.rights[0] <= m.vw && m.lefts[0] >= m.vw - 380, `the one sheet is not in the docked panel: ${m.lefts[0]}..${m.rights[0]} of ${m.vw}`);
+    assert.ok(m.rights[0] <= m.vw && m.lefts[0] >= m.vw - 403, `the one sheet is not in the docked panel: ${m.lefts[0]}..${m.rights[0]} of ${m.vw}`);
   } finally { a.close(); }
 });
 
@@ -326,7 +328,7 @@ test('the hide-study toggle hides the panel even while a word study is open, and
     assert.equal(await a.ev(PANEL_W), 0, 'the study panel is still there');
     await a.ev(`tourKitFind('study').click()`);
     await sleep(600);
-    assert.equal(await a.ev(PANEL_W), 380, 'Show did not bring the panel back');
+    assert.equal(await a.ev(PANEL_W), 403, 'Show did not bring the panel back');
   } finally { a.close(); }
 });
 

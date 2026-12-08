@@ -1254,7 +1254,7 @@ function linkifyCommentaryRefs(html, curBook, curChap) {
   }).join('');
 }
 
-function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, readerVerse }) {
+function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, readerVerse, onHide }) {
   const shareCommentary = (b, srcBlk) => ctx.openShareSheet({ type: 'commentary', ref: label + (b.v ? ':' + b.v + (b.vTo && b.vTo > b.v ? '-' + b.vTo : '') : ''), source: srcBlk.name || srcBlk.abbr || '', text: commentaryPlainText(window.sanitizeHtml(b.html)), license: srcBlk.license || '', credit: commentaryInAppCredit(srcBlk.abbr, srcBlk.license, srcBlk.imported), warnLicence: commentaryLicenceWarns(srcBlk.license, srcBlk.imported) });
   const panelScrollRef = useR(null);
   // Scroll the cross-ref list so verse N's group sits near the top — how the panel "follows" the reader.
@@ -1457,6 +1457,7 @@ function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, read
           const dx = e.changedTouches[0].clientX - s.x, dy = e.changedTouches[0].clientY - s.y;
           if (dx > 56 && dx > Math.abs(dy) * 1.7) onClose();   // right, and mostly right — a scroll that drifts is not a swipe
         }}
+        className={docked ? 't1-study' : undefined}
         style={docked
           ? { position: 'absolute', inset: 0, background: 'var(--surface)', display: 'flex', flexDirection: 'column' }
           : { position: 'absolute', top: 0, right: 0, bottom: 0, zIndex: 25, width: 'min(440px, 88%)', background: 'var(--surface)', borderLeft: '1px solid var(--line)', boxShadow: 'var(--shadow-lg)', transform: open ? 'translateX(0)' : 'translateX(101%)', transition: 'transform .32s cubic-bezier(.32,.72,0,1)', display: 'flex', flexDirection: 'column' }}>
@@ -1466,10 +1467,10 @@ function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, read
               <div style={{ fontSize: 12, color: 'var(--ink-3)', fontWeight: 600 }}>Study</div>
               <div style={{ fontFamily: 'var(--font-display)', fontSize: 19, fontWeight: 700, lineHeight: 1.1 }}>{label}</div>
             </div>
-            {docked ? null : <IconBtn name="chevR" onClick={onClose} />}
+            {docked ? (onHide ? <IconBtn name="x" data-study-close="" title="Close study panel" onClick={onHide} /> : null) : <IconBtn name="chevR" onClick={onClose} />}
           </div>
           <div style={{ display: 'flex', gap: 3, padding: '0 14px 10px' }}>
-            <div data-tab-grid="2x2" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 3, flex: 1, minWidth: 0, background: 'var(--surface-2)', borderRadius: 12, padding: 3 }}>{seg('commentary', 'Commentary')}{seg('crossrefs', 'Cross refs')}{seg('notes', 'Notes', myNotes.length)}{seg('bookmarks', 'Bookmarks', myMarks.length)}</div>
+            <div data-tab-grid="2x2" className={docked ? 't1-study-tabs' : undefined} style={{ display: 'grid', ...(docked ? null : { gridTemplateColumns: '1fr 1fr' }), gap: 3, flex: 1, minWidth: 0, background: 'var(--surface-2)', borderRadius: 12, padding: 3 }}>{seg('commentary', 'Commentary')}{seg('crossrefs', 'Cross refs')}{seg('notes', 'Notes', myNotes.length)}{seg('bookmarks', 'Bookmarks', myMarks.length)}</div>
           </div>
           {view === 'crossrefs' && xrAll.length >= 2 ? (
             <div data-source-pin="crossrefs" style={{ padding: '0 14px 10px' }}>
@@ -1508,6 +1509,8 @@ function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, read
             
             </div>
           ) : null}
+          {docked && view === 'commentary' && commAll.length === 1 ? <div data-source-static="commentary" style={{ margin: '0 14px 10px', padding: '10px 13px', borderRadius: 12, border: '1px solid var(--line)', background: 'var(--surface-2)', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 14 }}>{commAll[0].name}</div> : null}
+          {docked && view === 'crossrefs' && xrAll.length === 1 ? <div data-source-static="crossrefs" style={{ margin: '0 14px 10px', padding: '10px 13px', borderRadius: 12, border: '1px solid var(--line)', background: 'var(--surface-2)', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 14 }}>{xrAll[0].name}</div> : null}
           {view === 'commentary' && commAll.length > 1 ? (
             <div data-source-pin="commentary" style={{ padding: '0 14px 10px' }}>
 <div style={{ position: 'relative', marginBottom: 0 }}>
@@ -2092,7 +2095,9 @@ function ReadScreen({ ctx }) {
       <div ref={scrollRef} className="no-scrollbar" onScroll={onReaderScroll}
         onTouchStart={onSwipeStart} onTouchMove={onSwipeMove} onTouchEnd={onSwipeEnd} onTouchCancel={() => { swipe.current = null; }}
         style={{ position: 'absolute', inset: 0, overflowY: 'auto', overflowX: 'hidden', padding: 'calc(env(safe-area-inset-top, 0px) + ' + H + 'px) 18px ' + ((typeof planReadBarShown === 'function' && planReadBarShown(ctx, loc)) ? 184 : 116) + 'px', scrollPaddingTop: 'calc(env(safe-area-inset-top, 0px) + ' + (H + 8) + 'px)', overflowAnchor: 'none' }}>
-        <div style={{ animation: 'trinityFade .4s ease both' }}>
+        {/* desktop: the text is ONE centred column (compare: wider, two columns). The column is capped HERE, not by a wrapper in app.jsx, so the
+            toolbar can span the whole reading area. 724 = the 760 the wrapper used to be, less the scroller's 18px each side: same text width as before. */}
+        <div data-reader-column="" style={{ animation: 'trinityFade .4s ease both', ...(ctx.desktop ? { maxWidth: compare ? 1080 : 724, margin: '0 auto' } : null) }}>
           <div style={{ textAlign: 'center', marginBottom: ctx.desktop ? 11 : 22 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--clay)', letterSpacing: '1.5px', textTransform: 'uppercase' }}>{bname}</div>
             <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 27, fontWeight: 700, margin: '6px 0 0', letterSpacing: '-.4px' }}>Chapter {loc.chap}</h1>

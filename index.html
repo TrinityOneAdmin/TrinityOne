@@ -160,6 +160,13 @@
   .trinity.desktop .commentary-body > :first-child { margin-top: 0; }
   /* the docked note chip floats left; a list is its own formatting context so its bullets and numbers sit clear of the chip instead of under it */
   .trinity.desktop .commentary-body ul, .trinity.desktop .commentary-body ol { overflow: hidden; }
+  /* DESKTOP STUDY PANEL: the four tabs (Commentary / Cross refs / Notes / Bookmarks) sit in 2x2 until the panel is wide enough for ONE row. The width is the
+     docked panel's own (a container query, never a viewport @media). */
+  .trinity.desktop .t1-study { container-type: inline-size; container-name: t1study; }
+  .trinity.desktop .t1-study-tabs { grid-template-columns: 1fr 1fr; }
+  /* MEASURED (chunk 0): the four tabs with two-digit badges are 510px wide at their phone padding (12px), 478px at 8px; plus the row's 28px padding
+     and 8px of air = 514. So one row from a 514px panel (1920 gives 538); below that the proven 2x2. The tab buttons carry inline padding, hence !important. */
+  @container t1study (min-width: 514px) { .trinity.desktop .t1-study-tabs { grid-template-columns: repeat(4, auto); } .trinity.desktop .t1-study-tabs [data-tab] { padding-left: 8px !important; padding-right: 8px !important; } }
 
   @keyframes trinityFade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
   /* DESKTOP TODAY: two columns (church left, personal reading right) once the Today column is wide enough. Everything is scoped

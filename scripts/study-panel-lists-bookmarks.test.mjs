@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { loadScreen, miniReact, find, texts, reads } from './render-jsx-screen.mjs';
 
 const BOOKS = { 1: 'Genesis', 19: 'Psalms', 43: 'John' };
-function panel(bookmarks, items = [], noItems = false) {
+function panel(bookmarks, items = [], noItems = false, over = {}) {
   const { React, draw } = miniReact();
   const calls = { goto: [], toggled: [], closed: 0 };
   const Bible = {
@@ -35,7 +35,7 @@ function panel(bookmarks, items = [], noItems = false) {
     setTimeout: () => 0, clearTimeout() {},
   });
   const ctx = { notes: {}, version: 'kjv', bookmarks, ...(noItems ? {} : { bookmarkItems: items }), setNote() {}, toggleBookmark: (k) => calls.toggled.push(k), gotoRef: (b, c, v) => calls.goto.push([b, c, v]) };
-  const props = { loc: { book: 1, chap: 1 }, label: 'Genesis 1', open: true, onClose: () => { calls.closed++; }, ctx, docked: true };
+  const props = { loc: { book: 1, chap: 1 }, label: 'Genesis 1', open: true, onClose: () => { calls.closed++; }, ctx, docked: true, ...over };
   return { calls, redraw: () => draw(mod.CommentaryPanel, props) };
 }
 const seg = (t, re) => find(t, n => n.type === 'button' && re.test(reads(n)))[0];
@@ -87,7 +87,9 @@ test('Study panel: tabs never squish — two rows of two, every tab reachable by
   const grid = find(t, n => n.type === 'div' && n.props && n.props['data-tab-grid'])[0];
   assert.ok(grid, 'the tabs are not in a grid');
   assert.equal(grid.props.style.display, 'grid');
-  assert.equal(grid.props.style.gridTemplateColumns, '1fr 1fr', 'the grid is not two columns (so four tabs = two rows of two)');
+  // [chunk 1] DOCKED: no inline column template (it would beat the container-query stylesheet) and the class that carries it.
+  assert.equal(grid.props.style.gridTemplateColumns, undefined, 'a docked grid carries an inline column template, which beats the stylesheet');
+  assert.equal(grid.props.className, 't1-study-tabs', 'a docked grid has not got the class the stylesheet styles');
   assert.equal(find(grid, n => n.type === 'button' && n.props['data-tab']).length, 4, 'a tab is outside the grid');
   assert.notEqual(grid.props.style.overflowX, 'auto', 'the tab row still scrolls sideways');
   tabs.forEach(b => assert.equal(b.props.style.flex, undefined, b.props['data-tab'] + ' tab is still a flex-row item'));
@@ -167,4 +169,21 @@ test('Study panel: a tag repeated inside one record is drawn once, so no two chi
   const p = panel(['43.3.16'], [{ ref: '43.3.16', tags: ['hope', 'hope', 'sermon', 'hope'] }]);
   const chips = tagNodes(rows(openMarks(p))[0]);
   assert.deepEqual(chips.map(n => n.props.key), ['hope', 'sermon']);
+});
+
+// [chunk 1] NOT docked (the phone's overlay panel): the grid keeps its inline two columns and carries no class; docked + onHide: the X calls onHide and
+// NOT onClose (onClose is a no-op on purpose: the note and bookmark rows call it, and wiring the X to it would shut the panel on every tap).
+test('Study panel: the phone overlay keeps its inline 2x2 grid and no class; the docked X is wired to onHide, not onClose', () => {
+  const t = panel(['43.3.16'], [], false, { docked: false }).redraw();
+  const grid = find(t, n => n.type === 'div' && n.props && n.props['data-tab-grid'])[0];
+  assert.equal(grid.props.style.gridTemplateColumns, '1fr 1fr', 'the phone grid lost its inline two columns');
+  assert.equal(grid.props.className, undefined, 'the phone grid gained a class');
+  assert.equal(find(t, n => n.props && n.props['data-study-close'] !== undefined).length, 0, 'the phone overlay shows a docked close button');
+  let hid = 0; const p = panel(['43.3.16'], [], false, { onHide: () => { hid++; } });
+  const x = find(p.redraw(), n => n.props && n.props['data-study-close'] !== undefined);
+  assert.equal(x.length, 1, 'the docked panel has no close button');
+  x[0].props.onClick();
+  assert.equal(hid, 1, 'the X did not call onHide');
+  assert.equal(p.calls.closed, 0, 'the X called onClose');
+  assert.equal(find(panel(['43.3.16']).redraw(), n => n.props && n.props['data-study-close'] !== undefined).length, 0, 'a docked panel with no onHide still draws an X');
 });

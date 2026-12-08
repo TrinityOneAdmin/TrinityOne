@@ -232,7 +232,7 @@ export async function startGateway() {
 // `override`: { '/app/screens-read.jsx': '<source text>' } answers those requests from the given text instead of the gateway (used to run the app
 // with the BASE commit's copy of a screen: the phone guard)
 export async function openApp({ port, width = 1440, height = 900, seed = {}, path = '/index.html', mobile = false, override = null }) {
-  const cdp = await freePort(), prof = mkdtempSync(join(tmpdir(), 'trin-dsa-'));
+  const cdp = await freePort(), prof = mkdtempSync(join(tmpdir(), 'trin-dsa-chr-'));
   const chr = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${cdp}`, '--no-sandbox', '--disable-gpu',
     '--host-resolver-rules=MAP app.trinityone.church 127.0.0.1:9, MAP *.ts.net 127.0.0.1:9, MAP trinityone.church 127.0.0.1:9',
     `--user-data-dir=${prof}`, 'about:blank'], { stdio: 'ignore' });
