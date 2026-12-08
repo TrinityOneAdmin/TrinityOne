@@ -7,7 +7,8 @@ import { CHROME, sleep, startGateway, openApp, churchSeed } from './desktop-spac
 
 const skip = !CHROME ? 'no chromium' : false;
 let gw = null, SEED = null;
-before(async () => { if (!CHROME) return; gw = await startGateway(); SEED = await churchSeed(null); });
+// the four first-run reader tips are marked seen: on a fresh profile the 'version' tip floats over the version chips and would be what a hit test lands on
+before(async () => { if (!CHROME) return; gw = await startGateway(); SEED = { ...(await churchSeed(null)), ...Object.fromEntries(['verse', 'version', 'listen', 'study'].map(k => ['trinityone.tour.tip.' + k, 1])) }; });
 after(() => { try { gw && gw.stop(); } catch {} });
 const READY = `document.querySelector('[data-read-bar]') && document.querySelector('#rv-1')`;
 const CHIP = `document.querySelector('[data-read-bar] [data-tour="compare-version"]')`;
@@ -33,5 +34,40 @@ test('1280, ONE Bible installed, compare on: the second-version chip is in the t
     const bar = JSON.parse(await a.ev(`JSON.stringify((() => { const b = document.querySelector('[data-read-bar]'); return { over: b.scrollWidth - b.clientWidth, h: Math.round(b.getBoundingClientRect().height) }; })())`));
     assert.ok(bar.over <= 0, `the toolbar overflows by ${bar.over}px with the chip in it`);
     assert.ok(bar.h <= 70, `the toolbar is ${bar.h}px tall: it has wrapped to two rows`);
+  } finally { a.close(); }
+});
+
+// ROUND 5 (a): the chip is one more control in the bar, so the one-row ladder has to COUNT it. Sweep the tight widths with ONE Bible and compare on: at every
+// width the bar must not overflow, no control may be clipped, and a one-row bar stays one row (height 54) while a two-row bar is the phone's 122.
+test('one Bible, compare on, 900 to 1100 wide: the bar never overflows, nothing is clipped, and a one-row bar is one row', { skip, timeout: 600000 }, async () => {
+  const a = await openApp({ port: gw.port, width: 1100, seed: SEED, path: '/index.html?tab=read' });
+  try {
+    await a.waitFor(READY, 'the reader', 150000); await sleep(1200);
+    await a.ev(`document.querySelector('[data-read-bar] [aria-label="Compare translations"]').click()`); await sleep(700);
+    const seen = [];
+    for (let w = 1100; w >= 900; w -= 10) {
+      await a.setSize(w); await sleep(700);
+      const m = JSON.parse(await a.ev(`JSON.stringify((() => { const b = document.querySelector('[data-read-bar]'); const r = b.getBoundingClientRect();
+        const clipped = [...b.querySelectorAll('button')].filter(x => { const q = x.getBoundingClientRect(); return q.width > 0 && (q.right > r.right + 1 || q.x < r.x - 1); }).map(x => (x.getAttribute('aria-label') || x.textContent).trim().slice(0, 16));
+        return { mode: b.getAttribute('data-read-bar'), over: b.scrollWidth - b.clientWidth, h: Math.round(r.height), clipped, more: !!document.querySelector('[data-read-more]'), chip: !!document.querySelector('[data-read-bar] [data-tour="compare-version"]') }; })())`));
+      seen.push(w + ':' + m.mode + (m.more ? '+more' : '') + (m.chip ? '+chip' : ''));
+      assert.ok(m.over <= 0, `at ${w} the bar overflows by ${m.over}px (${JSON.stringify(m)})`);
+      assert.deepEqual(m.clipped, [], `at ${w} these controls are clipped: ${m.clipped}`);
+      if (m.mode === 'one-row') assert.ok(m.h <= 70, `at ${w} a one-row bar is ${m.h}px tall`);
+      assert.ok(m.chip || m.mode === 'two-row', `at ${w} the compare chip is not in the bar`);
+    }
+    console.log('SWEPT ' + seen.join(' '));
+  } finally { a.close(); }
+});
+
+// ROUND 5 (b): the phone is unchanged: ONE Bible, compare on, there is no second chip (it appears once a second version exists).
+test('PHONE (390): one Bible, compare on, there is NO second-version chip', { skip, timeout: 300000 }, async () => {
+  const a = await openApp({ port: gw.port, width: 390, height: 800, seed: SEED, path: '/index.html?tab=read', mobile: true });
+  try {
+    await a.waitFor(`document.querySelector('#rv-1')`, 'the phone reader', 150000); await sleep(1500);
+    assert.equal(await a.ev(`Bible.versions().length`), 1, 'this test needs exactly one Bible');
+    await a.ev(`document.querySelector('[aria-label="Compare translations"]').click()`); await sleep(900);
+    assert.equal(await a.ev(`!!document.querySelector('[aria-label="Compare translations"]')`), true, 'no compare control on the phone toolbar: the test is not exercising compare');
+    assert.equal(await a.ev(`!document.querySelector('[data-tour="compare-version"]')`), true, 'the phone got a second-version chip with one Bible installed');
   } finally { a.close(); }
 });
