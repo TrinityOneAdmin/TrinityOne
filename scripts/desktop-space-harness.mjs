@@ -220,13 +220,13 @@ html,body{margin:0;padding:0} *{animation:none!important}
 // ── the WHOLE app (chunk C): a throwaway gateway + a Chromium window of a given size, ephemeral ports ─────────────────────
 // startGateway() -> { port, stop() }.  openApp({ port, width, seed, path }) -> { ev, send, setSize, reload, close }.
 // `seed` is written into localStorage BEFORE any script runs (only where the key is still unset, so a reload keeps the member's own choice).
-export async function startGateway() {
+export async function startGateway({ churchNpub } = {}) {
   const { generateSecretKey, getPublicKey } = await import('nostr-tools/pure');
   const { npubEncode } = await import('nostr-tools/nip19');
   const port = await freePort();
   const dataDir = mkdtempSync(join(tmpdir(), 'trin-dsg-'));
   const relay = spawn(process.execPath, ['scripts/gateway.mjs', String(port)], { cwd: ROOT, stdio: 'ignore',
-    env: { ...process.env, TRINITY_DATA_DIR: dataDir, CHURCH_NPUB: npubEncode(getPublicKey(generateSecretKey())), RELAY_MAX_EVENTS: '5000', RELAY_SYNC: '0' } });
+    env: { ...process.env, TRINITY_DATA_DIR: dataDir, CHURCH_NPUB: churchNpub || npubEncode(getPublicKey(generateSecretKey())), RELAY_MAX_EVENTS: '5000', RELAY_SYNC: '0' } });
   const t0 = Date.now();
   for (;;) { try { if ((await fetch(`http://127.0.0.1:${port}/status`)).ok) break; } catch {} if (Date.now() - t0 > 20000) throw new Error('gateway not ready'); await sleep(200); }
   return { port, stop() { try { relay.kill('SIGKILL'); } catch {} try { rmSync(dataDir, { recursive: true, force: true }); } catch {} } };
@@ -266,12 +266,34 @@ export async function openApp({ port, width = 1440, height = 900, seed = {}, pat
     close() { try { ws.close(); } catch {} try { chr.kill('SIGKILL'); } catch {} try { rmSync(prof, { recursive: true, force: true }); } catch {} } };
 }
 // a church seed that makes the app boot straight into the member shell (a throwaway church key, never a real one)
-export async function churchSeed(features) {
+export async function churchSeed(features) { return (await churchSeedKeyed(features)).seed; }
+// The same seed, plus the throwaway church's SECRET key (generated here, never a real church's), so a test can sign church docs with it
+// and publish them to its own throwaway gateway: { seed, sk (Uint8Array), npub, hex }.
+export async function churchSeedKeyed(features) {
   const { generateSecretKey, getPublicKey } = await import('nostr-tools/pure');
   const { npubEncode } = await import('nostr-tools/nip19');
-  const CH = npubEncode(getPublicKey(generateSecretKey()));
-  return { 'trinityone.onboarded': true, 'trinityone.activeChurch': CH,
-    'trinityone.followedChurches': [{ id: CH, npub: CH, name: 'Desktop Space Church', initials: 'DS', sub: 'Followed', ...(features ? { features } : {}) }] };
+  const sk = generateSecretKey(), hex = getPublicKey(sk), CH = npubEncode(hex);
+  return { sk, hex, npub: CH, seed: { 'trinityone.onboarded': true, 'trinityone.activeChurch': CH,
+    'trinityone.followedChurches': [{ id: CH, npub: CH, name: 'Desktop Space Church', initials: 'DS', sub: 'Followed', ...(features ? { features } : {}) }] } };
+}
+// Publish church-signed kind-30078 docs to a throwaway gateway the way the console does (publishDevotional: d-tag + ['t','trinityone'], JSON body).
+// docs: [{ d: 'trinityone/devotional:x1', body: {...}, created_at? }]. Resolves with the relay's OK answers [[ok, message], ...]. Writes only; READS are
+// gated to members by the relay (trinity-doc-types.mjs read:'members'), so seeing them in the app needs the member doc to have landed.
+export async function publishChurchDocs(port, sk, docs) {
+  const { finalizeEvent } = await import('nostr-tools/pure');
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/relay`, { perMessageDeflate: false });
+  await new Promise((res, rej) => { ws.on('open', res); ws.on('error', rej); });
+  const out = [];
+  for (const d of docs) {
+    const ev = finalizeEvent({ kind: 30078, created_at: d.created_at || Math.floor(Date.now() / 1000), tags: [['d', d.d], ['t', 'trinityone']], content: JSON.stringify(d.body) }, sk);
+    out.push(await new Promise(res => {
+      const on = m => { const a = JSON.parse(m); if (a[0] === 'OK' && a[1] === ev.id) { ws.off('message', on); res([a[2], a[3] || '']); } };
+      ws.on('message', on); ws.send(JSON.stringify(['EVENT', ev]));
+      setTimeout(() => res([false, 'no OK within 8s']), 8000);
+    }));
+  }
+  ws.close();
+  return out;
 }
 // a tiny USFM Bible (John 1 with 51 verses, one footnote on v1 and one long on v2) that Bible.installFromBytes accepts
 export const JOHN_USFM = (abbr = 'TST') => ['\\id JHN ' + abbr + ' Test Bible', '\\c 1',
