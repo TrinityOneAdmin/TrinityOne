@@ -41,8 +41,9 @@ const BOOK = { John: 43, Psalm: 19, Romans: 45 };
 const LIVE = { 43: 'LIVE-JOHN', 19: 'LIVE-PSALM', 45: 'LIVE-ROMANS' };
 
 const localISO = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-// The screen's own day-of-year rule, recomputed here only to name which verse is "the day's".
-const dayVerse = d => POOL[Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 864e5) % POOL.length];
+// The screen's own day rule, recomputed here only to name which verse is "the day's": the absolute local-day index
+// (2026-12-08; it replaced day-of-year % len, which a pool longer than 366 could not rotate through).
+const dayVerse = (d, P = POOL) => P[((Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5) % P.length) + P.length) % P.length];
 
 // Mount the real TodayScreen. `env` carries the storage map, the clock and the random sequence, so a second
 // mount can share the first one's storage (a restart) and move the clock (the next day).
@@ -96,7 +97,7 @@ function mount(env) {
   draw(TodayScreen, { ctx });
   let tree = draw(TodayScreen, { ctx });
   const card = () => find(tree, n => n.props && n.props['data-votd-card'] === '1')[0];
-  const refShown = () => { const c = card(); assert.ok(c, 're-anchor: the expanded verse-of-the-day card was not drawn'); const t = texts(c).join(' '); const p = POOL.find(x => t.includes(x.ref)); return p && p.ref; };
+  const refShown = () => { const c = card(); assert.ok(c, 're-anchor: the expanded verse-of-the-day card was not drawn'); const t = texts(c).join(' '); const p = (env.pool || POOL).filter(x => t.includes(x.ref)).sort((a, b) => b.ref.length - a.ref.length)[0]; return p && p.ref; };
   const btn = () => find(tree, n => n.type === 'button' && n.props['aria-label'] === 'Another verse')[0];
   const shareBtn = () => { const b = find(tree, n => n.type === 'button' && n.props['aria-label'] === 'Share this verse')[0]; assert.ok(b, 'no "Share this verse" button on the card'); return b; };
   // A browser tap: the target's onClick, then every DOM ancestor's, until something stops propagation.
@@ -260,4 +261,57 @@ test('with a pool of one verse there is no "Another verse" button (there is no d
   assert.ok(find(s.tree, n => n.type === 'button' && n.props['aria-label'] === 'Minimise')[0], 're-anchor: no Minimise button');
   assert.equal(s.refShown(), POOL[0].ref);
   assert.equal(s.btn(), undefined, 'the "Another verse" button is drawn with a pool of one');
+});
+
+// ── THE NO-REPEAT RING (2026-12-08): K taps in one day give K different verses ─────────────────────────────────
+// A large fixture pool; refs the fixture Bible does not parse, so the pool's own text is shown. Unique refs, none a
+// prefix of another (the card is read for its reference).
+const BIGPOOL = Array.from({ length: 60 }, (_, k) => ({ ref: `Titus ${k + 1}:${k + 1}`, text: `BIGTEXT-${k + 1}` }));   // Titus is not in the fixture Bible: the pool text shows
+const bigEnv = (rand) => freshEnv({ pool: BIGPOOL, rand });
+
+test('T4: 20 taps in one day show 20 DIFFERENT verses, none the day\'s, and the ring is stored day-scoped', () => {
+  // Math.random scripted to land on the SAME few indices again and again: only the ring can make the taps differ.
+  const env = bigEnv(Array.from({ length: 400 }, (_, n) => ((n % 4) * 7 + 0.5) / BIGPOOL.length));
+  const s = mount(env);
+  const seen = [s.refShown()];
+  for (let n = 0; n < 20; n++) { s.tap(s.btn()); seen.push(s.refShown()); }
+  assert.equal(new Set(seen).size, 21, 'a tap repeated a verse already shown today: ' + seen.join(' | '));
+  assert.ok(seen[0] === dayVerse(env.date, BIGPOOL).ref);
+  const ring = JSON.parse(env.store.get('trinityone.votd-recent'));
+  assert.equal(ring.day, localISO(env.date));
+  assert.ok(ring.refs.length <= 20 && ring.refs.length >= 19, 'the ring is capped at 20, got ' + ring.refs.length);
+});
+
+test('T4: with Math.random stubbed to a constant (broken) every tap still changes the verse and never repeats within the ring', () => {
+  const env = bigEnv(Array.from({ length: 2000 }, () => 0.5));
+  const s = mount(env);
+  const seen = [s.refShown()];
+  for (let n = 0; n < 20; n++) { s.tap(s.btn()); seen.push(s.refShown()); }
+  assert.equal(new Set(seen).size, 21, 'with a stuck Math.random a tap repeated a verse: ' + seen.join(' | '));
+});
+
+test('T4: yesterday\'s ring is ignored the next day, and only votd-pick (the contract the widget reads) is { day, ref }', () => {
+  const env = bigEnv(Array.from({ length: 400 }, (_, n) => ((n * 5) % 60 + 0.5) / 60));
+  const s = mount(env);
+  s.tap(s.btn()); s.tap(s.btn());
+  const first = JSON.parse(env.store.get('trinityone.votd-recent'));
+  assert.equal(first.refs.length, 2);
+  assert.deepEqual(Object.keys(JSON.parse(env.store.get('trinityone.votd-pick'))).sort(), ['day', 'ref']);
+  env.date = DAY2;
+  const t2 = mount(env);
+  t2.tap(t2.btn());
+  const second = JSON.parse(env.store.get('trinityone.votd-recent'));
+  assert.equal(second.day, localISO(DAY2));
+  assert.equal(second.refs.length, 1, 'yesterday\'s ring leaked into today');
+});
+
+test('T6 (point of use): a refs-only verse the Bible cannot supply is drawn as its reference alone — never bare quote marks', () => {
+  const env = freshEnv({ pool: [{ ref: 'Titus 1:1' }, { ref: 'Titus 2:2' }] });
+  const s = mount(env);
+  const p = find(s.card(), n => n.type === 'p' && n.props && n.props.style && n.props.style.fontSize === 23)[0];
+  assert.ok(p, 're-anchor: the verse paragraph was not found on the card');
+  const body = texts(p).join('');
+  assert.match(body, /^Titus [12]:[12]$/, 'the body is not the reference alone: ' + JSON.stringify(body));
+  assert.ok(!/[“”]/.test(body), 'bare quote marks are drawn');
+  assert.ok(!/undefined/.test(texts(s.card()).join(' ')), 'the card prints "undefined"');
 });
