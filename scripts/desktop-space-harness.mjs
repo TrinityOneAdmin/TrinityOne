@@ -68,9 +68,11 @@ export function pageCss() {
 // THE SCREEN AT THE BASE COMMIT: `git show <sha>:<path>` written next to nothing in the tree (a temp dir) and handed to loadScreen
 // by a path relative to ROOT. Never read from the working tree: the guard would then compare the branch with itself.
 const baseDir = mkdtempSync(join(tmpdir(), 'trin-base-'));
-export function baseScreenPath(relPath) {
-  const f = join(baseDir, relPath.replace(/[\\/]/g, '__'));
-  writeFileSync(f, execFileSync('git', ['show', `${BASE_SHA}:${relPath}`], { cwd: ROOT, maxBuffer: 1 << 26 }));
+// `sha` (default BASE_SHA, so every existing caller keeps its base) is IN THE TEMP FILENAME: two shas for the same file used to land on
+// the same path, the second overwriting the first, so a guard asking for 1de16e6f could silently compare against 7e89ffc6 (or the reverse).
+export function baseScreenPath(relPath, sha = BASE_SHA) {
+  const f = join(baseDir, sha + '__' + relPath.replace(/[\\/]/g, '__'));
+  writeFileSync(f, execFileSync('git', ['show', `${sha}:${relPath}`], { cwd: ROOT, maxBuffer: 1 << 26 }));
   // the compiled file lives outside ROOT, so give loadScreen a ROOT-relative path; esbuild resolves nothing from it (classic script)
   return relative(ROOT, f);
 }
@@ -224,7 +226,7 @@ export async function startGateway() {
   const port = await freePort();
   const dataDir = mkdtempSync(join(tmpdir(), 'trin-dsg-'));
   const relay = spawn(process.execPath, ['scripts/gateway.mjs', String(port)], { cwd: ROOT, stdio: 'ignore',
-    env: { ...process.env, TRINITY_DATA_DIR: dataDir, CHURCH_NPUB: npubEncode(getPublicKey(generateSecretKey())), RELAY_MAX_EVENTS: '5000' } });
+    env: { ...process.env, TRINITY_DATA_DIR: dataDir, CHURCH_NPUB: npubEncode(getPublicKey(generateSecretKey())), RELAY_MAX_EVENTS: '5000', RELAY_SYNC: '0' } });
   const t0 = Date.now();
   for (;;) { try { if ((await fetch(`http://127.0.0.1:${port}/status`)).ok) break; } catch {} if (Date.now() - t0 > 20000) throw new Error('gateway not ready'); await sleep(200); }
   return { port, stop() { try { relay.kill('SIGKILL'); } catch {} try { rmSync(dataDir, { recursive: true, force: true }); } catch {} } };
