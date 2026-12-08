@@ -55,3 +55,27 @@ test('T2 — REBOOT: both come back on the SAME book numbers and still read', as
   assert.equal(p2.Bible.getVerses(first.bookA, 1, a2).length, 2);
   assert.equal(p2.Bible.getVerses(first.bookB, 2, b2)[0].text, 'b2 para');
 });
+
+// F1 GUARD: a CATALOGUE story (installModule) re-installed — a republish, or a re-tapped Install — must keep its
+// reserved book. The bug: installModule's story branch didn't pass the record's storyBook, so the allocator saw
+// the old number as "taken" and MOVED the collection to a new book, orphaning every loc/bookmark on it. Fails if
+// installModule stops preserving the existing record's storyBook.
+test('T3 — re-installing a catalogue story keeps its reserved book, across reinstall AND reboot (F1)', async () => {
+  const X = new TextEncoder().encode(JSON.stringify({ id:'kx', kind:'story-collection', name:'Kids X', verse:false, stories:[{title:'x1',refs:[],body:['x1 para']},{title:'x2',refs:[],body:['x2 para']}] }));
+  const item = { url:'modules/kx.json', id:'kx', abbr:'kx', name:'Kids X', kind:'story-collection', format:'JSON', category:'bibles' };
+  const state = newStores();
+  const p1 = phone({ state, hosted: { 'modules/kx.json': X } });
+  await p1.boot();
+  await p1.Bible.installModule(item);
+  const book1 = p1.Bible.books('kx')[0];
+  assert.ok(book1 >= 1001, `installed on a reserved book, got ${book1}`);
+  await p1.Bible.installModule(item);                 // republish / re-tap Install for the same url
+  assert.equal(p1.Bible.books('kx')[0], book1, 're-install MOVED the reserved book (F1)');
+
+  const p2 = phone({ state, hosted: { 'modules/kx.json': X } });
+  await p2.boot();
+  for (let t = 0; t < 2000 && !p2.Bible.versions().some(v => v.kind === 'story'); t += 25) await new Promise(r => setTimeout(r, 25));
+  const sv = p2.Bible.versions().find(v => v.kind === 'story');
+  assert.ok(sv, 'catalogue story restored after reboot');
+  assert.equal(p2.Bible.books(sv.abbr)[0], book1, 'reserved book moved across reboot after reinstall');
+});

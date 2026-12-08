@@ -1282,7 +1282,11 @@ window.safeImgUrl = function (v) {
         }   // M3: verify before cache/parse
         const parsed = JSON.parse(new TextDecoder().decode(bytes));
         loaded = (item.kind === "story-collection" || item.kind === "story")
-          ? loadStoryCollection(parsed, { abbr: item.abbr, name: item.name, category: "bibles" })
+          // REINSTALL MUST KEEP THE NUMBER. A republish (restore's stale-copy path) or a re-tapped Install
+          // runs this again for a url that already has a record; without the existing storyBook the allocator
+          // would see the old number as "taken" and MOVE the collection to a new book, orphaning every loc and
+          // bookmark stored against it. A first install has no record, so both are undefined and it allocates.
+          ? loadStoryCollection(parsed, { abbr: item.abbr, name: item.name, category: "bibles", storyBook: item.storyBook || (getInstalled()[item.url] || {}).storyBook })
           : (item.kind === "crossref")
           ? { kind: "crossref", abbr: loadCrossrefsJSON(parsed, item.abbr) }
           : (item.kind === "worddef")
