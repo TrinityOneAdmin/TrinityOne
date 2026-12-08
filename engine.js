@@ -2095,6 +2095,13 @@ window.safeImgUrl = function (v) {
     const r = s.storyRefs(chap);
     return Array.isArray(r) ? r.slice() : [];
   }
+  // The per-story heading the reader shows IN PLACE OF "Chapter N" (a story has a title, not a number).
+  // "" for a non-story version, so the reader keeps "Chapter N" for real Bibles. Read-through to src.storyTitle.
+  function storyTitle(version, chap){
+    const s = src(version);
+    if(!s || s.kind !== "story" || typeof s.storyTitle !== "function") return "";
+    return String(s.storyTitle(chap) || "");
+  }
 
   // ── full-text search over the active module ──
   // bookFilter (optional): null/undefined = all books (default, fully backward compatible); a single book
@@ -2280,7 +2287,7 @@ window.safeImgUrl = function (v) {
     // a record written by an older build can carry a name no loaded module has.
     get activeUrl(){ return (active && urlOf[urlKey("bibles", active)]) || null; },
     setActive(v){ if(modules[v]){ active = v; _saveTranslation(v); notify(); } },   // a member's pick: the only writer of active that saves it
-    versions, books, maxChapter, getVerses, firstChapter, passageFor, getCommentary, commentaryList, getCrossRefs, crossrefLicense, crossrefList, getOriginal, originalList, hasOriginal, getDefinition, defineText, worddefsLicense, worddefsState, retryWorddefs, bookMeta, defaultLoc, step, refLabel, refKey, storyRefs, search, searchDict,
+    versions, books, maxChapter, getVerses, firstChapter, passageFor, getCommentary, commentaryList, getCrossRefs, crossrefLicense, crossrefList, getOriginal, originalList, hasOriginal, getDefinition, defineText, worddefsLicense, worddefsState, retryWorddefs, bookMeta, defaultLoc, step, refLabel, refKey, storyRefs, storyTitle, search, searchDict,
     _error: null
   };
 
