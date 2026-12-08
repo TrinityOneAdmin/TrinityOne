@@ -774,13 +774,26 @@ window.safeImgUrl = function (v) {
   // untrusted text, so every paragraph is HTML-ESCAPED before it is wrapped in a <p> — it can carry no markup.
   const _storyEscape = (s) => String(s == null ? "" : s)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  // The reserved book number for a story collection: the pinned one if the record already carries it, else the
+  // lowest free number >= STORY_BOOK_BASE, avoiding every loaded story collection AND every persisted story
+  // record — so two installed in one session never collide and a number never moves between reboots.
+  function _allocStoryBook(pinned){
+    const n = Number(pinned);
+    if(n >= STORY_BOOK_BASE) return n;
+    const taken = new Set();
+    for(const a in modules){ const m = modules[a]; if(m && m.kind === "story" && m.storyBook >= STORY_BOOK_BASE) taken.add(m.storyBook); }
+    try{ const inst = getInstalled(); for(const u in inst){ const r = inst[u]; const b = Number(r && r.storyBook); if(r && (r.kind === "story-collection" || r.kind === "story") && b >= STORY_BOOK_BASE) taken.add(b); } }catch(e){}
+    let b = STORY_BOOK_BASE; while(taken.has(b)) b++;
+    return b;
+  }
   function loadStoryCollection(parsed, meta){
     if(!parsed || typeof parsed !== "object") throw new Error("not a story collection");
     const stories = Array.isArray(parsed.stories) ? parsed.stories : [];
     if(!stories.length) throw new Error("story collection has no stories");
-    // ONE collection → one reserved book. Sequential allocation for several collections is a later chunk; until
-    // then the single collection uses STORY_BOOK_BASE and every number >= it is understood to be a story book.
-    const book = STORY_BOOK_BASE;
+    // One reserved book PER collection, so several coexist. The number is PINNED into the install record once
+    // chosen (see _allocStoryBook / _noteStoryBook) and reused on every reboot, because loc and bookmarks store
+    // book numbers and a number that changed on restart would point a member at a different collection.
+    const book = _allocStoryBook(meta && meta.storyBook);
     const maxChap = {}; maxChap[book] = stories.length;
     const bodyOf = (c) => { const st = stories[c - 1]; return (st && Array.isArray(st.body)) ? st.body : []; };
     const coll = {
@@ -797,7 +810,7 @@ window.safeImgUrl = function (v) {
       storyRefs:  (c) => { const st = stories[c - 1]; return (st && Array.isArray(st.refs)) ? st.refs : []; },
       storyBook: book
     };
-    return { kind: "story", abbr: addSource(applyMeta(coll, meta)) };
+    return { kind: "story", abbr: addSource(applyMeta(coll, meta)), book };
   }
 
   // Returns {kind:'bible', abbr} or {kind:'dict'}.
@@ -1205,6 +1218,15 @@ window.safeImgUrl = function (v) {
     m[url].abbr = abbr;
     setInstalled(m);
   }
+  // Pin a story collection's reserved book number into its install record, so restoreInstalled hands the SAME
+  // number back next launch (see _allocStoryBook). Written once, right after the collection loads.
+  function _noteStoryBook(url, book){
+    if(!url || !(book >= STORY_BOOK_BASE)) return;
+    const m = getInstalled();
+    if(!m[url] || m[url].storyBook === book) return;
+    m[url].storyBook = book;
+    setInstalled(m);
+  }
   function isInstalled(url){ return !!getInstalled()[url]; }
   function isInstalling(url){ return installing.has(url); }
   function isLoaded(url){ return Object.values(urlOf).includes(url); }
@@ -1285,6 +1307,7 @@ window.safeImgUrl = function (v) {
         loaded = await fetchAndCacheModule(item.url, { abbr: item.abbr, name: item.name, category: catOf(item), sha256: item.sha256 });
       }
       recordInstalled(item);
+      if(loaded && loaded.book) _noteStoryBook(item.url, loaded.book);
       noteLoadedFrom(item.url, loaded && loaded.abbr, catOf(item));
       return loaded || true;   // {kind:'bible',abbr} for a translation (the real registered abbr) — lets callers switch to it
     }catch(err){ console.error(err); window.Bible._error = "Couldn't install " + (item.name || item.url) + " — " + err.message; throw err; }
@@ -1386,14 +1409,15 @@ window.safeImgUrl = function (v) {
           // A story collection is a synthetic TRANSLATION, not a dictionary: route it to loadStoryCollection so it
           // re-registers via addSource into versions()/the reader. Without this case a catalogue-installed story
           // (format:"JSON") fell through to loadDictJSON on every boot and reloaded as a junk dictionary entry.
-          else if(isStory) noteLoadedFrom(u, loadStoryCollection(JSON.parse(new TextDecoder().decode(raw)), { abbr: meta.abbr, name: meta.name, category: "bibles" }).abbr, "bibles");
+          else if(isStory){ const _sres = loadStoryCollection(JSON.parse(new TextDecoder().decode(raw)), { abbr: meta.abbr, name: meta.name, category: "bibles", storyBook: meta.storyBook }); noteLoadedFrom(u, _sres.abbr, "bibles"); _noteStoryBook(u, _sres.book); }
           else _pendingDicts.push({ abbr: meta.abbr, url: u, run: () => noteLoadedFrom(u,
             isXr ? loadCrossrefsJSON(JSON.parse(new TextDecoder().decode(raw)), meta.abbr)
                  : loadDictJSON(JSON.parse(new TextDecoder().decode(raw)), meta.abbr),
             isXr ? "crossrefs" : "dictionaries") });
         } else {
-          const r = await loadModuleBytes(bytes, url.split("/").pop(), { abbr: meta.abbr, name: meta.name, category: meta.category }, memberFiles);
+          const r = await loadModuleBytes(bytes, url.split("/").pop(), { abbr: meta.abbr, name: meta.name, category: meta.category, storyBook: meta.storyBook }, memberFiles);
           noteLoadedFrom(url, r && r.abbr, catOf(meta));
+          if(r && r.book) _noteStoryBook(url, r.book);   // a file-imported story record has no format:"JSON", so it restores here
         }
       }catch(e){ console.error("restore failed for", url, e); }
     }
@@ -1815,6 +1839,7 @@ window.safeImgUrl = function (v) {
         if(!isInstalled(key)){ await cacheDelete(key); _undoLoaded(r.kind, r.abbr); return _fail("no-space"); }
         { const m = getInstalled(); if(m[key]){ m[key].checked = true; setInstalled(m); } }   // it passed the unsafe-file check above: boot need not repeat it
         noteLoadedFrom(key, r.abbr, cat);
+        if(r.book) _noteStoryBook(key, r.book);
         notify();
         return { ok: true, kind: r.kind, abbr: r.abbr, name: shown, renamed };
       });

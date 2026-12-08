@@ -33,7 +33,7 @@ function makeReader(Bible, realAbbr, storyAbbr) {
   const ctxSetVersion = (v) => {                                   // app.jsx ctx.setVersion
     Bible.setActive(v); app.version = Bible.activeVersion;
     const picked = Bible.versions().find(x => x.abbr === v);
-    if (picked && picked.kind === 'story' && (!app.loc || app.loc.book < 1001)) app.loc = { book: 1001, chap: 1 };
+    if (picked && picked.kind === 'story') { const bk = (Bible.books(v) || [])[0]; if (bk && (!app.loc || app.loc.book !== bk)) app.loc = { book: bk, chap: 1 }; }
   };
   const ctxGotoRef = (book, chap, verse) => { app.loc = { book, chap, verse }; };   // app.jsx ctx.gotoRef (loc part)
   const ctxSetLoc = (l) => { app.loc = l; };
@@ -45,14 +45,14 @@ function makeReader(Bible, realAbbr, storyAbbr) {
     const last = app.lastReal && vers.find(v => v.abbr === app.lastReal && v.kind !== 'story');
     const real = last ? app.lastReal : (vers.find(v => v.kind !== 'story') || {}).abbr;
     if (!real) { toast('Add a Bible translation to open references'); return; }
-    app.storyReturn = { story: app.version, chap: app.loc.chap, name: app.version };
+    app.storyReturn = { story: app.version, book: app.loc.book, chap: app.loc.chap, name: app.version };
     ctxSetVersion(real);
     ctxGotoRef(t.book, t.chap, t.verse);
   };
   const backToStory = () => {                                     // screens-read.jsx backToStory
     if (!app.storyReturn) return;
     ctxSetVersion(app.storyReturn.story);
-    ctxSetLoc({ book: 1001, chap: app.storyReturn.chap });
+    ctxSetLoc({ book: app.storyReturn.book, chap: app.storyReturn.chap });
     app.storyReturn = null;
   };
   return { app, openStoryRef, backToStory };

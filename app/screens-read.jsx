@@ -1813,7 +1813,7 @@ function ReadScreen({ ctx }) {
     const last = lastRealRef.current && vers.find(v => v.abbr === lastRealRef.current && v.kind !== 'story');
     const real = last ? lastRealRef.current : (vers.find(v => v.kind !== 'story') || {}).abbr;
     if (!real) { ctx.toast('Add a Bible translation to open references'); return; }
-    setStoryReturn({ story: version, chap: loc.chap, name: collName || version });
+    setStoryReturn({ story: version, book: loc.book, chap: loc.chap, name: collName || version });
     ctx.setVersion(real);                       // switch active to the real Bible (does not move loc for a Bible)
     ctx.gotoRef(t.book, t.chap, t.verse);       // then land on the verse
   };
@@ -1821,7 +1821,7 @@ function ReadScreen({ ctx }) {
   const backToStory = () => {
     if (!storyReturn) return;
     ctx.setVersion(storyReturn.story);                          // switch active back to the collection
-    ctx.setLoc({ book: 1001, chap: storyReturn.chap });         // and restore its chapter (reserved story book)
+    ctx.setLoc({ book: storyReturn.book, chap: storyReturn.chap });   // restore its own reserved book + chapter
     setStoryReturn(null);
   };
 

@@ -2575,7 +2575,7 @@ function App() {
     setVersion: (v) => {
       Bible.setActive(v);
       const picked = Bible.versions().find(x => x.abbr === v);
-      if (picked && picked.kind === 'story' && (!loc || loc.book < 1001)) setLoc({ book: 1001, chap: 1 });
+      if (picked && picked.kind === 'story') { const bk = (Bible.books(v) || [])[0]; if (bk && (!loc || loc.book !== bk)) setLoc({ book: bk, chap: 1 }); }
     },
     gotoRef: (book, chap, verse) => { setPlanRead(null); setLoc({ book, chap, verse }); setReadView('bible'); setTab('read'); },
     // A PASSAGE BOOKMARK (Library, Study panel): the range travels IN the location, like a plan day ("John 3:16-21"),
