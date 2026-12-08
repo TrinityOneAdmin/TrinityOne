@@ -803,7 +803,7 @@ window.safeImgUrl = function (v) {
       category: "bibles",
       books: [book],
       maxChap,
-      getVerses: (b, c) => (b === book ? bodyOf(c).map((p, i) => ({ v: i + 1, html: "<p>" + _storyEscape(p) + "</p>", text: String(p == null ? "" : p) })) : []),
+      getVerses: (b, c) => (b === book ? bodyOf(c).map((p, i) => ({ v: i + 1, html: _storyEscape(p) + '<span class="pp"></span>', text: String(p == null ? "" : p) })) : []),
       plain:     (b, c) => (b === book ? bodyOf(c).map((p, i) => ({ v: i + 1, text: String(p == null ? "" : p) })) : []),
       // per-chapter story title, and the cross-references kept for a LATER tap-navigation chunk (not wired now)
       storyTitle: (c) => { const st = stories[c - 1]; return (st && st.title) ? String(st.title) : ("Story " + c); },
