@@ -147,7 +147,7 @@ function VerseRow({ n, html, hl, note, bookmarked, bmIcon, selected, reading, on
 
 // ── header ──
 const ONE_ROW_MIN = 680;   // reader column width (px) assumed to fit the one-row toolbar until the real width has been MEASURED for the book/version on screen (see ReadScreen: `need`)
-function ReadHeader({ ctx, loc, version, onBook, onChapter, onVersion, onSettings, compare, onCompare, cmpAbbr, onCompareVersion, onListen, narrating, canListen, oneRow, desktopBar }) {
+function ReadHeader({ ctx, loc, version, isStory, storyTitle, onBook, onChapter, onVersion, onSettings, compare, onCompare, cmpAbbr, onCompareVersion, onListen, narrating, canListen, oneRow, desktopBar }) {
   if (ctx.desktop && desktopBar) return <ReadHeaderDesktop ctx={ctx} loc={loc} version={version} bookNum={desktopBar.bookNum} onBook={onBook} onChapter={onChapter} onVersion={onVersion} onSettings={onSettings} compare={compare} onCompare={onCompare} cmpAbbr={cmpAbbr} onCompareVersion={onCompareVersion} onListen={onListen} narrating={narrating} canListen={canListen} plan={desktopBar.plan} abbr={desktopBar.abbr} onMore={desktopBar.onMore} moreOpen={desktopBar.moreOpen} />;
   const d = !!ctx.desktop && oneRow !== false;   // computer: ONE row (the same elements, moved, never a second toolbar)
   const sq = { width: 36, height: 36 };
@@ -179,6 +179,15 @@ function ReadHeader({ ctx, loc, version, onBook, onChapter, onVersion, onSetting
           borderRadius: 12, padding: '9px 12px', fontWeight: 700, fontSize: 13, color: 'var(--sage)',
           boxShadow: 'var(--shadow)', maxWidth: d ? 'none' : 150, whiteSpace: 'nowrap',
         }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{cmpAbbr}</span><Icon name="chevD" size={13} stroke={2.2} color="var(--sage)" style={{ flexShrink: 0 }} /></button> : null;
+  // A story collection is ONE book named like its version — so Book+Chapter collapse to a single Story pill
+  // (current story title, tap → the story list via onChapter). Real Bibles keep Book + Chapter. Used at both
+  // the one-row (desktop) and two-row (phone) layouts below.
+  const storyBtn = <button onClick={(ev) => onChapter(ev.currentTarget.getBoundingClientRect())} style={{
+          display: 'flex', alignItems: 'center', gap: 5, border: 'none', cursor: 'pointer', flexShrink: d ? 0 : 1, minWidth: 0,
+          background: 'var(--surface)', boxShadow: 'var(--shadow)', borderRadius: 12, padding: '9px 13px',
+          fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15.5, color: 'var(--ink)', whiteSpace: 'nowrap',
+        }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{storyTitle}</span><Icon name="chevD" size={14} stroke={2.2} color="var(--ink-3)" style={{ flexShrink: 0 }} /></button>;
+  const navBtns = isStory ? storyBtn : <React.Fragment>{bookBtn}{chapBtn}</React.Fragment>;
   return (
     <div data-read-bar={d ? 'one-row' : 'two-row'} style={{
       position: 'absolute', top: 0, left: 0, right: 0, zIndex: 20, paddingTop: 'calc(env(safe-area-inset-top, 0px) + 8px)',
@@ -189,7 +198,7 @@ function ReadHeader({ ctx, loc, version, onBook, onChapter, onVersion, onSetting
       {d ? (
         <div data-read-toolbar="one-row" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 12px 8px', boxSizing: 'border-box' }}>
           <div style={{ flexShrink: 0 }}>{tabs}</div>
-          {bookBtn}{chapBtn}{verBtn}{cmpBtn}
+          {navBtns}{verBtn}{cmpBtn}
           <div style={{ flex: 1, minWidth: 4 }} />
           {search}{listen}{cmp}{sliders}{study}
         </div>
@@ -201,7 +210,7 @@ function ReadHeader({ ctx, loc, version, onBook, onChapter, onVersion, onSetting
       </div>
       {/* row 2 — book / chapter / version selectors get the full width to breathe */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px 11px' }}>
-        {bookBtn}{chapBtn}{verBtn}{cmpBtn}
+        {navBtns}{verBtn}{cmpBtn}
         <div style={{ flex: 1, minWidth: 4 }} />
       </div>
       </React.Fragment>)}
@@ -1210,6 +1219,12 @@ function ChapterVerseMenu({ open, onClose, anchor, loc, version, onPick }) {
   if (!open || !anchor) return null;
   const nCh = Bible.maxChapter(loc.book, version) || 1;
   const nV = ((Bible.getVerses(loc.book, pick, version) || []).length) || 1;
+  // A story collection numbers its stories as chapters — list the story TITLES here instead of a
+  // 1..N number grid (the same labels the full Books overlay shows). storyTitle() is "" for a real
+  // Bible, so this is null for every real translation and the render below is unchanged for them.
+  const storyLabels = (typeof Bible.storyTitle === 'function' && Bible.storyTitle(version, 1))
+    ? Array.from({ length: nCh }, (_, i) => Bible.storyTitle(version, i + 1) || ('Story ' + (i + 1)))
+    : null;
   const vw = (typeof window !== 'undefined' && window.innerWidth) || 360;
   const left = Math.max(8, Math.min(anchor.left, vw - 296));
   const cell = (active) => ({ aspectRatio: '1', borderRadius: 10, border: '1px solid var(--line)', background: active ? 'var(--clay)' : 'var(--surface-2)', color: active ? '#fff' : 'var(--ink)', cursor: 'pointer', fontWeight: 700, fontSize: 13.5, fontFamily: 'var(--font-display)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0 });
@@ -1219,18 +1234,32 @@ function ChapterVerseMenu({ open, onClose, anchor, loc, version, onPick }) {
       <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
       <div className="no-scrollbar" style={{ position: 'fixed', top: anchor.bottom + 6, left, width: 288, maxHeight: '62vh', overflowY: 'auto', zIndex: 41,
         background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 16, boxShadow: 'var(--shadow-lg)', padding: 13, animation: 'trinityRise .16s ease both' }}>
-        <div style={{ ...hd, margin: '2px 0 8px' }}>CHAPTER</div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6,1fr)', gap: 6 }}>
-          {Array.from({ length: nCh }, (_, i) => i + 1).map(c => (
-            <button key={c} onClick={() => { setPick(c); onPick(c); }} style={cell(c === pick)}>{c}</button>
-          ))}
-        </div>
-        <div style={{ ...hd, margin: '15px 0 8px' }}>VERSE</div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6,1fr)', gap: 6 }}>
-          {Array.from({ length: nV }, (_, i) => i + 1).map(v => (
-            <button key={v} onClick={() => { onPick(pick, v); onClose(); }} style={cell(false)}>{v}</button>
-          ))}
-        </div>
+        {storyLabels ? (
+          <React.Fragment>
+            <div style={{ ...hd, margin: '2px 0 8px' }}>STORY</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 6 }}>
+              {storyLabels.map((t, i) => (
+                <button key={i + 1} onClick={() => { setPick(i + 1); onPick(i + 1); onClose(); }}
+                  style={{ ...cell(i + 1 === pick), aspectRatio: 'auto', padding: '11px 13px', textAlign: 'left', justifyContent: 'flex-start', fontSize: 13.5, fontWeight: 600, fontFamily: 'var(--font-ui)', lineHeight: 1.3 }}>{t}</button>
+              ))}
+            </div>
+          </React.Fragment>
+        ) : (
+          <React.Fragment>
+            <div style={{ ...hd, margin: '2px 0 8px' }}>CHAPTER</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6,1fr)', gap: 6 }}>
+              {Array.from({ length: nCh }, (_, i) => i + 1).map(c => (
+                <button key={c} onClick={() => { setPick(c); onPick(c); }} style={cell(c === pick)}>{c}</button>
+              ))}
+            </div>
+            <div style={{ ...hd, margin: '15px 0 8px' }}>VERSE</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6,1fr)', gap: 6 }}>
+              {Array.from({ length: nV }, (_, i) => i + 1).map(v => (
+                <button key={v} onClick={() => { onPick(pick, v); onClose(); }} style={cell(false)}>{v}</button>
+              ))}
+            </div>
+          </React.Fragment>
+        )}
       </div>
     </React.Fragment>
   );
@@ -2053,7 +2082,7 @@ function ReadScreen({ ctx }) {
     const last = lastRealRef.current && vers.find(v => v.abbr === lastRealRef.current && v.kind !== 'story');
     const real = last ? lastRealRef.current : (vers.find(v => v.kind !== 'story') || {}).abbr;
     if (!real) { ctx.toast('Add a Bible translation to open references'); return; }
-    setStoryReturn({ story: version, chap: loc.chap, name: collName || version });
+    setStoryReturn({ story: version, book: loc.book, chap: loc.chap, name: collName || version });
     ctx.setVersion(real);                       // switch active to the real Bible (does not move loc for a Bible)
     ctx.gotoRef(t.book, t.chap, t.verse);       // then land on the verse
   };
@@ -2061,7 +2090,7 @@ function ReadScreen({ ctx }) {
   const backToStory = () => {
     if (!storyReturn) return;
     ctx.setVersion(storyReturn.story);                          // switch active back to the collection
-    ctx.setLoc({ book: 1001, chap: storyReturn.chap });         // and restore its chapter (reserved story book)
+    ctx.setLoc({ book: storyReturn.book, chap: storyReturn.chap });   // restore its own reserved book + chapter
     setStoryReturn(null);
   };
 
@@ -2307,6 +2336,7 @@ function ReadScreen({ ctx }) {
   return (
     <div style={{ position: 'absolute', inset: 0 }}>
       <ReadHeader oneRow={oneRow} desktopBar={ctx.desktop ? { bookNum: loc.book, plan: barPlan, abbr: !oneRow && row2.abbr, onMore: (rect) => setMoreAnchor(rect), moreOpen: !!moreAnchor } : null} ctx={ctx} loc={{ book: bname, ch: loc.chap }} version={version}
+        isStory={isStory} storyTitle={isStory ? (Bible.storyTitle(version, loc.chap) || ('Story ' + loc.chap)) : null}
         onBook={() => setSheet('book')} onChapter={(rect) => { setCvAnchor(rect); setSheet('cv'); }} onVersion={() => setSheet('version')}
         onSettings={() => setSheet('settings')} compare={!!compare} onCompare={() => { setCompare(c => c ? false : true); setCmpSide(null); }}
         cmpAbbr={_hasCmp ? cmpAbbr : null} onCompareVersion={() => setSheet('cmpVersion')}
@@ -2319,9 +2349,9 @@ function ReadScreen({ ctx }) {
         {/* desktop: the text is ONE centred column (compare: wider, two columns). The column is capped HERE, not by a wrapper in app.jsx, so the
             toolbar can span the whole reading area. 724 = the 760 the wrapper used to be, less the scroller's 18px each side: same text width as before. */}
         <div data-reader-column="" style={{ animation: 'trinityFade .4s ease both', ...(ctx.desktop ? { maxWidth: compare ? 1080 : 724, margin: '0 auto' } : null) }}>
-          <div style={{ textAlign: 'center', marginBottom: ctx.desktop ? 11 : 22 }}>
+          <div style={{ textAlign: 'center', marginBottom: ctx.desktop ? 11 : (isStory ? 12 : 22) }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--clay)', letterSpacing: '1.5px', textTransform: 'uppercase' }}>{bname}</div>
-            <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 27, fontWeight: 700, margin: '6px 0 0', letterSpacing: '-.4px' }}>Chapter {loc.chap}</h1>
+            <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 27, fontWeight: 700, margin: '6px 0 0', letterSpacing: '-.4px' }}>{isStory ? (Bible.storyTitle(version, loc.chap) || ('Story ' + loc.chap)) : ('Chapter ' + loc.chap)}</h1>
             <div style={{ width: 40, height: 3, borderRadius: 2, background: 'var(--clay)', margin: ctx.desktop ? '7px auto 0' : '14px auto 0', opacity: .5 }} />
           </div>
 

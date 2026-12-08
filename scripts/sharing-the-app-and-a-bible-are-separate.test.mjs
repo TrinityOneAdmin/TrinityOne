@@ -73,6 +73,8 @@ const OFFERED = [
   { url: 'modules/geneva-notes.cmt.mybible.zip', abbr: 'GNV', name: 'Geneva Study Notes', kind: 'comment', category: 'commentaries', src: 'modules/geneva-notes.cmt.mybible.zip' },
   { url: 'imported/eng-web.zip', abbr: 'WEB', name: 'World English Bible', kind: 'bible', category: 'bibles', src: 'modules/eng-web.zip' },
   { url: 'imported/easton.dct.mybible', abbr: 'EAS', name: 'Easton Bible Dictionary', kind: 'dict', category: 'dictionaries', src: 'sqlite-dict' },
+  // a story collection (children's story bible) is a .json but DOES import via loadModuleBytes, so Share is offered
+  { url: 'modules/kids-test.json', abbr: 'kids-test', name: 'Kids Bible — Test', kind: 'story-collection', category: 'bibles', storyBook: 1001, src: 'story-json' },
 ];
 const HELD_BACK = [
   { url: 'modules/lex-bdb.json', abbr: 'BDB', name: 'Brown-Driver-Briggs', kind: 'dict', category: 'dictionaries', src: 'modules/lex-bdb.json', refused: true },
@@ -91,6 +93,7 @@ let DICT_BYTES = null;
 async function bytesOf(rec) {
   if (rec.src === 'sqlite-dict') return DICT_BYTES || (DICT_BYTES = await mySwordDictionary());
   if (rec.src === 'json-refs') return new TextEncoder().encode(JSON.stringify({ meta: { abbr: 'MINE', kind: 'crossref' }, refs: { '43.3.16': ['Rom 5:8'] } }));
+  if (rec.src === 'story-json') return new TextEncoder().encode(JSON.stringify({ id: 'kids-test', kind: 'story-collection', name: 'Kids Bible — Test', verse: false, stories: [{ title: 'Creation', refs: [], body: ['In the beginning', 'God made it all'] }, { title: 'The Flood', refs: [], body: ['Rain fell forty days'] }] }));
   return rec.src ? file(rec.src) : null;
 }
 
@@ -276,7 +279,7 @@ test('B5 — Share is offered exactly on the modules a recipient can import, and
     const w = cap.writes[0];
     const got = await Bible.loadModuleBytes(w.bytes, w.path);
     assert.ok(got && got.abbr, `${r.name}: the recipient's import returned ${JSON.stringify(got)}`);
-    assert.equal(got.kind, { bible: 'bible', comment: 'comment', dict: 'dict' }[r.kind], `${r.name} imported as a ${got.kind}`);
+    assert.equal(got.kind, { bible: 'bible', comment: 'comment', dict: 'dict', 'story-collection': 'story' }[r.kind], `${r.name} imported as a ${got.kind}`);
   }
   // And the held-back JSON data really is refused by that import — this is why it is not offered.
   for (const r of HELD_BACK.filter(x => x.refused)) {
