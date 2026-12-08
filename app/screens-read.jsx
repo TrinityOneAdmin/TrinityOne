@@ -1874,7 +1874,9 @@ function ReadScreen({ ctx }) {
   const measRef = useR(null);
   const [moreAnchor, setMoreAnchor] = useS(null);   // the More button's rect while its menu is open
   const _plansOn = !(ctx.church && ctx.church.features && ctx.church.features.resources === false);
-  const _hasCmp = !!compare && Bible.versions().length > 1;
+  // ONE decision for "the compare-version chip exists", used by the one-row ladder, the measure row and the toolbar, so the three cannot disagree. On a desktop it
+  // exists whenever compare is on, even with one Bible installed (its sheet is where a second one is added); the phone waits for a second version.
+  const _hasCmp = !!compare && (Bible.versions().length > 1 || !!ctx.desktop);
   const _all = ['search', 'compare', 'sliders', 'listen', 'tabs'];
   const barPlan = (ctx.desktop && colW != null && M) ? readerBarPlan(colW, M, { cmp: _hasCmp, listen: true, plans: _plansOn, study: !!ctx.setStudyPanelOff })
     : { mode: (!!ctx.desktop && (colW == null || colW >= ONE_ROW_MIN)) ? 'one' : 'two', shown: _all, more: false };
@@ -2018,6 +2020,8 @@ function ReadScreen({ ctx }) {
   // relay event, the periodic tick), and getVerses re-queried + re-parsed the chapter (and the compare pane) each time.
   const verses = React.useMemo(() => Bible.getVerses(loc.book, loc.chap, version), [loc.book, loc.chap, version]);
   const vlist = Bible.versions();
+  // 2026-12-08: on a desktop the compare-version chip is shown even with ONE Bible installed (cmpAbbr is then the same version), so the member can still
+  // open its sheet and add a translation. The phone keeps hiding it until a second version exists.
   const cmpAbbr = compare === true ? ((vlist.find(v => v.abbr !== version) || {}).abbr || version) : compare;
   const cmpVerses = React.useMemo(() => cmpAbbr ? Bible.getVerses(loc.book, loc.chap, cmpAbbr) : [], [loc.book, loc.chap, cmpAbbr]);
   const cmpIdx = React.useMemo(() => { const m = {}; cmpVerses.forEach(v => { const ids = String(v.v).split('-'); ids.forEach(id => { m[id] = v; }); }); return m; }, [cmpVerses]);
@@ -2305,9 +2309,9 @@ function ReadScreen({ ctx }) {
       <ReadHeader oneRow={oneRow} desktopBar={ctx.desktop ? { bookNum: loc.book, plan: barPlan, abbr: !oneRow && row2.abbr, onMore: (rect) => setMoreAnchor(rect), moreOpen: !!moreAnchor } : null} ctx={ctx} loc={{ book: bname, ch: loc.chap }} version={version}
         onBook={() => setSheet('book')} onChapter={(rect) => { setCvAnchor(rect); setSheet('cv'); }} onVersion={() => setSheet('version')}
         onSettings={() => setSheet('settings')} compare={!!compare} onCompare={() => { setCompare(c => c ? false : true); setCmpSide(null); }}
-        cmpAbbr={compare && vlist.length > 1 ? cmpAbbr : null} onCompareVersion={() => setSheet('cmpVersion')}
+        cmpAbbr={_hasCmp ? cmpAbbr : null} onCompareVersion={() => setSheet('cmpVersion')}
         onListen={listenChapter} narrating={audioOnThis && audio.playing} canListen={true} />
-      {ctx.desktop ? <ReadMeasureRow innerRef={measRef} ctx={ctx} loc={{ book: bname, ch: loc.chap }} version={version} cmpAbbr={compare && vlist.length > 1 ? cmpAbbr : null} /> : null}
+      {ctx.desktop ? <ReadMeasureRow innerRef={measRef} ctx={ctx} loc={{ book: bname, ch: loc.chap }} version={version} cmpAbbr={_hasCmp ? cmpAbbr : null} /> : null}
 
       <div ref={scrollRef} className="no-scrollbar" tabIndex={ctx.desktop ? -1 : undefined} onScroll={onReaderScroll}
         onTouchStart={onSwipeStart} onTouchMove={onSwipeMove} onTouchEnd={onSwipeEnd} onTouchCancel={() => { swipe.current = null; }}
