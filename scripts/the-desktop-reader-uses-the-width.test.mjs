@@ -109,9 +109,9 @@ test('a one-line note in the docked study panel has its verse chip and its text 
 });
 
 // BELOW ~1240px of WINDOW (the reader column under ~680px, or what the book and version on screen really need) the reader column (window - sidebar - study panel) is too narrow for one row: it falls back to the phone's two rows,
-// decided by the MEASURED column width, never the window. At 1024 the one row would need ~680px of a ~460px column: the book name vanished
-// and icons ran under the study panel.
-test('at 1024 the toolbar falls back to two rows: book name visible, nothing overflows, no control under the study panel, title clear of the bar; at 1440 it is still one row', { skip, timeout: 240000 }, async () => {
+// decided by the MEASURED column width, never the window. At 900 the one row cannot hold even the floor (pill, version, Study, More) in a ~340px column: the book name vanished
+// and icons ran under the study panel. [chunk 3] 1024 is now ONE row with the lower-priority controls in More, so this test lives at 900.
+test('at 900 the toolbar falls back to two rows: book name visible, nothing overflows, no control under the study panel, title clear of the bar; at 1440 it is still one row', { skip, timeout: 240000 }, async () => {
   const NARROW = `JSON.stringify((() => { const bar = document.querySelector('[data-read-bar]'); const bb = bar.getBoundingClientRect();
     const btns = [...bar.querySelectorAll('button')]; const book = btns.find(b => b.textContent.trim().startsWith('John')); const br = book.getBoundingClientRect(); const span = book.querySelector('span');
     let col = bar.parentElement; const colR = col.getBoundingClientRect();
@@ -121,10 +121,10 @@ test('at 1024 the toolbar falls back to two rows: book name visible, nothing ove
     const title = document.querySelector('h1').getBoundingClientRect();
     return { layout: bar.getAttribute('data-read-bar'), bookW: br.width, spanVisible: span.scrollWidth <= span.clientWidth + 1 && span.clientWidth > 20, barSW: bar.scrollWidth, barCW: bar.clientWidth,
       maxRight: Math.max(...ctrls.map(r => r.right)), minLeft: Math.min(...ctrls.map(r => r.left)), colRight: colR.right, colLeft: colR.left, panelLeft, barBottom: bb.bottom, titleTop: title.top, topSpread: Math.max(...ctrls.map(r => (r.top + r.bottom) / 2)) - Math.min(...ctrls.map(r => (r.top + r.bottom) / 2)) }; })())`;
-  const a1 = await reader({ width: 1024, ready: `document.querySelector('[data-read-bar]') && document.querySelector('#rv-1')` });
+  const a1 = await reader({ width: 900, ready: `document.querySelector('[data-read-bar]') && document.querySelector('#rv-1')` });
   try {
     const m = JSON.parse(await a1.ev(NARROW));
-    assert.equal(m.layout, 'two-row', 'at 1024 the toolbar did not fall back to two rows');
+    assert.equal(m.layout, 'two-row', 'at 900 the toolbar did not fall back to two rows');
     assert.ok(m.bookW > 60 && m.spanVisible, `the book name is clipped or gone: button ${m.bookW}px wide`);
     assert.ok(m.barSW <= m.barCW, `the toolbar overflows its container: scrollWidth ${m.barSW} > clientWidth ${m.barCW}`);
     assert.ok(m.maxRight <= m.panelLeft && m.maxRight <= m.colRight + 1 && m.minLeft >= m.colLeft - 1, `a toolbar control leaves the reader column or runs under the study panel: controls ${m.minLeft}..${m.maxRight}, column ${m.colLeft}..${m.colRight}, panel starts ${m.panelLeft}`);
@@ -245,7 +245,8 @@ test('phone guard: at 390px the Read screen has the same boxes as at the base co
 
 // ── the audit round: a docked word study lives only in the docked panel ─────────────────────────────────────────────────────────────────────────
 const wordLabels = (a, id = 'G25') => a.ev(`[...document.querySelectorAll('*')].filter(e => e.children.length === 0 && /^STRONG'S ${id}\\b/.test(e.textContent.trim())).length`);
-const clickBtn = (a, text) => a.ev(`(() => { const b = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(text)}); if (!b) return false; b.click(); return true; })()`);
+// [chunk 3] scoped: a click may only land on a button in the toolbar rows, the More menu, or (for the sidebar) an explicit scope, and NEVER on the hidden measure row's clones
+const clickBtn = (a, text, scope = '[data-read-bar], [data-read-more-menu]') => a.ev(`(() => { const b = [...document.querySelectorAll(${JSON.stringify(scope)})].flatMap(r => [...r.querySelectorAll('button')]).filter(b => !b.closest('[data-read-measure]')).find(b => b.textContent.trim() === ${JSON.stringify(text)}); if (!b) return false; b.click(); return true; })()`);
 const PANEL_W = `(() => { let a = document.querySelector('[data-read-toolbar]') || document.querySelector('[data-read-bar]'); while (a) { if (getComputedStyle(a).flexGrow === '1' && a.querySelector('[data-read-bar]') && a.parentElement.children.length >= 1) return a.nextElementSibling ? Math.round(a.nextElementSibling.getBoundingClientRect().width) : 0; a = a.parentElement; } return -1; })()`;
 
 test('a docked word study never becomes a sheet elsewhere: leaving the reader for Today, for the Plans list, or narrowing under 900px leaves NO word-study view', { skip, timeout: 300000 }, async () => {
@@ -257,16 +258,16 @@ test('a docked word study never becomes a sheet elsewhere: leaving the reader fo
     assert.equal(await clickBtn(a, 'Plans'), true, 'no Plans tab');
     await sleep(900);
     assert.equal(await wordLabels(a), 0, 'switching the reader to Plans left a word-study sheet over it');
-    assert.equal(await clickBtn(a, 'Bible'), true);
+    assert.equal(await clickBtn(a, 'Bible', '.trinity.desktop'), true);
     await sleep(900);
     assert.equal(await wordLabels(a), 0, 'the docked study came back by itself after Plans');
     await tapWord(a);
     await sleep(600);
     assert.equal(await wordLabels(a), 1);
-    assert.equal(await clickBtn(a, 'Today'), true, 'no Today in the sidebar');
+    assert.equal(await clickBtn(a, 'Today', '.trinity.desktop'), true, 'no Today in the sidebar');
     await sleep(900);
     assert.equal(await wordLabels(a), 0, 'a word-study sheet popped over Today');
-    assert.equal(await clickBtn(a, 'Read'), true);
+    assert.equal(await clickBtn(a, 'Read', '.trinity.desktop'), true);
     await sleep(1200);
     await tapWord(a);
     await sleep(600);
@@ -332,8 +333,8 @@ test('the hide-study toggle hides the panel even while a word study is open, and
   } finally { a.close(); }
 });
 
-test('the study toggle is kept in the two-row layout (1024): it hides and shows the docked panel', { skip, timeout: 240000 }, async () => {
-  const a = await reader({ width: 1024, ready: `document.querySelector('[data-read-bar]') && document.querySelector('#rv-1')` });
+test('the study toggle is kept in the two-row layout (900): it hides and shows the docked panel', { skip, timeout: 240000 }, async () => {
+  const a = await reader({ width: 900, ready: `document.querySelector('[data-read-bar]') && document.querySelector('#rv-1')` });
   try {
     assert.equal(await a.ev(`document.querySelector('[data-read-bar]').getAttribute('data-read-bar')`), 'two-row');
     assert.equal(await a.ev(`!!tourKitFind('study') && tourKitFind('study').getBoundingClientRect().width > 0`), true, 'no study toggle in the two-row toolbar');
@@ -359,7 +360,8 @@ test('the docked word study shows the ORIGINAL-LANGUAGE form of the tapped verse
     await sleep(800);
     assert.equal(await a.ev(`!!document.querySelector('[data-testid="original-words"]') && /In this verse/.test(document.querySelector('[data-testid="original-words"]').textContent) && /ἀγαπάω/.test(document.querySelector('[data-testid="original-words"]').textContent)`), true, 'the docked study has no "In this verse" form');
     assert.ok((await a.ev(`JSON.stringify(window.__asked)`)).includes('[43,1,"1","greek","G25"]'), 'the panel did not ask for the tapped verse: ' + await a.ev(`JSON.stringify(window.__asked)`));
-    assert.equal(await clickBtn(a, 'John 2'), true, 'no next-chapter button: ' + await a.ev(`JSON.stringify([...document.querySelectorAll('button')].map(b => b.textContent.trim()).filter(Boolean).slice(0, 40))`));
+    // [chunk 4] the in-flow footer button ('John 2') is gone on a computer; the floating pager's Next button is the way on
+    assert.equal(await a.ev(`(() => { const b = document.querySelector('[data-reader-pager] button[aria-label^="Next chapter"]'); if (!b || b.disabled) return false; b.click(); return true; })()`), true, 'no next-chapter button in the pager');
     await sleep(1500);
     assert.equal(await wordLabels(a), 1, 'the study itself should stay open');
     assert.equal(await a.ev(`!document.querySelector('[data-testid="original-words"]')`), true, '"In this verse" still refers to the previous chapter');

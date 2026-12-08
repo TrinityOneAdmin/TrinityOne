@@ -147,7 +147,8 @@ function VerseRow({ n, html, hl, note, bookmarked, bmIcon, selected, reading, on
 
 // ── header ──
 const ONE_ROW_MIN = 680;   // reader column width (px) assumed to fit the one-row toolbar until the real width has been MEASURED for the book/version on screen (see ReadScreen: `need`)
-function ReadHeader({ ctx, loc, version, onBook, onChapter, onVersion, onSettings, compare, onCompare, cmpAbbr, onCompareVersion, onListen, narrating, canListen, oneRow }) {
+function ReadHeader({ ctx, loc, version, onBook, onChapter, onVersion, onSettings, compare, onCompare, cmpAbbr, onCompareVersion, onListen, narrating, canListen, oneRow, desktopBar }) {
+  if (ctx.desktop && desktopBar) return <ReadHeaderDesktop ctx={ctx} loc={loc} version={version} bookNum={desktopBar.bookNum} onBook={onBook} onChapter={onChapter} onVersion={onVersion} onSettings={onSettings} compare={compare} onCompare={onCompare} cmpAbbr={cmpAbbr} onCompareVersion={onCompareVersion} onListen={onListen} narrating={narrating} canListen={canListen} plan={desktopBar.plan} abbr={desktopBar.abbr} onMore={desktopBar.onMore} moreOpen={desktopBar.moreOpen} />;
   const d = !!ctx.desktop && oneRow !== false;   // computer: ONE row (the same elements, moved, never a second toolbar)
   const sq = { width: 36, height: 36 };
   const on = { width: 36, height: 36, background: 'var(--clay)', color: 'var(--on-clay)', borderColor: 'var(--clay)' };
@@ -206,6 +207,165 @@ function ReadHeader({ ctx, loc, version, onBook, onChapter, onVersion, onSetting
       </React.Fragment>)}
     </div>
   );
+}
+
+// ── THE DESKTOP READ TOOLBAR (ctx.desktop only; the phone keeps ReadHeader above, byte for byte) ─────────────────────────────────────────────
+// A readable short name for each book, SBL-style, used ONLY where the full name does not fit (the two-row toolbar at the narrow end of the
+// desktop gate). Indexed by book id - 1, the same order as Bible.BOOK_NAMES (66 books, then the deuterocanon). Falls back to the full name for an
+// id this table does not know. The owner reviews this list.
+const READER_SHORT_BOOK_NAMES = [
+  'Gen', 'Exod', 'Lev', 'Num', 'Deut', 'Josh', 'Judg', 'Ruth',
+  '1 Sam', '2 Sam', '1 Kgs', '2 Kgs', '1 Chr', '2 Chr', 'Ezra', 'Neh',
+  'Esth', 'Job', 'Ps', 'Prov', 'Eccl', 'Song', 'Isa', 'Jer',
+  'Lam', 'Ezek', 'Dan', 'Hos', 'Joel', 'Amos', 'Obad', 'Jonah',
+  'Mic', 'Nah', 'Hab', 'Zeph', 'Hag', 'Zech', 'Mal', 'Matt',
+  'Mark', 'Luke', 'John', 'Acts', 'Rom', '1 Cor', '2 Cor', 'Gal',
+  'Eph', 'Phil', 'Col', '1 Thess', '2 Thess', '1 Tim', '2 Tim', 'Titus',
+  'Phlm', 'Heb', 'James', '1 Pet', '2 Pet', '1 John', '2 John', '3 John',
+  'Jude', 'Rev',
+  'Tob', 'Jdt', 'Add Esth', 'Wis', 'Sir', 'Bar',
+  'Let Jer', 'Pr Azar', 'Sus', 'Bel',
+  '1 Macc', '2 Macc', '1 Esd', '2 Esd', 'Pr Man',
+  'Ps 151', '3 Macc', '4 Macc',
+];
+function readerShortBookName(book, full) { return READER_SHORT_BOOK_NAMES[book - 1] || full; }
+
+// WHICH TOOLBAR, decided by MEASURED widths only (no flip-flop: the measured widths are of the measure row's clones, which are drawn the same in every
+// mode, so what the toolbar shows never changes what is measured). `avail` = the reader column; `M` = { pill, ver, cmp, icon, tabs } natural widths;
+// `o` = { cmp, listen, plans, study } which of the optional items exist. One row = 24 padding + the 4px spacer + 8 per item + the items.
+//  - everything fits                      -> one row, all items, no More
+//  - the FLOOR (pill, version, compare chip, Study, More) fits -> one row; the rest join in priority order (search, compare, text size, listen,
+//    Bible|Plans tabs) while they fit; whatever is left goes into More
+//  - the floor does not fit               -> the two-row toolbar (the phone's rows)
+function readerBarPlan(avail, M, o) {
+  const need = (ws) => 24 + 4 + ws.reduce((t, w) => t + w + 8, 0);
+  const fixed = [M.pill, M.ver].concat(o.cmp ? [M.cmp] : [], o.study ? [M.icon] : []);
+  const ladder = [['search', M.icon], ['compare', M.icon], ['sliders', M.icon]].concat(o.listen ? [['listen', M.icon]] : [], o.plans ? [['tabs', M.tabs]] : []);
+  const all = ladder.map(x => x[0]);
+  if (need(fixed.concat(ladder.map(x => x[1]))) <= avail) return { mode: 'one', shown: all, more: false };
+  const base = fixed.concat([M.icon]);   // + the More button
+  if (need(base) > avail) return { mode: 'two', shown: all, more: false };
+  const ws = base.slice(), shown = [];
+  for (const [k, w] of ladder) { if (need(ws.concat([w])) > avail) break; ws.push(w); shown.push(k); }
+  return { mode: 'one', shown, more: true };
+}
+// ROW 2 of the two-row toolbar: the full book name if the row has room for it, else the short name AND a tighter row (padding 12 -> 8, gap 8 -> 6,
+// chip padding 12 -> 9), which is what clears 1 Thessalonians / Song of Solomon + compare at 900px.
+function readerRow2Plan(avail, M, o) {
+  const ws = [M.pill, M.ver].concat(o.cmp ? [M.cmp] : []);
+  return { abbr: 24 + 4 + ws.reduce((t, w) => t + w + 8, 0) > avail };
+}
+// the book pill + version chip + compare chip, drawn LIVE (handlers, tour anchors) or as the measure row's inert clones (`measure`: none of those)
+function readerBarParts(o) {
+  const m = !!o.measure;
+  const chev = (c, s) => <Icon name="chevD" size={s || 14} stroke={2.2} color={c} style={{ flexShrink: 0 }} />;
+  const txt = { fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15.5, color: 'var(--ink)', whiteSpace: 'nowrap' };
+  const label = o.abbr ? o.bookShort : o.bookFull;
+  const chip = (anchor, color, text, onClick) => (
+    <button type="button" tabIndex={m ? -1 : undefined} data-tour={m ? undefined : anchor} onClick={m ? undefined : onClick} style={{
+      display: 'flex', alignItems: 'center', gap: 4, border: '1px solid var(--line)', cursor: 'pointer', background: 'var(--surface)', flexShrink: 0,
+      borderRadius: 12, padding: o.tight ? '9px 9px' : '9px 12px', fontWeight: 700, fontSize: 13, color, boxShadow: 'var(--shadow)', whiteSpace: 'nowrap',
+    }}><span>{text}</span>{chev(color, 13)}</button>);
+  const pill = (
+    <span data-m={m ? 'pill' : undefined} style={{ display: 'flex', alignItems: 'stretch', flexShrink: 0, background: 'var(--surface)', boxShadow: 'var(--shadow)', borderRadius: 12 }}>
+      <button type="button" tabIndex={m ? -1 : undefined} onClick={m ? undefined : o.onBook} title={!m && o.abbr ? o.bookFull : undefined} aria-label={!m && o.abbr ? o.bookFull : undefined}
+        style={{ display: 'flex', alignItems: 'center', gap: 5, border: 'none', cursor: 'pointer', background: 'transparent', flexShrink: 0, borderRadius: '12px 0 0 12px', padding: '9px 10px 9px 13px', ...txt }}>
+        <span>{label}</span>{chev('var(--ink-3)')}
+      </button>
+      <button type="button" tabIndex={m ? -1 : undefined} onClick={m ? undefined : (ev) => o.onChapter(ev.currentTarget.getBoundingClientRect())}
+        style={{ display: 'flex', alignItems: 'center', gap: 4, border: 'none', borderLeft: '1px solid var(--line)', cursor: 'pointer', background: 'transparent', flexShrink: 0, borderRadius: '0 12px 12px 0', padding: '9px 13px 9px 10px', ...txt }}>
+        {o.ch}{chev('var(--ink-3)')}
+      </button>
+    </span>);
+  return { pill, ver: chip('version', 'var(--clay)', o.version, o.onVersion), cmp: o.cmpAbbr ? chip('compare-version', 'var(--sage)', o.cmpAbbr, o.onCompareVersion) : null };
+}
+// the live toolbar. `plan` = readerBarPlan's answer (mode, which ladder items are in the bar, whether More exists); `abbr` = readerRow2Plan's.
+function ReadHeaderDesktop({ ctx, loc, version, bookNum, onBook, onChapter, onVersion, onSettings, compare, onCompare, cmpAbbr, onCompareVersion, onListen, narrating, canListen, plan, abbr, onMore, moreOpen }) {
+  const sq = { width: 36, height: 36 };
+  const on = { width: 36, height: 36, background: 'var(--clay)', color: 'var(--on-clay)', borderColor: 'var(--clay)' };
+  const one = plan.mode === 'one';
+  const inBar = (k) => !one || plan.shown.indexOf(k) >= 0;
+  const studyOff = !!ctx.studyPanelOff;
+  const parts = readerBarParts({ bookFull: loc.book, bookShort: readerShortBookName(bookNum, loc.book), abbr: !one && abbr, tight: !one && abbr, ch: loc.ch, version, cmpAbbr,
+    onBook, onChapter, onVersion, onCompareVersion });
+  const tabs = <ReadPlansTabs ctx={ctx} compact={one} />;
+  const search = <IconBtn name="search" size={18} onClick={() => ctx.openSearch()} style={sq} />;
+  const listen = canListen ? <IconBtn name="headphones" data-tour="listen" size={18} onClick={onListen} style={narrating ? on : sq} /> : null;
+  const cmp = <IconBtn name="compare" size={18} onClick={onCompare} style={compare ? on : sq} />;
+  const sliders = <IconBtn name="sliders" size={18} onClick={onSettings} style={sq} />;
+  const study = ctx.setStudyPanelOff ? <IconBtn name="comment" data-tour="study" size={18} title={studyOff ? 'Show study panel' : 'Hide study panel'} onClick={() => ctx.setStudyPanelOff(!studyOff)} style={studyOff ? sq : on} /> : null;
+  const moreBtn = one && plan.more ? <IconBtn name="dots" size={18} data-read-more="" aria-haspopup="menu" aria-expanded={!!moreOpen} title="More" onClick={(e) => onMore(e.currentTarget.getBoundingClientRect())} style={moreOpen ? on : sq} /> : null;
+  const barStyle = {
+    position: 'absolute', top: 0, left: 0, right: 0, zIndex: 20, paddingTop: 'calc(env(safe-area-inset-top, 0px) + 8px)',
+    background: 'color-mix(in oklab, var(--paper) 88%, transparent)', backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)', borderBottom: '1px solid var(--line-2)',
+  };
+  if (one) return (
+    <div data-read-bar="one-row" style={barStyle}>
+      <div data-read-toolbar="one-row" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 12px 8px', boxSizing: 'border-box' }}>
+        {inBar('tabs') ? <div style={{ flexShrink: 0 }}>{tabs}</div> : null}
+        {parts.pill}{parts.ver}{parts.cmp}
+        <div style={{ flex: 1, minWidth: 4 }} />
+        {inBar('search') ? search : null}{inBar('listen') ? listen : null}{inBar('compare') ? cmp : null}{inBar('sliders') ? sliders : null}{study}{moreBtn}
+      </div>
+    </div>);
+  return (
+    <div data-read-bar="two-row" style={barStyle}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 12px 0' }}>
+        <div style={{ flex: 1, minWidth: 0 }}>{tabs}</div>
+        {search}{listen}{cmp}{sliders}{study}
+      </div>
+      <div data-read-row2="" style={{ display: 'flex', alignItems: 'center', gap: abbr ? 6 : 8, padding: abbr ? '10px 8px 11px' : '10px 12px 11px' }}>
+        {parts.pill}{parts.ver}{parts.cmp}
+        <div style={{ flex: 1, minWidth: 4 }} />
+      </div>
+    </div>);
+}
+// The measure row: inert, hidden clones of the toolbar's pieces at their natural width, in a 0x0 clipped box that is a SIBLING of the bar (never inside
+// [data-read-bar], so it cannot add to the bar's scrollWidth or match a `[data-read-bar] button` query). The tabs clone is plain spans (no onClick at
+// all: a hidden real ReadPlansTabs would still answer .click()). The icon clone is a real IconBtn with its aria-label and title removed.
+function ReadMeasureRow({ innerRef, ctx, loc, version, cmpAbbr }) {
+  const parts = readerBarParts({ measure: true, bookFull: loc.book, bookShort: loc.book, ch: loc.ch, version, cmpAbbr, abbr: false });
+  const resourcesOn = !(ctx.church && ctx.church.features && ctx.church.features.resources === false);
+  const tab = (ic, label) => <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '4px 12px', borderRadius: 10, fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 13.5 }}><Icon name={ic} size={16} stroke={1.8} />{label}</span>;
+  return (
+    <div data-read-measure="" aria-hidden="true" inert="" style={{ position: 'absolute', left: 0, top: 0, width: 0, height: 0, overflow: 'hidden', contain: 'strict', pointerEvents: 'none', visibility: 'hidden' }}>
+      <div ref={innerRef} style={{ display: 'flex', width: 'max-content', whiteSpace: 'nowrap', pointerEvents: 'none' }}>
+        <div data-m="tabs" style={{ display: 'flex', gap: 4, padding: 2, borderRadius: 13, border: '1px solid var(--line)', flexShrink: 0 }}>{tab('read', 'Bible')}{resourcesOn ? tab('plans', 'Plans') : null}</div>
+        {parts.pill}
+        <span data-m="ver" style={{ display: 'flex', flexShrink: 0 }}>{parts.ver}</span>
+        {parts.cmp ? <span data-m="cmp" style={{ display: 'flex', flexShrink: 0 }}>{parts.cmp}</span> : null}
+        <span data-m="icon" style={{ display: 'flex', flexShrink: 0 }}><IconBtn name="search" size={18} tabIndex={-1} aria-label={undefined} title={undefined} style={{ width: 36, height: 36 }} /></span>
+      </div>
+    </div>);
+}
+// "More": the toolbar items that did not fit, as a small menu. Rendered by ReadScreen as a sibling of the scroller (the header's backdrop-filter would make
+// a position:fixed backdrop inside it cover only the header), positioned from the More button's rect like the chapter/verse menu.
+function ReadMoreMenu({ open, anchor, onClose, rows, onLost }) {
+  const panelRef = useR(null);
+  useBackLayer(open && !!anchor, onClose);
+  useDialogA11y(open && !!anchor, panelRef, onClose);
+  // useDialogA11y hands focus back to the button that opened the menu; if that button has gone (a resize took More out of the bar) put focus somewhere real
+  useE(() => {
+    if (!open || !anchor) return;
+    const from = document.activeElement;
+    return () => { setTimeout(() => { const ae = document.activeElement; if (!from || !document.body.contains(from) || !ae || ae === document.body || !document.body.contains(ae)) onLost && onLost(); }, 0); };
+  }, [open, !!anchor]);
+  // open: the first row takes focus (useDialogA11y itself only focuses the panel)
+  useE(() => { if (!open || !anchor) return; const t = setTimeout(() => { const b = panelRef.current && panelRef.current.querySelector('button'); if (b) try { b.focus(); } catch (e) {} }, 90); return () => clearTimeout(t); }, [open, !!anchor]);
+  if (!open || !anchor) return null;
+  const vw = (typeof window !== 'undefined' && window.innerWidth) || 360;
+  const left = Math.max(8, Math.min(anchor.right - 220, vw - 228));
+  return (
+    <React.Fragment>
+      <div data-read-more-backdrop="" onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
+      <div ref={panelRef} role="menu" aria-label="More" tabIndex={-1} data-read-more-menu="" style={{ position: 'fixed', top: anchor.bottom + 6, left, width: 220, zIndex: 41, background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 16, boxShadow: 'var(--shadow-lg)', padding: 6, animation: 'trinityRise .16s ease both' }}>
+        {rows.map(r => (
+          <button key={r.key} type="button" role="menuitem" data-more-row={r.key} onClick={() => { onClose(); r.fn(); }} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 11, padding: '10px 12px', border: 'none', borderRadius: 11, cursor: 'pointer', textAlign: 'left',
+            background: r.on ? 'color-mix(in oklab, var(--clay) 14%, var(--surface))' : 'transparent', color: 'var(--ink)', fontFamily: 'var(--font-ui)', fontWeight: 600, fontSize: 14 }}>
+            <Icon name={r.icon} size={18} />{r.label}{r.on ? <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--clay)', fontWeight: 700 }}>On</span> : null}
+          </button>))}
+      </div>
+    </React.Fragment>);
 }
 
 // ── verse action sheet ──
@@ -546,7 +706,9 @@ function WordStudySheet({ id, open, onClose, docked, onWord, canBack, onBack, ve
                 </React.Fragment>}
             </div>
           </div>
-          <IconBtn name="x" onClick={onClose} />
+          {/* docked (the desktop study panel): the panel has its own X that HIDES the panel, so this control must not look like one: it goes back to the commentary */}
+          {docked ? <button type="button" aria-label="Back to commentary" title="Back to commentary" data-word-back-to-commentary="" onClick={onClose} style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 4, height: 40, padding: '0 12px 0 8px', borderRadius: 14, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', cursor: 'pointer', boxShadow: 'var(--shadow)', fontFamily: 'var(--font-ui)', fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap' }}><Icon name="chevL" size={18} />Commentary</button>
+            : <IconBtn name="x" onClick={onClose} />}
         </div>
         {origWords.length ? (
           <div data-testid="original-words" style={{ background: 'var(--surface-2)', border: '1px solid var(--line)', borderRadius: 14, padding: '11px 14px', marginTop: 14 }}>
@@ -1702,12 +1864,19 @@ function ReadScreen({ ctx }) {
   const loc = ctx.loc || Bible.defaultLoc() || { book: 43, chap: 1 };
   const version = ctx.version;
   const [compare, setCompare] = useS(false);
-  // `need` = the width the one-row toolbar ACTUALLY takes for the book / chapter / version on screen (its controls never shrink, so a long book name or
-  // version label is never clipped). It is measured while the one row is drawn and remembered, so the choice of row does not depend on which row is
-  // showing (no flip-flop): until it is known for this book/version the old ONE_ROW_MIN is used.
-  const [need, setNeed] = useS({ key: '', w: 0 });
-  const needKey = String(loc.book) + '|' + loc.chap + '|' + ctx.version + '|' + (compare ? 1 : 0);
-  const oneRow = !!ctx.desktop && (colW == null || colW >= (need.key === needKey ? need.w : ONE_ROW_MIN));
+  // WHICH TOOLBAR (desktop): readerBarPlan(), a pure function of the reader column (`colW`) and the MEASURED natural widths `M` of the toolbar's pieces
+  // (the measure row, drawn the same whatever toolbar is showing, so the answer cannot flip-flop). Until the first measurement lands (first paint only)
+  // ONE_ROW_MIN stands in. One row -> H 54; two rows -> H 122, the phone's.
+  const [M, setM] = useS(null);
+  const measRef = useR(null);
+  const [moreAnchor, setMoreAnchor] = useS(null);   // the More button's rect while its menu is open
+  const _plansOn = !(ctx.church && ctx.church.features && ctx.church.features.resources === false);
+  const _hasCmp = !!compare && Bible.versions().length > 1;
+  const _all = ['search', 'compare', 'sliders', 'listen', 'tabs'];
+  const barPlan = (ctx.desktop && colW != null && M) ? readerBarPlan(colW, M, { cmp: _hasCmp, listen: true, plans: _plansOn, study: !!ctx.setStudyPanelOff })
+    : { mode: (!!ctx.desktop && (colW == null || colW >= ONE_ROW_MIN)) ? 'one' : 'two', shown: _all, more: false };
+  const oneRow = !!ctx.desktop && barPlan.mode === 'one';
+  const row2 = (ctx.desktop && colW != null && M) ? readerRow2Plan(colW, M, { cmp: _hasCmp }) : { abbr: false };
   const H = oneRow ? 54 : 122;
   const [cmpSide, setCmpSide] = useS(null);
   const [scale, setScale] = useS(() => lsGet('trinityone.readerScale', 1.08));
@@ -1763,15 +1932,23 @@ function ReadScreen({ ctx }) {
     if (typeof ResizeObserver === 'function') { colObs.current.ro = new ResizeObserver(measure); colObs.current.ro.observe(el); }
   });
   useE(() => () => { if (colObs.current.ro) colObs.current.ro.disconnect(); }, []);
-  // measure the one-row toolbar's real need (controls + gaps + the 12px padding each side + the spacer's 4px minimum), after every render that draws it
-  (React.useLayoutEffect || useE)(() => {
-    if (!oneRow || !scrollRef.current) return;
-    const row = (scrollRef.current.parentElement || scrollRef.current).querySelector('[data-read-toolbar]');
-    if (!row) return;
-    const kids = [...row.children].filter(c => c.getBoundingClientRect().width > 0);
-    const w = Math.ceil(kids.reduce((t, c) => t + (c.style.flex ? 4 : c.getBoundingClientRect().width), 0) + 8 * (kids.length - 1) + 24);
-    if (need.key !== needKey || Math.abs(need.w - w) > 1) setNeed({ key: needKey, w });
-  });
+  // measure the toolbar's pieces (natural widths from the measure row) after every render, and again when the web fonts have loaded (Sora swaps in late).
+  // setM keeps the OLD object unless a width moved by more than 1px, so this cannot loop.
+  const measureBar = () => {
+    const root = measRef.current; if (!root) return;
+    const g = (k) => { const e = root.querySelector('[data-m="' + k + '"]'); return e ? Math.ceil(e.getBoundingClientRect().width) : 0; };
+    const n = { pill: g('pill'), ver: g('ver'), cmp: g('cmp'), icon: g('icon'), tabs: g('tabs') };
+    setM(p => (p && Object.keys(n).every(k => Math.abs(p[k] - n[k]) <= 1)) ? p : n);
+  };
+  (React.useLayoutEffect || useE)(() => { if (ctx.desktop) measureBar(); });
+  useE(() => {
+    if (!ctx.desktop || typeof document === 'undefined' || !document.fonts || !document.fonts.ready) return;
+    let live = true; document.fonts.ready.then(() => { if (live) measureBar(); });
+    return () => { live = false; };
+  }, [ctx.desktop]);
+  // the More menu closes when the column changes width or More leaves the bar
+  useE(() => { setMoreAnchor(null); }, [colW]);
+  useE(() => { if (moreAnchor && !(oneRow && barPlan.more)) setMoreAnchor(null); });
   // Cross-reference panel follows the reader: track the verse at the top of the reader, and let the panel
   // register a "scroll your list to verse N" callback so it can align to where the reader is (owner 2026-10-14).
   const topVerseRef = useR(null);
@@ -2086,13 +2263,14 @@ function ReadScreen({ ctx }) {
 
   return (
     <div style={{ position: 'absolute', inset: 0 }}>
-      <ReadHeader oneRow={oneRow} ctx={ctx} loc={{ book: bname, ch: loc.chap }} version={version}
+      <ReadHeader oneRow={oneRow} desktopBar={ctx.desktop ? { bookNum: loc.book, plan: barPlan, abbr: !oneRow && row2.abbr, onMore: (rect) => setMoreAnchor(rect), moreOpen: !!moreAnchor } : null} ctx={ctx} loc={{ book: bname, ch: loc.chap }} version={version}
         onBook={() => setSheet('book')} onChapter={(rect) => { setCvAnchor(rect); setSheet('cv'); }} onVersion={() => setSheet('version')}
         onSettings={() => setSheet('settings')} compare={!!compare} onCompare={() => { setCompare(c => c ? false : true); setCmpSide(null); }}
         cmpAbbr={compare && vlist.length > 1 ? cmpAbbr : null} onCompareVersion={() => setSheet('cmpVersion')}
         onListen={listenChapter} narrating={audioOnThis && audio.playing} canListen={true} />
+      {ctx.desktop ? <ReadMeasureRow innerRef={measRef} ctx={ctx} loc={{ book: bname, ch: loc.chap }} version={version} cmpAbbr={compare && vlist.length > 1 ? cmpAbbr : null} /> : null}
 
-      <div ref={scrollRef} className="no-scrollbar" onScroll={onReaderScroll}
+      <div ref={scrollRef} className="no-scrollbar" tabIndex={ctx.desktop ? -1 : undefined} onScroll={onReaderScroll}
         onTouchStart={onSwipeStart} onTouchMove={onSwipeMove} onTouchEnd={onSwipeEnd} onTouchCancel={() => { swipe.current = null; }}
         style={{ position: 'absolute', inset: 0, overflowY: 'auto', overflowX: 'hidden', padding: 'calc(env(safe-area-inset-top, 0px) + ' + H + 'px) 18px ' + ((typeof planReadBarShown === 'function' && planReadBarShown(ctx, loc)) ? 184 : 116) + 'px', scrollPaddingTop: 'calc(env(safe-area-inset-top, 0px) + ' + (H + 8) + 'px)', overflowAnchor: 'none' }}>
         {/* desktop: the text is ONE centred column (compare: wider, two columns). The column is capped HERE, not by a wrapper in app.jsx, so the
@@ -2200,21 +2378,34 @@ function ReadScreen({ ctx }) {
             </div>
           )}
 
-          {/* footer nav */}
-          <div style={{ display: 'flex', gap: 10, marginTop: 26 }}>
+          {/* footer nav (the phone; a computer has the floating pager) */}
+          {ctx.desktop ? null : <div style={{ display: 'flex', gap: 10, marginTop: 26 }}>
             <button disabled={!prev} onClick={() => prev && ctx.setLoc(prev)} style={{ ...navBtnStyle, opacity: prev ? 1 : .4 }}>
               <Icon name="chevL" size={16} /> {prev ? Bible.refLabel(prev) : 'Start'}
             </button>
             <button disabled={!next} onClick={() => next && ctx.setLoc(next)} style={{ ...navBtnStyle, color: 'var(--clay)', fontWeight: 700, opacity: next ? 1 : .4 }}>
               {next ? Bible.refLabel(next) : 'End'} <Icon name="chevR" size={16} />
             </button>
-          </div>
+          </div>}
         </div>
         {/* room for the floating player: a box, not var() padding — see ScreenScroll in screens-today.jsx */}
         <div aria-hidden="true" data-player-room="" style={{ height: 'max(0px, calc(var(--trinity-player-h, 0px) - 116px))' }} />
       </div>
       {/* the plan bar FLOATS above the tab bar, outside the scroller (the scroller's bottom padding makes room) */}
       {typeof PlanReadBar === 'function' ? <PlanReadBar ctx={ctx} loc={loc} /> : null}
+      {/* DESKTOP: a small floating chapter pager (replaces the footer nav). Below the sheets and the header, above the plan bar; hidden while a sheet or menu is open. */}
+      {ctx.desktop && !sheet && !moreAnchor ? (() => {
+        const nCh = Bible.maxChapter(loc.book, version) || 1;
+        const pb = { display: 'flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32, borderRadius: 999, border: 'none', background: 'transparent', color: 'var(--ink)', cursor: 'pointer', padding: 0 };
+        const lab = (d, t) => t ? (d + ' chapter: ' + Bible.refLabel(t)) : (d === 'Previous' ? 'Start of the Bible' : 'End of the Bible');
+        return (
+          <div data-reader-pager="" style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: (typeof planReadBarShown === 'function' && planReadBarShown(ctx, loc)) ? 96 : 20, zIndex: 15, display: 'flex', alignItems: 'center', gap: 4, padding: '4px 8px', borderRadius: 999,
+            background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: 'var(--shadow-lg)', fontFamily: 'var(--font-ui)', fontSize: 13, fontWeight: 600, color: 'var(--ink-2)' }}>
+            <button type="button" disabled={!prev} aria-label={lab('Previous', prev)} title={lab('Previous', prev)} onClick={() => prev && ctx.setLoc(prev)} style={{ ...pb, opacity: prev ? 1 : .35 }}><Icon name="chevL" size={16} /></button>
+            <span style={{ padding: '0 6px', whiteSpace: 'nowrap' }}>{bname} {loc.chap} · {loc.chap} of {nCh}</span>
+            <button type="button" disabled={!next} aria-label={lab('Next', next)} title={lab('Next', next)} onClick={() => next && ctx.setLoc(next)} style={{ ...pb, opacity: next ? 1 : .35, color: 'var(--clay)' }}><Icon name="chevR" size={16} /></button>
+          </div>);
+      })() : null}
 
       <ActionSheet label={rangeRef} multi={multi} ctx={sheetCtx} open={sheet === 'action'} onClose={dismiss}
         curColor={passageKeys.length && passageKeys.every(k => ctx.highlights[k] === ctx.highlights[passageKeys[0]]) ? ctx.highlights[passageKeys[0]] : null}
@@ -2242,6 +2433,16 @@ function ReadScreen({ ctx }) {
         serif={serif} setSerif={setSerif} showStrongs={showStrongs} setShowStrongs={setShowStrongs} ctx={ctx} />
       <BookPicker open={sheet === 'book'} onClose={close} version={version}
         onPick={(book, c, v) => { close(); ctx.setLoc({ book, chap: c, verse: v || undefined }); }} />
+      {ctx.desktop ? (() => {
+        const hidden = (k) => !(barPlan.shown.indexOf(k) >= 0);
+        const rows = [];
+        if (_plansOn && hidden('tabs')) rows.push({ key: 'plans', icon: 'plans', label: 'Plans', fn: () => ctx.setReadView('plans') });
+        if (hidden('listen')) rows.push({ key: 'listen', icon: 'headphones', label: 'Listen', on: audioOnThis && audio.playing, fn: listenChapter });
+        if (hidden('sliders')) rows.push({ key: 'sliders', icon: 'sliders', label: 'Text size', fn: () => setSheet('settings') });
+        if (hidden('compare')) rows.push({ key: 'compare', icon: 'compare', label: 'Compare', on: !!compare, fn: () => { setCompare(c => c ? false : true); setCmpSide(null); } });
+        if (hidden('search')) rows.push({ key: 'search', icon: 'search', label: 'Search', fn: () => ctx.openSearch() });
+        return <ReadMoreMenu open={!!moreAnchor} anchor={moreAnchor} onClose={() => setMoreAnchor(null)} rows={rows} onLost={() => { try { const mb = document.querySelector('[data-read-more]'); (mb || scrollRef.current).focus(); } catch (e) {} }} />;
+      })() : null}
       <ChapterVerseMenu open={sheet === 'cv'} onClose={close} anchor={cvAnchor} loc={loc} version={version}
         onPick={(c, v) => { ctx.setLoc({ book: loc.book, chap: c, verse: v || undefined }); if (v != null) close(); }} />
 
