@@ -68,9 +68,25 @@ window.safeImgUrl = function (v) {
     "Eph","Php","Col","1Th","2Th","1Ti","2Ti","Tit","Phm","Heb","Jas","1Pe","2Pe","1Jn","2Jn","3Jn","Jud","Rev",
     "Tob","Jdt","AddEst","Wis","Sir","Bar","LJe","PrAz","Sus","Bel","1Ma","2Ma","1Es","2Es","Man","Ps151","3Ma","4Ma"
   ];
-  const bookName = n => BOOK_NAMES[n - 1] || ("Book " + n);
-  const bookAbbr = n => BOOK_ABBR[n - 1] || ("B" + n);
-  const bookGroup = n => (n <= 39 ? "ot" : n <= 66 ? "nt" : "ap");
+  // A STORY COLLECTION rides a RESERVED book number (>= STORY_BOOK_BASE). Its labels do not live in the
+  // BOOK_NAMES table — they come from the owning synthetic-translation src (kind:"story"): the "book" is the
+  // collection, each "chapter" is one story, each "verse" one paragraph. storySrcOf() is the LOOKUP that lets
+  // the four label functions resolve a story book without rewriting the real 1..84 numbering. It never fires
+  // for a real book (n < STORY_BOOK_BASE), so books 1..84 are untouched. `src`/`modules` are declared below but
+  // this is only ever CALLED after the module store exists, so the forward reference is safe.
+  const STORY_BOOK_BASE = 1001;
+  function storySrcOf(n, version){
+    if(!(n >= STORY_BOOK_BASE)) return null;
+    // the owning collection: the named version if it holds n, else the active src, else any loaded story
+    // collection that holds n (reserved numbers only ever belong to a story collection, so the scan is safe).
+    const s = src(version);
+    if(s && s.kind === "story" && s.maxChap && s.maxChap[n]) return s;
+    for(const a in modules){ const m = modules[a]; if(m && m.kind === "story" && m.maxChap && m.maxChap[n]) return m; }
+    return null;
+  }
+  const bookName = (n, version) => { const s = storySrcOf(n, version); return s ? s.name : (BOOK_NAMES[n - 1] || ("Book " + n)); };
+  const bookAbbr = (n, version) => { const s = storySrcOf(n, version); return s ? (s.abbr || s.name) : (BOOK_ABBR[n - 1] || ("B" + n)); };
+  const bookGroup = (n, version) => { const s = storySrcOf(n, version); return s ? "story" : (n <= 39 ? "ot" : n <= 66 ? "nt" : "ap"); };
 
   // name → book number, and "John 5" / "1 John 2:3" / "Psalms 23" → {book, chap, verse}
   const NAME_TO_NUM = {};
@@ -750,6 +766,40 @@ window.safeImgUrl = function (v) {
 
   function applyMeta(src, meta){ if(meta && meta.abbr) src.abbr = meta.abbr; if(meta && meta.name) src.name = meta.name; src.category = (meta && meta.category) || src.category || "bibles"; return src; }
 
+  // ── story collection: a flat children's story bible modelled as a synthetic translation ──
+  // Authoring JSON: { id, kind:"story-collection", name, author, year, source, pages, verse:false,
+  //                   stories:[ { title, body:[para,...], refs:[ "Genesis 1:1", ... ] } ] }
+  // The WHOLE collection is ONE reserved book (STORY_BOOK_BASE); each story is a chapter; each paragraph is a
+  // verse. It rides the existing Bible-switch machinery (addSource/versions/getVerses/maxChapter). The prose is
+  // untrusted text, so every paragraph is HTML-ESCAPED before it is wrapped in a <p> — it can carry no markup.
+  const _storyEscape = (s) => String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  function loadStoryCollection(parsed, meta){
+    if(!parsed || typeof parsed !== "object") throw new Error("not a story collection");
+    const stories = Array.isArray(parsed.stories) ? parsed.stories : [];
+    if(!stories.length) throw new Error("story collection has no stories");
+    // ONE collection → one reserved book. Sequential allocation for several collections is a later chunk; until
+    // then the single collection uses STORY_BOOK_BASE and every number >= it is understood to be a story book.
+    const book = STORY_BOOK_BASE;
+    const maxChap = {}; maxChap[book] = stories.length;
+    const bodyOf = (c) => { const st = stories[c - 1]; return (st && Array.isArray(st.body)) ? st.body : []; };
+    const coll = {
+      abbr: String(parsed.id || "story"),
+      name: String(parsed.name || "Story collection"),
+      kind: "story",
+      category: "bibles",
+      books: [book],
+      maxChap,
+      getVerses: (b, c) => (b === book ? bodyOf(c).map((p, i) => ({ v: i + 1, html: "<p>" + _storyEscape(p) + "</p>", text: String(p == null ? "" : p) })) : []),
+      plain:     (b, c) => (b === book ? bodyOf(c).map((p, i) => ({ v: i + 1, text: String(p == null ? "" : p) })) : []),
+      // per-chapter story title, and the cross-references kept for a LATER tap-navigation chunk (not wired now)
+      storyTitle: (c) => { const st = stories[c - 1]; return (st && st.title) ? String(st.title) : ("Story " + c); },
+      storyRefs:  (c) => { const st = stories[c - 1]; return (st && Array.isArray(st.refs)) ? st.refs : []; },
+      storyBook: book
+    };
+    return { kind: "story", abbr: addSource(applyMeta(coll, meta)) };
+  }
+
   // Returns {kind:'bible', abbr} or {kind:'dict'}.
   //
   // `preFiles` (optional): the entries of a zip, ALREADY extracted. A file a member handed us is extracted by
@@ -795,6 +845,10 @@ window.safeImgUrl = function (v) {
     // than register arbitrary JSON as a cross-ref set: meta.kind must be "crossref" and refs a plain object.
     if(head.replace(/^﻿/, "").trimStart().charAt(0) === "{"){
       let parsed = null; try{ parsed = JSON.parse(new TextDecoder().decode(u8)); }catch(e){ parsed = null; }
+      // a story collection (file import): { kind:"story-collection", stories:[...] } — route to the synthetic
+      // translation loader, leaving the crossref/worddef/original/dict branches below untouched.
+      if(parsed && (parsed.kind === "story-collection" || (parsed.meta && parsed.meta.kind === "story-collection")) && Array.isArray(parsed.stories))
+        return loadStoryCollection(parsed, meta);
       if(parsed && parsed.meta && parsed.meta.kind === "crossref" && parsed.refs && typeof parsed.refs === "object" && !Array.isArray(parsed.refs))
         return { kind: "crossref", abbr: loadCrossrefsJSON(parsed, (parsed.meta && parsed.meta.abbr) || (meta && meta.abbr)) };
     }
@@ -1205,7 +1259,9 @@ window.safeImgUrl = function (v) {
           await verifyIntegrity(item.url, bytes, item.sha256); await cachePut(item.url, bytes);
         }   // M3: verify before cache/parse
         const parsed = JSON.parse(new TextDecoder().decode(bytes));
-        loaded = (item.kind === "crossref")
+        loaded = (item.kind === "story-collection" || item.kind === "story")
+          ? loadStoryCollection(parsed, { abbr: item.abbr, name: item.name, category: "bibles" })
+          : (item.kind === "crossref")
           ? { kind: "crossref", abbr: loadCrossrefsJSON(parsed, item.abbr) }
           : (item.kind === "worddef")
           ? { kind: "worddef", abbr: loadWorddefsJSON(parsed, item.abbr) }
@@ -1545,6 +1601,10 @@ window.safeImgUrl = function (v) {
     }
     if(head.replace(/^﻿/, "").trimStart().charAt(0) === "{"){
       let parsed = null; try{ parsed = JSON.parse(new TextDecoder().decode(u8)); }catch(e){ parsed = null; }
+      if(parsed && (parsed.kind === "story-collection" || (parsed.meta && parsed.meta.kind === "story-collection")) && Array.isArray(parsed.stories) && parsed.stories.length){
+        const abbr = String(parsed.id || (parsed.meta && parsed.meta.abbr) || "STORY");
+        return { kind: "story", abbr, name: String(parsed.name || (parsed.meta && parsed.meta.name) || abbr), ext: ".json", parsed };
+      }
       if(parsed && parsed.meta && parsed.meta.kind === "crossref" && parsed.refs && typeof parsed.refs === "object" && !Array.isArray(parsed.refs)){
         const abbr = String(parsed.meta.abbr || "TSK");
         return { kind: "crossref", abbr, name: String(parsed.meta.name || abbr), ext: ".json", parsed };
@@ -1552,7 +1612,7 @@ window.safeImgUrl = function (v) {
     }
     return null;
   }
-  const _CAT_OF_KIND = { bible: "bibles", comment: "commentaries", dict: "dictionaries", crossref: "crossrefs" };
+  const _CAT_OF_KIND = { bible: "bibles", comment: "commentaries", dict: "dictionaries", crossref: "crossrefs", story: "bibles" };
   // Is this name or abbreviation already held — by a LOADED module of the same kind (the stores that REPLACE
   // on a clash), or by a CATALOGUE or eBible-mirror entry we publish (a file must not borrow a trusted Bible's name
   // even before that Bible is installed)? Compared on _nameKey, so an invisible character or a lookalike letter
@@ -1586,7 +1646,7 @@ window.safeImgUrl = function (v) {
   }
   // take a just-loaded module back out of memory (no record, no bytes involved)
   function _undoLoaded(kind, abbr){
-    if(kind === "bible"){ delete modules[abbr]; order = order.filter(a => a !== abbr); if(active === abbr) active = order[0] || null; }
+    if(kind === "bible" || kind === "story"){ delete modules[abbr]; order = order.filter(a => a !== abbr); if(active === abbr) active = order[0] || null; }
     else if(kind === "comment") delete commentaries[abbr];
     else if(kind === "dict") removeDict(abbr);
     else if(kind === "crossref") delete crossrefs[abbr];
@@ -1956,7 +2016,14 @@ window.safeImgUrl = function (v) {
   function commentaryList(version){ const out = Object.keys(commentaries).map(a => ({ abbr: a, name: commentaries[a].name })); const s = src(version); if(s && s.footnotes) out.push({ abbr: s.abbr, name: s.name + " — footnotes" }); return out; }
 
   function bookMeta(version){
-    return books(version).map(n => ({ num: n, name: bookName(n), abbr: bookAbbr(n), group: bookGroup(n), ch: maxChapter(n, version) }));
+    return books(version).map(n => {
+      const m = { num: n, name: bookName(n, version), abbr: bookAbbr(n, version), group: bookGroup(n, version), ch: maxChapter(n, version) };
+      // for a story collection the per-chapter labels are STORY TITLES, not "Chapter N"; a later picker chunk
+      // reads these. Only present on a story book, so real-book meta is byte-for-byte what it always was.
+      const st = storySrcOf(n, version);
+      if(st && typeof st.storyTitle === "function"){ m.chapterLabels = []; for(let c = 1; c <= m.ch; c++) m.chapterLabels.push(st.storyTitle(c)); }
+      return m;
+    });
   }
   function defaultLoc(){
     const bs = books();
@@ -1978,7 +2045,12 @@ window.safeImgUrl = function (v) {
     }
     return { book, chap };
   }
-  function refLabel(loc, v){ return bookName(loc.book) + " " + loc.chap + (v != null ? ":" + v : ""); }
+  function refLabel(loc, v, version){
+    // a story book labels its "chapter" with the STORY TITLE (not "Collection 1"); a paragraph (verse) is shown as "¶N".
+    const st = storySrcOf(loc.book, version);
+    if(st){ const title = (typeof st.storyTitle === "function") ? st.storyTitle(loc.chap) : null; return (title || bookName(loc.book, version)) + (v != null ? " ¶" + v : ""); }
+    return bookName(loc.book, version) + " " + loc.chap + (v != null ? ":" + v : "");
+  }
   function refKey(loc, v){ return loc.book + "." + loc.chap + "." + v; }
 
   // ── full-text search over the active module ──
