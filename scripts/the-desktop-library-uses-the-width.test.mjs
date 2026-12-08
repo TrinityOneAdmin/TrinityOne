@@ -26,7 +26,11 @@ const HALF_PROBE = `JSON.stringify((() => {
   const r = e => { const b = e.getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height), right: Math.round(b.right) }; };
   const counters = [...half.querySelectorAll('button')].filter(b => /^\\d+(Highlights|Bookmarks|Notes)$/.test(b.textContent.trim()));
   const tiles = [...half.querySelectorAll('div')].filter(d => d.style.cursor === 'pointer' && /^(Bibles|Commentaries|Dictionaries|Journals)/.test(d.textContent));
-  return { half: r(half), counters: counters.map(c => ({ ...r(c), name: c.textContent.trim().replace(/^\\d+/, ''), clipped: c.scrollWidth > c.clientWidth })),
+  return { half: r(half), counters: counters.map(c => ({ ...r(c), name: c.textContent.trim().replace(/^\\d+/, ''), clipped: c.scrollWidth > c.clientWidth
+      // scrollWidth does NOT see content spilling into the button's own padding, and a flex child can shrink to 0 wide: so every child must also sit
+      // INSIDE the content box and keep a real size (the first sabotage of this test passed on scrollWidth alone)
+      || [...c.children].some(k => { const kb = k.getBoundingClientRect(), cb = c.getBoundingClientRect(), cs = getComputedStyle(c);
+           return kb.width < 1 || kb.right > cb.right - parseFloat(cs.paddingRight) + 1 || kb.left < cb.left + parseFloat(cs.paddingLeft) - 1; }) })),
     tiles: tiles.map(t => ({ ...r(t), name: t.textContent.trim().match(/^(Bibles|Commentaries|Dictionaries|Journals)/)[1] })) };
 })())`;
 async function inHalf(width) { const a = await bootLibrary({ gw, width }); try { return JSON.parse(await a.ev(HALF_PROBE)); } finally { a.close(); } }
