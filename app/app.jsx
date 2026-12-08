@@ -3230,12 +3230,14 @@ function App() {
                 ) : readerShown ? (
                   <div style={{ flex: 1, display: 'flex', minWidth: 0, background: 'var(--paper)' }}>
                     <div style={{ flex: 1, display: 'flex', justifyContent: 'center', minWidth: 0, borderRight: studyPanelOff ? 'none' : '1px solid var(--line)' }}>
-                      <div style={{ position: 'relative', width: '100%', maxWidth: 760 }}>{screens.read}</div>
+                      {/* the reader fills the area (its toolbar spans it; ReadScreen caps the TEXT column itself). Only the empty state, which has no
+                          column of its own, keeps the old 760 cap. */}
+                      <div style={{ position: 'relative', width: '100%', maxWidth: Bible.loaded ? 'none' : 760 }}>{screens.read}</div>
                     </div>
-                    {studyPanelOff ? null : <div style={{ width: vw >= 1440 ? 380 : 320, flexShrink: 0, position: 'relative', background: 'var(--surface)' }}>
+                    {studyPanelOff ? null : <div style={{ width: Math.min(560, Math.max(320, Math.round(vw * 0.28))), flexShrink: 0, position: 'relative', background: 'var(--surface)' }}>
                       {wordOv ? <WordStudySheet id={wordOv} verse={wordOvVerse} open={true} onClose={() => { setWordOv(null); setWordHist([]); }} docked
                           onWord={(id) => { setWordHist(h => [...h, wordOv]); setWordOv(id); }} canBack={wordHist.length > 0} onBack={() => { setWordOv(wordHist[wordHist.length - 1]); setWordHist(h => h.slice(0, -1)); }} />
-                        : loc ? <CommentaryPanel loc={loc} label={Bible.bookName(loc.book) + ' ' + loc.chap} open={true} onClose={() => {}} ctx={ctx} docked />
+                        : loc ? <CommentaryPanel loc={loc} label={Bible.bookName(loc.book) + ' ' + loc.chap} open={true} onClose={() => {}} onHide={() => setStudyPanelOff(true)} ctx={ctx} docked />
                         : null}
                     </div>}
                   </div>

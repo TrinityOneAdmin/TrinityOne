@@ -100,18 +100,23 @@ test('Today at 1920: the page column is centred too, and is 1180px wide (not the
 // resources OFF + readView 'plans': the Read tab must show the reader and its docked study panel (what the Bible view has)
 const READER = `() => {
   const root = document.querySelector('.trinity.desktop');
-  const panel = [...root.querySelectorAll('div')].find(e => { const b = e.getBoundingClientRect(); return Math.round(b.width) === 380 && Math.round(b.right) === document.documentElement.clientWidth; });
+  // the docked study panel's own root (class t1-study); its width must be the new clamp(320, 28%, 560) = 403 at 1440, flush with the right edge
+  const pe = root.querySelector('.t1-study'); const pb = pe && pe.getBoundingClientRect();
+  const panel = !!pe && Math.round(pb.width) === 403 && Math.round(pb.right) === document.documentElement.clientWidth;
+  const reader = !!document.querySelector('[data-read-bar]');
   const sc = document.querySelector('.trinity.desktop [data-player-room]');
-  return { tab: !!root, panel: !!panel, panelW: panel ? Math.round(panel.getBoundingClientRect().width) : 0,
+  return { tab: !!root, panel: !!panel, anyPanel: !!pe, reader, panelW: pb ? Math.round(pb.width) : 0,
     plansTabs: !!document.querySelector('[data-tour="plans-tabs"]'), text: document.body.innerText.slice(0, 200) };
 }`;
-test('with Resources OFF and the Plans view requested, the Read tab is the reader beside its 380px study panel, not a generic column', { skip: !CHROME ? 'no chromium' : false, timeout: 180000 }, async () => {
+test('with Resources OFF and the Plans view requested, the Read tab is the reader beside its 403px study panel, not a generic column', { skip: !CHROME ? 'no chromium' : false, timeout: 180000 }, async () => {
   const m = await inApp({ path: '/index.html?tab=plans', width: 1440, seed: seedFor({ resources: false }),
     ready: `document.querySelector('.trinity.desktop') && document.body.innerText.length > 200`, probe: READER });
-  assert.equal(m.panel, true, `no 380px docked panel at the right edge: the reader layout is not used. Page text: ${JSON.stringify(m.text)}`);
+  assert.equal(m.panel, true, `no 403px docked panel at the right edge: the reader layout is not used. Page text: ${JSON.stringify(m.text)}`);
 });
 test('control: with Resources ON, ?tab=plans still shows the Plans list in the generic column (no docked panel)', { skip: !CHROME ? 'no chromium' : false, timeout: 180000 }, async () => {
   const m = await inApp({ path: '/index.html?tab=plans', width: 1440, seed: seedFor(null),
     ready: `document.querySelector('.trinity.desktop') && document.body.innerText.length > 200`, probe: READER });
-  assert.equal(m.panel, false, 'a 380px study panel appears next to the Plans list');
+  assert.equal(m.anyPanel, false, 'a study panel appears next to the Plans list');
+  assert.equal(m.reader, false, 'the reader toolbar is drawn: this is not the generic Plans column, so this control proves nothing');
+  assert.ok(/Plans/.test(m.text), 'the Plans list is not on screen, so "no panel" is vacuous: ' + JSON.stringify(m.text));
 });

@@ -32,6 +32,8 @@ function PlanReadBar({ ctx, loc }) {
   return (
     <div data-testid="plan-read-bar" style={{
       position: 'absolute', left: 12, right: 12, zIndex: 24, display: 'flex', gap: 10, padding: 8, borderRadius: 20,
+      // desktop: the reader area is no longer capped at 760, so the bar keeps the width it always had (reader width - 24, at most 736) and centres
+      ...(ctx.desktop ? { left: '50%', right: 'auto', width: 'calc(100% - 24px)', maxWidth: 736, transform: 'translateX(-50%)', boxSizing: 'border-box' } : null),
       bottom: ctx.desktop ? 16 : 'max(calc(max(12px, env(safe-area-inset-bottom)) + 74px), var(--trinity-player-h, 0px))',
       background: 'color-mix(in oklab, var(--surface) 92%, transparent)', backdropFilter: 'blur(16px) saturate(160%)', WebkitBackdropFilter: 'blur(16px) saturate(160%)',
       border: '1px solid var(--line)', boxShadow: 'var(--shadow-lg)',
