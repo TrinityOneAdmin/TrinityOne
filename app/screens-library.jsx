@@ -22,6 +22,8 @@ function ModuleTile({ m, onClick }) {
 function LibraryScreen({ ctx }) {
   const D = window.TrinityData;
   const [view, setView] = React.useState('library');
+  // A COMPUTER shows Watch & Listen and Library side by side, so there is no tab to pick. The hook above stays unconditional.
+  if (ctx.desktop) return <DesktopLibrary ctx={ctx} />;
   return (
     <ScreenScroll top="calc(env(safe-area-inset-top, 0px) + 8px)">
       {/* segmented: Watch & Listen / Library (Library is still the view that opens first).
@@ -42,6 +44,26 @@ function LibraryScreen({ ctx }) {
       </div>
 
       {view === 'watch' ? <WatchView ctx={ctx} /> : <LibraryHome ctx={ctx} />}
+    </ScreenScroll>);
+
+}
+
+// DESKTOP ONLY (ctx.desktop): the two halves of the Library page. No @media: the row wraps by itself, so below ~1080px of window
+// (flex bases 440 + 340 + the 24px gap, plus the 240px sidebar and 36px of padding) Library stacks under Watch & Listen.
+function DesktopLibrary({ ctx }) {
+  const head = { margin: '0 0 14px', fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: 24, letterSpacing: '-.3px', color: 'var(--ink)' };
+  return (
+    <ScreenScroll top="calc(env(safe-area-inset-top, 0px) + 8px)">
+      <div data-desktop-library style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' }}>
+        <section data-lib-half="watch" style={{ flex: '55 1 440px', minWidth: 0 }}>
+          <h2 data-lib-heading="watch" style={head}>Watch &amp; Listen</h2>
+          <WatchView ctx={ctx} />
+        </section>
+        <section data-lib-half="library" style={{ flex: '45 1 340px', minWidth: 0 }}>
+          <h2 data-lib-heading="library" style={head}>Library</h2>
+          <LibraryHome ctx={ctx} />
+        </section>
+      </div>
     </ScreenScroll>);
 
 }
@@ -71,8 +93,10 @@ function LibraryHome({ ctx }) {
         <button key={c.id} onClick={() => ctx.openCollection(c)} style={{
           flex: 1, minWidth: 0, padding: '13px 10px', borderRadius: 16, border: '1px solid var(--line)',
           background: 'var(--surface)', cursor: 'pointer', textAlign: 'left', color: 'var(--ink)', boxShadow: 'var(--shadow)',
-          // DESKTOP: one slim row per counter (icon, number, name side by side) instead of a tall stack
-          ...(ctx.desktop ? { display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px' } : null)
+          // DESKTOP: one slim row per counter (icon, number, name side by side) instead of a tall stack. The row now lives in the
+          // Library HALF (~430px at a 1280 window, ~360px at 1120), so a counter WRAPS its label under the number when the half is too
+          // narrow for one line (no @media: flex-wrap decides), and "Highlights" is never clipped.
+          ...(ctx.desktop ? { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: '2px 7px', padding: '10px 10px' } : null)
         }}>
             <Icon name={c.icon} size={20} color="var(--clay)" />
             <div style={{ fontFamily: 'var(--font-display)', fontSize: 21, fontWeight: 700, marginTop: ctx.desktop ? 0 : 7, lineHeight: 1 }}>{window.MyData.count(c.id)}</div>
@@ -82,7 +106,7 @@ function LibraryHome({ ctx }) {
       </div>
 
       <SectionLabel collapsed={!!folded.modules} onToggle={fold('modules')}>Modules</SectionLabel>
-      {!folded.modules && <div style={{ ...(ctx.desktop ? { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 9 } : { display: 'flex', flexDirection: 'column', gap: 9 }), marginBottom: 24, animation: 'lumenFade .5s ease .1s both' }}>
+      {!folded.modules && <div style={{ display: 'flex', flexDirection: 'column', gap: 9, marginBottom: 24, animation: 'lumenFade .5s ease .1s both' }}>
         {D.MODULES.map((m) => <ModuleTile key={m.id} m={{ ...m, count: countFor(m.id) }} onClick={() =>
           m.id === 'bibles' ? ctx.openStore('language', 'bibles')
           : m.id === 'dictionaries' ? ctx.openStore('featured', 'dictionaries')
@@ -1286,5 +1310,5 @@ function ModuleStore({ open, onClose, ctx, initialView, category }) {
   );
 }
 
-Object.assign(window, { LibraryScreen, LibraryHome, BackupCard, JournalView, JournalEditor,
+Object.assign(window, { LibraryScreen, DesktopLibrary, LibraryHome, BackupCard, JournalView, JournalEditor,
   ModuleView, CollectionView, ModuleTile, ModuleStore });
