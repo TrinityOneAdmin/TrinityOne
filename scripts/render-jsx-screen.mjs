@@ -44,6 +44,7 @@ export function compileScreen(relPath) {
 // wrapper with one parameter per external name is the honest way to load it. A name the screen needs and the
 // caller did not supply is a ReferenceError at the point of use, which is what we want: a silently-stubbed
 // global is how a test ends up asserting about something that is not the code.
+const NOTIF_LIFTED = ['notifItemsOf', 'notifOpenRow', 'NotifSections', 'NotifDetailBody', 'NotifPopover', 'NotifRow', 'notifWhen', 'relTimeNotif', 'NOTIF_ICON', 'NOTIF_ACCENT', 'NOTIF_DOW', 'NOTIF_MON'];
 export function loadScreen(relPath, exportNames, globals) {
   const names = Object.keys(globals);
   let js = compileScreen(relPath);
@@ -56,6 +57,18 @@ export function loadScreen(relPath, exportNames, globals) {
   // Callers: every test that loadScreen()s app/screens-today.jsx or app/screens-chat.jsx (listed in the commit).
   if (relPath !== 'app/header-more.jsx' && !names.includes('useHeaderMore') && js.includes('useHeaderMore')) {
     js = compileScreen('app/header-more.jsx') + '\n' + js;
+  }
+  // THE NOTIFICATION LIST PIECES (app/notif-popover.jsx: notifItemsOf, notifOpenRow, NotifSections, NotifDetailBody, NotifPopover, and the helpers that
+  // moved with them: relTimeNotif, notifWhen, NotifRow, NOTIF_*) are free identifiers in screens-extras.jsx (NotificationsScreen) and, from the desktop
+  // header change, in screens-today.jsx (NotifPopover). The trigger is a LIFTED name the source USES, not the file name. screens-today.jsx mentions
+  // NotifPopover, so this fires in EVERY test that loads Today (~84 files); that is safe only because the new file's top level is inert (function
+  // declarations and moved constants, one guarded window assignment; scripts/the-notification-list-file-is-inert.test.mjs holds it to that).
+  // It runs BEFORE the reply-kit check below. Callers: every loadScreen() of app/screens-extras.jsx or app/screens-today.jsx (listed in the commit).
+  // A name the source DECLARES itself (the base commit's screens-extras.jsx still declares the moved helpers) is not a use of the lifted copy: prepending
+  // would redeclare its const (a SyntaxError). Only a name it mentions and does NOT declare at top level triggers the prepend.
+  const declares = (n) => new RegExp('(^|\\n)(function|const|let|var|class)\\s+' + n + '\\b').test(js);
+  if (relPath !== 'app/notif-popover.jsx' && NOTIF_LIFTED.some(n => js.includes(n) && !declares(n)) && !NOTIF_LIFTED.some(n => names.includes(n))) {
+    js = compileScreen('app/notif-popover.jsx') + '\n' + js;
   }
   // app/linkify.jsx (`TrinityLinkify`, URLs in chat text become links) is a classic-script global too; same rule.
   if (relPath !== 'app/linkify.jsx' && !names.includes('TrinityLinkify') && js.includes('TrinityLinkify')) {

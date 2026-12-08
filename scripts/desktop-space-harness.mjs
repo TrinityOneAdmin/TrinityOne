@@ -68,9 +68,11 @@ export function pageCss() {
 // THE SCREEN AT THE BASE COMMIT: `git show <sha>:<path>` written next to nothing in the tree (a temp dir) and handed to loadScreen
 // by a path relative to ROOT. Never read from the working tree: the guard would then compare the branch with itself.
 const baseDir = mkdtempSync(join(tmpdir(), 'trin-base-'));
-export function baseScreenPath(relPath) {
-  const f = join(baseDir, relPath.replace(/[\\/]/g, '__'));
-  writeFileSync(f, execFileSync('git', ['show', `${BASE_SHA}:${relPath}`], { cwd: ROOT, maxBuffer: 1 << 26 }));
+// `sha` (default BASE_SHA, so every existing caller keeps its base) is IN THE TEMP FILENAME: two shas for the same file used to land on
+// the same path, the second overwriting the first, so a guard asking for 1de16e6f could silently compare against 7e89ffc6 (or the reverse).
+export function baseScreenPath(relPath, sha = BASE_SHA) {
+  const f = join(baseDir, sha + '__' + relPath.replace(/[\\/]/g, '__'));
+  writeFileSync(f, execFileSync('git', ['show', `${sha}:${relPath}`], { cwd: ROOT, maxBuffer: 1 << 26 }));
   // the compiled file lives outside ROOT, so give loadScreen a ROOT-relative path; esbuild resolves nothing from it (classic script)
   return relative(ROOT, f);
 }
@@ -81,7 +83,7 @@ const Stub = n => { const f = function () { return null; }; Object.definePropert
 // ── the real TodayScreen ─────────────────────────────────────────────────────────────────────────────────────
 // `file` is 'app/screens-today.jsx' (the branch) or baseScreenPath(...) (the base). `desktop` is what the app shell puts on ctx.
 // `safety` seeds an OPEN safety check (so SafetyBanner renders), `rota` leaves the rota feature on (What's happening renders).
-export function mountToday({ file = 'app/screens-today.jsx', desktop, width = 390, safety = false, church = true, votdOff = false, resources = true, features = null, care = true } = {}) {
+export function mountToday({ file = 'app/screens-today.jsx', desktop, width = 390, safety = false, church = true, votdOff = false, resources = true, features = null, care = true, audioFeed = '' } = {}) {
   const { React, draw } = miniReact();
   const { Icon } = loadScreen('app/icons.jsx', ['Icon'], { React, window: {} });
   const { ChurchBadge } = loadScreen('app/screens-church.jsx', ['ChurchBadge'],
@@ -111,6 +113,7 @@ export function mountToday({ file = 'app/screens-today.jsx', desktop, width = 39
     lsGet: (k, d) => (k === 'trinityone.streak' ? { count: 7, last: date.toISOString().slice(0, 10) } : d),
     lsSet: () => {},
     cx: (...a) => a.filter(Boolean).join(' '),
+    safeCssColor: (c, d) => c || d,
     SectionLabel, Halo: Stub('Halo'), Sheet: Stub('Sheet'), IconBtn: Stub('IconBtn'),
     useTrinityAudio: () => ({ track: null, playing: false }),
     todayISO: () => date.toISOString().slice(0, 10),
@@ -121,7 +124,7 @@ export function mountToday({ file = 'app/screens-today.jsx', desktop, width = 39
   globals.useBackLayer = useBackLayer;
   const { TodayScreen } = loadScreen(file, ['TodayScreen'], globals);
   const ctx = {
-    church: church ? { name: 'St Bartholomew', initials: 'SB', npub: 'np1', features: features || (resources ? undefined : { resources: false }) } : null,
+    church: church ? { name: 'St Bartholomew', initials: 'SB', npub: 'np1', ...(audioFeed ? { audioFeed } : {}), features: features || (resources ? undefined : { resources: false }) } : null,
     care: { settings: { enabled: care } },
     openChurchSwitcher() {}, openSearch() {}, openNotifications() {}, dark: false, toggleDark() {}, openListen() {},
     toast() {}, netUnread: 0, openServing() {}, planProgress: { p1: [1] }, plans: [], bookmarks: [], notes: {}, highlights: {},
@@ -158,7 +161,7 @@ export function mountLibrary({ file = 'app/screens-library.jsx', desktop, width 
 export async function openBrowser() {
   if (!CHROME) return null;
   const cdp = await freePort();
-  const dir = mkdtempSync(join(tmpdir(), 'trin-dsk-'));
+  const dir = mkdtempSync(join(tmpdir(), 'trin-dsk-chr-'));
   let current = '';
   const srv = createServer((req, res) => {
     const p = decodeURIComponent(req.url.split('?')[0]);
@@ -218,21 +221,21 @@ html,body{margin:0;padding:0} *{animation:none!important}
 // ── the WHOLE app (chunk C): a throwaway gateway + a Chromium window of a given size, ephemeral ports ─────────────────────
 // startGateway() -> { port, stop() }.  openApp({ port, width, seed, path }) -> { ev, send, setSize, reload, close }.
 // `seed` is written into localStorage BEFORE any script runs (only where the key is still unset, so a reload keeps the member's own choice).
-export async function startGateway() {
+export async function startGateway({ churchNpub } = {}) {
   const { generateSecretKey, getPublicKey } = await import('nostr-tools/pure');
   const { npubEncode } = await import('nostr-tools/nip19');
   const port = await freePort();
   const dataDir = mkdtempSync(join(tmpdir(), 'trin-dsg-'));
   const relay = spawn(process.execPath, ['scripts/gateway.mjs', String(port)], { cwd: ROOT, stdio: 'ignore',
-    env: { ...process.env, TRINITY_DATA_DIR: dataDir, CHURCH_NPUB: npubEncode(getPublicKey(generateSecretKey())), RELAY_MAX_EVENTS: '5000' } });
+    env: { ...process.env, TRINITY_DATA_DIR: dataDir, CHURCH_NPUB: churchNpub || npubEncode(getPublicKey(generateSecretKey())), RELAY_MAX_EVENTS: '5000', RELAY_SYNC: '0' } });
   const t0 = Date.now();
   for (;;) { try { if ((await fetch(`http://127.0.0.1:${port}/status`)).ok) break; } catch {} if (Date.now() - t0 > 20000) throw new Error('gateway not ready'); await sleep(200); }
-  return { port, stop() { try { relay.kill('SIGKILL'); } catch {} try { rmSync(dataDir, { recursive: true, force: true }); } catch {} } };
+  return { port, dataDir, stop() { try { relay.kill('SIGKILL'); } catch {} try { rmSync(dataDir, { recursive: true, force: true }); } catch {} } };
 }
 // `override`: { '/app/screens-read.jsx': '<source text>' } answers those requests from the given text instead of the gateway (used to run the app
 // with the BASE commit's copy of a screen: the phone guard)
 export async function openApp({ port, width = 1440, height = 900, seed = {}, path = '/index.html', mobile = false, override = null }) {
-  const cdp = await freePort(), prof = mkdtempSync(join(tmpdir(), 'trin-dsa-'));
+  const cdp = await freePort(), prof = mkdtempSync(join(tmpdir(), 'trin-dsa-chr-'));
   const chr = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${cdp}`, '--no-sandbox', '--disable-gpu',
     '--host-resolver-rules=MAP app.trinityone.church 127.0.0.1:9, MAP *.ts.net 127.0.0.1:9, MAP trinityone.church 127.0.0.1:9',
     `--user-data-dir=${prof}`, 'about:blank'], { stdio: 'ignore' });
@@ -264,12 +267,34 @@ export async function openApp({ port, width = 1440, height = 900, seed = {}, pat
     close() { try { ws.close(); } catch {} try { chr.kill('SIGKILL'); } catch {} try { rmSync(prof, { recursive: true, force: true }); } catch {} } };
 }
 // a church seed that makes the app boot straight into the member shell (a throwaway church key, never a real one)
-export async function churchSeed(features) {
+export async function churchSeed(features) { return (await churchSeedKeyed(features)).seed; }
+// The same seed, plus the throwaway church's SECRET key (generated here, never a real church's), so a test can sign church docs with it
+// and publish them to its own throwaway gateway: { seed, sk (Uint8Array), npub, hex }.
+export async function churchSeedKeyed(features, extra) {
   const { generateSecretKey, getPublicKey } = await import('nostr-tools/pure');
   const { npubEncode } = await import('nostr-tools/nip19');
-  const CH = npubEncode(getPublicKey(generateSecretKey()));
-  return { 'trinityone.onboarded': true, 'trinityone.activeChurch': CH,
-    'trinityone.followedChurches': [{ id: CH, npub: CH, name: 'Desktop Space Church', initials: 'DS', sub: 'Followed', ...(features ? { features } : {}) }] };
+  const sk = generateSecretKey(), hex = getPublicKey(sk), CH = npubEncode(hex);
+  return { sk, hex, npub: CH, seed: { 'trinityone.onboarded': true, 'trinityone.activeChurch': CH,
+    'trinityone.followedChurches': [{ id: CH, npub: CH, name: 'Desktop Space Church', initials: 'DS', sub: 'Followed', ...(features ? { features } : {}), ...(extra || {}) }] } };
+}
+// Publish church-signed kind-30078 docs to a throwaway gateway the way the console does (publishDevotional: d-tag + ['t','trinityone'], JSON body).
+// docs: [{ d: 'trinityone/devotional:x1', body: {...}, created_at? }]. Resolves with the relay's OK answers [[ok, message], ...]. Writes only; READS are
+// gated to members by the relay (trinity-doc-types.mjs read:'members'), so seeing them in the app needs the member doc to have landed.
+export async function publishChurchDocs(port, sk, docs) {
+  const { finalizeEvent } = await import('nostr-tools/pure');
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/relay`, { perMessageDeflate: false });
+  await new Promise((res, rej) => { ws.on('open', res); ws.on('error', rej); });
+  const out = [];
+  for (const d of docs) {
+    const ev = finalizeEvent({ kind: 30078, created_at: d.created_at || Math.floor(Date.now() / 1000), tags: [['d', d.d], ['t', 'trinityone']], content: JSON.stringify(d.body) }, sk);
+    out.push(await new Promise(res => {
+      const on = m => { const a = JSON.parse(m); if (a[0] === 'OK' && a[1] === ev.id) { ws.off('message', on); res([a[2], a[3] || '']); } };
+      ws.on('message', on); ws.send(JSON.stringify(['EVENT', ev]));
+      setTimeout(() => res([false, 'no OK within 8s']), 8000);
+    }));
+  }
+  ws.close();
+  return out;
 }
 // a tiny USFM Bible (John 1 with 51 verses, one footnote on v1 and one long on v2) that Bible.installFromBytes accepts
 export const JOHN_USFM = (abbr = 'TST') => ['\\id JHN ' + abbr + ' Test Bible', '\\c 1',

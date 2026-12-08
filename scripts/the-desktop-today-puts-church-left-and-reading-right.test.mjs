@@ -41,7 +41,7 @@ const PROBE = `() => {
     hasCols: !!cols, cols: r(cols), left: r(left), right: r(right),
     gridTracks: cols ? getComputedStyle(cols).gridTemplateColumns.split(' ').length : 0,
     safety: r(safety), header: r(header), wordmark: !!document.querySelector('svg[aria-label="TrinityOne"]'),
-    bell: r(document.querySelector('[aria-label="Notifications"]')), chev: r(document.querySelector('[data-hdr-more="chevron"]')),
+    bell: r(document.querySelector('[aria-label="Notifications"]')), searchBtn: r(document.querySelector('button[aria-label="Search"]')), darkBtn: r(document.querySelector('button[aria-label^="Switch to"]')), chev: r(document.querySelector('[data-hdr-more="chevron"]')),
     happening: r(happening), votd: r(votd), cont: r(cont), keep: r(keep), pass: r(pass), search: r(search),
     where: { happening: inside(happening, left) ? 'left' : inside(happening, right) ? 'right' : 'none',
       votd: inside(votd, left) ? 'left' : inside(votd, right) ? 'right' : 'none',
@@ -84,21 +84,26 @@ test('the safety banner and the header sit ABOVE both columns, in their old orde
   assert.ok(m.safety.x <= m.left.x + 1 && m.safety.right >= m.right.right - 1, 'the safety banner does not span both columns');
 });
 
-test('the wordmark is gone from the header on a computer; the bell and the chevron stay, right-aligned', { skip, timeout: 60000 }, async () => {
+test('the wordmark is gone from the header on a computer; the bell, Search and Dark/Light are buttons in the row, right-aligned, in that order, with no chevron when there is nothing to put behind it', { skip, timeout: 60000 }, async () => {
   const m = await lay({}, 1440);
   assert.equal(m.wordmark, false, 'the TrinityOne wordmark is still in the Today header on desktop (the sidebar shows it)');
-  assert.ok(m.bell && m.chev, 'the bell or the chevron is missing');
-  assert.ok(m.chev.right >= m.header.right - 20, `the controls are not right-aligned: chevron right ${m.chev.right}, header right ${m.header.right}`);
+  assert.ok(m.bell && m.searchBtn && m.darkBtn, `a control is missing from the row: bell=${!!m.bell} search=${!!m.searchBtn} dark=${!!m.darkBtn}`);
+  assert.equal(m.chev, null, 'a chevron is drawn on a computer for a church with no audio feed: it would open an empty panel');
+  assert.ok(m.darkBtn.right >= m.header.right - 20, `the controls are not right-aligned: last right ${m.darkBtn.right}, header right ${m.header.right}`);
+  assert.ok(m.bell.x < m.searchBtn.x && m.searchBtn.x < m.darkBtn.x, 'the order is not bell, Search, Dark/Light');
   assert.ok(m.bell.x > m.header.x + m.header.w / 2, 'the bell is not in the right half of the row');
+  assert.ok([m.bell, m.searchBtn, m.darkBtn].every(b => b.w >= 44 && b.h >= 44), 'a header button is under 44px');
 });
 
-test('Dark mode is still reachable: the chevron opens a panel that has the Dark/Light item', { skip, timeout: 60000 }, async () => {
-  const M = mountToday({ desktop: true, width: 1440 });
+test('a church WITH an audio feed keeps the chevron on a computer, and its panel holds ONLY Listen (Search and Dark/Light moved into the row)', { skip, timeout: 60000 }, async () => {
+  const M = mountToday({ desktop: true, width: 1440, audioFeed: 'https://example.org/feed.xml' });
   const chev = (function f(n) { if (!n || typeof n !== 'object') return null; if (Array.isArray(n)) { for (const c of n) { const x = f(c); if (x) return x; } return null; } if (n.props && n.props['data-hdr-more'] === 'chevron') return n; for (const c of (n.kids || [])) { const x = f(c); if (x) return x; } return null; })(M.tree);
-  assert.ok(chev && typeof chev.props.onClick === 'function', 'no chevron to open');
+  assert.ok(chev && typeof chev.props.onClick === 'function', 'no chevron to open for a church with an audio feed');
   chev.props.onClick({ stopPropagation() {} }); M.redraw();
-  const m = await B.measure(pageFor(M.tree, { desktop: true }), { width: 1440 }, `() => JSON.stringify([...document.querySelectorAll('[data-hdr-item]')].map(e => ({ id: e.getAttribute('data-hdr-item'), w: e.getBoundingClientRect().width })))`).then(JSON.parse);
-  assert.ok(m.some(x => x.id === 'mode' && x.w > 0), 'the Dark mode item is not on the open panel: ' + JSON.stringify(m));
+  const m = await B.measure(pageFor(M.tree, { desktop: true }), { width: 1440 }, `() => JSON.stringify({ items: [...document.querySelectorAll('[data-hdr-item]')].map(e => ({ id: e.getAttribute('data-hdr-item'), w: e.getBoundingClientRect().width })), chevRight: Math.round(document.querySelector('[data-hdr-more="chevron"]').getBoundingClientRect().right), darkRight: Math.round(document.querySelector('button[aria-label^="Switch to"]').getBoundingClientRect().right) })`).then(JSON.parse);
+  assert.deepEqual(m.items.map(x => x.id), ['listen'], 'the chevron panel is not exactly [Listen]: ' + JSON.stringify(m.items));
+  assert.ok(m.items[0].w > 0);
+  assert.ok(m.chevRight > m.darkRight, 'the chevron is not the right-most control');
 });
 
 test('narrower than the column needs (a 1000px window): ONE column, today\'s exact order, the same elements', { skip, timeout: 60000 }, async () => {
