@@ -337,12 +337,19 @@ function ChatScreen({ ctx }) {
   const isDmDismissed = (thread) => {
     try {
       const stored = localStorage.getItem('trinityone.dmDismiss.' + thread.peer);
-      return stored && parseInt(stored, 10) >= thread.lastTs;
+      if (!stored) return false;
+      // The stored value is the WALL-CLOCK second of the tap (see dismissDm), so a message that already existed
+      // when it was tapped can never resurrect the card, however late the relays stream it back in.
+      if (parseInt(stored, 10) >= thread.lastTs) return true;
+      // A message YOU sent (e.g. from another device) is not "they messaged again". subscribeDMs exposes no
+      // "mine" flag; the row preview is prefixed 'You: ' (src/fellowship.src.js:7062/7074). That is a string
+      // sniff: an inbound message whose text literally starts 'You: ' would stay hidden too (cosmetic, rare).
+      return typeof thread.preview === 'string' && thread.preview.startsWith('You: ');
     } catch (e) { return false; }
   };
   const dismissDm = (thread, e) => {
     if (e) e.stopPropagation();
-    try { localStorage.setItem('trinityone.dmDismiss.' + thread.peer, String(thread.lastTs)); } catch (e) {}
+    try { localStorage.setItem('trinityone.dmDismiss.' + thread.peer, String(Math.floor(Date.now() / 1000))); } catch (e) {}
     setDmDismissTick(t => t + 1);
   };
   const chatParam = new URLSearchParams(location.search).get('chat'); // 'groups' | 'giving'
