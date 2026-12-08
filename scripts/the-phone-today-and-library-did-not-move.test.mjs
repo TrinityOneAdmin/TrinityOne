@@ -10,8 +10,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { CHROME, mountToday, mountLibrary, openBrowser, pageFor, baseScreenPath, cleanupBase } from './desktop-space-harness.mjs';
 
-let B = null, BASE_TODAY, BASE_LIB;
-before(async () => { B = await openBrowser(); BASE_TODAY = baseScreenPath('app/screens-today.jsx'); BASE_LIB = baseScreenPath('app/screens-library.jsx'); });
+let B = null, BASE_TODAY, BASE_LIB, TIP_TODAY;
+before(async () => { B = await openBrowser(); BASE_TODAY = baseScreenPath('app/screens-today.jsx'); BASE_LIB = baseScreenPath('app/screens-library.jsx'); TIP_TODAY = baseScreenPath('app/screens-today.jsx', '7e89ffc6'); });
 after(() => { B && B.close(); cleanupBase(); });
 const skip = !CHROME ? 'no chromium' : false;
 
@@ -49,3 +49,30 @@ test('Library at 390px: every top-level box matches the base commit', { skip, ti
     assert.deepEqual(now, base, `Library's phone layout moved (ctx.desktop=${desktop})`);
   }
 });
+
+// ── THE DESKTOP BELL DROPDOWN WORK (branch feat/desktop-today-2026-12-08, base 7e89ffc6) ─────────────────────────────────────────────────────
+// The 1de16e6f guards above cannot see what that branch added to the header, so these compare the header against 7e89ffc6, the commit it was cut from.
+// The WHOLE header block (the element holding the bell, as markup) must be identical on a phone: attributes of the bell (no aria-haspopup/
+// aria-expanded/aria-controls/data-notif-pop), the wrapper's style (no position/z-index), the row, the chevron, and the opened chevron panel (Search,
+// Listen, Dark/Light). A phone is ctx.desktop false AND ctx.desktop absent.
+const HEADER = `() => { const sc = document.querySelector('#col > div.no-scrollbar'); const h = [...sc.children].find(e => e.querySelector('[aria-label="Notifications"]')); return h ? h.outerHTML : null; }`;
+function openChevron(M) {
+  const f = (n) => { if (!n || typeof n !== 'object') return null; if (Array.isArray(n)) { for (const c of n) { const x = f(c); if (x) return x; } return null; } if (n.props && n.props['data-hdr-more'] === 'chevron') return n; for (const c of (n.kids || [])) { const x = f(c); if (x) return x; } return null; };
+  const chev = f(M.tree); assert.ok(chev, 'no chevron to open'); chev.props.onClick({ stopPropagation() {} }); M.redraw();
+}
+for (const [label, opts, open] of [
+  ['closed, no audio feed', {}, false],
+  ['chevron OPEN, no audio feed (Search, Dark/Light)', {}, true],
+  ['chevron OPEN, church with an audio feed (Search, Listen, Dark/Light)', { audioFeed: 'https://example.org/feed.xml' }, true],
+]) {
+  test(`the phone's Today header markup is identical to 7e89ffc6's (${label})`, { skip, timeout: 90000 }, async () => {
+    const mk = (file, desktop) => { const M = mountToday({ file, desktop, width: 390, ...opts }); if (open) openChevron(M); return M.tree; };
+    const base = await B.measure(pageFor(mk(TIP_TODAY, false), { desktop: false }), { width: 390, mobile: true }, HEADER);
+    assert.ok(base && base.includes('aria-label="Notifications"'), 'the base header was not found');
+    assert.ok(!base.includes('data-notif-pop'), 'the base header already has the new attribute: the base is wrong');
+    for (const desktop of [false, undefined]) {
+      const now = await B.measure(pageFor(mk(undefined, desktop), { desktop: false }), { width: 390, mobile: true }, HEADER);
+      assert.equal(now, base, `the phone header changed (ctx.desktop=${desktop})`);
+    }
+  });
+}

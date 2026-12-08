@@ -2909,6 +2909,20 @@ function TodayScreen({ ctx }) {
   // with Community and live in app/header-more.jsx. The panel is rendered only while open and sits OUTSIDE the
   // header row (the row's text must stay exactly "TrinityOne" and one line tall: todays-header-fits-the-phone).
   const hm = useHeaderMore();
+  // THE BELL IS A DROPDOWN ON A COMPUTER (owner 2026-12-08), and Search and Dark/Light are buttons in the row there, not behind the chevron. Everything
+  // new is gated on ctx.desktop: a phone keeps the bell that opens the full-screen page and the chevron that holds Search, Listen and Dark/Light,
+  // with exactly the props, tree and styles it had. The dropdown is NotifPopover (app/notif-popover.jsx), rendered only while open.
+  // Crossing 900px remounts this screen in the real app (app.jsx draws the desktop shell and the phone shell as different trees), so the dropdown does
+  // not survive a resize; the effect below only keeps `notifOpen` from outliving ctx.desktop in a tree that does NOT remount.
+  const [notifOpen, setNotifOpen] = React.useState(false);
+  const popOpen = notifOpen && !!ctx.desktop;
+  React.useEffect(() => { if (!ctx.desktop && notifOpen) setNotifOpen(false); }, [ctx.desktop]);
+  const closePop = () => setNotifOpen(false);
+  // Escape and the X hand focus back to the bell; a press outside or a row that navigates must not steal it
+  const dismissPop = () => { setNotifOpen(false); try { const b = document.querySelector('[data-notif-pop="bell"]'); if (b && b.focus) b.focus({ preventScroll: true }); } catch (e) {} };
+  const darkAria = ctx.dark ? 'Switch to light mode' : 'Switch to dark mode';   // one string for the row button and the phone's chevron item
+  const hmHasListen = !!(ctx.church && ctx.church.audioFeed);
+  const hmShown = !ctx.desktop || hmHasListen;   // on a computer the chevron holds only Listen, so a church without it has no chevron at all
 
   // Desktop two-column Today: church content left, personal reading right (see TodayCols). One column on a phone, with no
   // church, or when the left column would be empty (no What's happening, no plans/devotionals, verse of the day off).
@@ -2921,7 +2935,8 @@ function TodayScreen({ ctx }) {
     <ScreenScroll top="calc(env(safe-area-inset-top, 0px) + 8px)">
       <SafetyBanner ctx={ctx} />
       <RecoveryNudge ctx={ctx} />
-      <div style={{ marginBottom: 20 }}>
+      {/* desktop only: position + z-index so the open dropdown paints above the two columns below (the controls row's own animation makes a stacking context) */}
+      <div style={{ marginBottom: 20, ...(ctx.desktop ? { position: 'relative', zIndex: 40 } : null) }}>
       <div style={{ display: 'flex', justifyContent: ctx.desktop ? 'flex-end' : 'space-between', alignItems: 'center', animation: 'trinityFade .5s ease both' }}>
         {/* the sidebar already carries the wordmark on a computer, so the row keeps only its controls there */}
         {!ctx.desktop && <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginRight: 16 }}>
@@ -2940,14 +2955,31 @@ function TodayScreen({ ctx }) {
               background: 'var(--surface)', color: 'var(--ink)', cursor: 'pointer', boxShadow: 'var(--shadow)',
               display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' };
             const unread = (D.NOTIFICATIONS || []).some(n => n.unread) || (ctx.netUnread > 0);
+            const dot = unread ? <span style={{ position: 'absolute', top: 11, right: 12, width: 7, height: 7, borderRadius: 999, background: 'var(--clay)', border: '1.5px solid var(--surface)' }} /> : null;
+            if (!ctx.desktop) {
+              return (
+                <button onClick={ctx.openNotifications} aria-label="Notifications" style={hdrBtn}>
+                  <Icon name="bell" size={19} />
+                  {dot}
+                </button>
+              );
+            }
             return (
-              <button onClick={ctx.openNotifications} aria-label="Notifications" style={hdrBtn}>
-                <Icon name="bell" size={19} />
-                {unread ? <span style={{ position: 'absolute', top: 11, right: 12, width: 7, height: 7, borderRadius: 999, background: 'var(--clay)', border: '1.5px solid var(--surface)' }} /> : null}
-              </button>
+              <React.Fragment>
+                <span style={{ position: 'relative', display: 'flex' }}>
+                  <button onClick={() => setNotifOpen(o => !o)} aria-label="Notifications" aria-haspopup="dialog" aria-expanded={popOpen}
+                    aria-controls={popOpen ? 'notif-pop' : undefined} data-notif-pop="bell" style={hdrBtn}>
+                    <Icon name="bell" size={19} />
+                    {dot}
+                  </button>
+                  {popOpen ? <NotifPopover ctx={ctx} onClose={closePop} onDismiss={dismissPop} /> : null}
+                </span>
+                <button onClick={() => ctx.openSearch()} aria-label="Search" title="Search" style={hdrBtn}><Icon name="search" size={19} /></button>
+                <button onClick={() => ctx.toggleDark()} aria-label={darkAria} title={darkAria} style={hdrBtn}><Icon name={ctx.dark ? 'sun' : 'moon'} size={19} /></button>
+              </React.Fragment>
             );
           })()}
-          <HeaderMoreChevron hm={hm} />
+          {hmShown ? <HeaderMoreChevron hm={hm} /> : null}
           {/* NO READING-STREAK PILL. The flame + count sat here until 2026-10-09 and the owner asked for
               it off: they never asked for it in the first place, and it was the fourth control in a row
               that cannot wrap and cannot shrink. Measured on the owner's Oppo (CPH2477, 360 CSS px) the
@@ -2962,13 +2994,13 @@ function TodayScreen({ ctx }) {
               whatever surface the owner does ask for. */}
         </div>
       </div>
-      <HeaderMorePanel hm={hm} style={{ marginTop: 12 }} items={[
-        { id: 'search', label: 'Search', icon: 'search', onPick: () => ctx.openSearch() },
-        ...(ctx.church && ctx.church.audioFeed ? [{ id: 'listen', label: 'Listen', icon: 'headphones', onPick: () => ctx.openListen() }] : []),
+      {hmShown ? <HeaderMorePanel hm={hm} style={{ marginTop: 12 }} items={[
+        ...(ctx.desktop ? [] : [{ id: 'search', label: 'Search', icon: 'search', onPick: () => ctx.openSearch() }]),
+        ...(hmHasListen ? [{ id: 'listen', label: 'Listen', icon: 'headphones', onPick: () => ctx.openListen() }] : []),
         // the old control's name, kept whole: "Dark"/"Light" is the visible word (label-in-name), the sun/moon sense is the header's own
-        { id: 'mode', label: ctx.dark ? 'Light' : 'Dark', ariaLabel: ctx.dark ? 'Switch to light mode' : 'Switch to dark mode',
-          icon: ctx.dark ? 'sun' : 'moon', onPick: () => ctx.toggleDark(), refocus: true },
-      ]} />
+        ...(ctx.desktop ? [] : [{ id: 'mode', label: ctx.dark ? 'Light' : 'Dark', ariaLabel: darkAria,
+          icon: ctx.dark ? 'sun' : 'moon', onPick: () => ctx.toggleDark(), refocus: true }]),
+      ]} /> : null}
       </div>
 
       {/* MY OWN CHILDREN AT TODAY'S SESSION, FIRST AMONG THE CARDS — a pickup code is needed at a door, now,

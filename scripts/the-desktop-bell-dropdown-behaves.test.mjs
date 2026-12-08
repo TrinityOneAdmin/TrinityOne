@@ -10,6 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadScreen, miniReact, find, texts } from './render-jsx-screen.mjs';
+import { mountToday } from './desktop-space-harness.mjs';
 
 const NOW = Math.floor(Date.now() / 1000), DAY = 86400;
 const Stub = (n) => { const f = function () { return null; }; Object.defineProperty(f, 'name', { value: n }); return f; };
@@ -122,4 +123,32 @@ test('with no notifications it says so, and offers no Mark all read', () => {
   const o = open({}, []);
   assert.match(words(o.tree), /all caught up/i);
   assert.equal(buttonWith(o.tree, /Mark all read/), undefined);
+});
+
+test('focus moving outside the dropdown and the bell closes it; focus on either does not (the bell is a SIBLING, so a blur handler on the box could not see it)', () => {
+  const o = open();
+  const focusin = o.m.docListeners.find(l => l.t === 'focusin' && l.on);
+  assert.ok(focusin && focusin.c === true, 'no capture focusin listener on document');
+  focusin.f({ target: { closest: (sel) => (sel === '[data-notif-pop]' ? {} : null) } });
+  assert.equal(o.closed, 0, 'focus INSIDE (or on the bell) closed it');
+  focusin.f({ target: { closest: () => null } });
+  assert.equal(o.closed, 1, 'focus OUTSIDE did not close it');
+});
+
+// THE SHIPPED TodayScreen, not the component alone: loadScreen prepends notif-popover.jsx into it BECAUSE it mentions NotifPopover (so this also
+// proves the prepend fires in a Today loader), and the bell is what opens the dropdown on a computer and the page on a phone.
+const bellOf = (tree) => find(tree, n => n.type === 'button' && n.props && n.props['aria-label'] === 'Notifications')[0];
+test('Today on a computer: the bell opens the dropdown (the component is rendered by the shipped screen); on a phone it is still ctx.openNotifications and renders none', () => {
+  const D = mountToday({ desktop: true, width: 1440 });
+  assert.equal(find(D.tree, n => n.props && n.props['data-notif-pop'] === 'panel').length, 0, 'the dropdown is open before the bell was pressed');
+  const b = bellOf(D.tree);
+  assert.equal(b.props['aria-haspopup'], 'dialog');
+  assert.notEqual(b.props.onClick, D.ctx.openNotifications, 'the desktop bell is the full-screen opener');
+  b.props.onClick(); D.redraw();
+  assert.equal(find(D.tree, n => n.props && n.props['data-notif-pop'] === 'panel').length, 1, 'pressing the desktop bell did not render the dropdown');
+  assert.equal(bellOf(D.tree).props['aria-expanded'], true);
+  const P = mountToday({ desktop: false, width: 390 });
+  const pb = bellOf(P.tree);
+  assert.equal(pb.props.onClick, P.ctx.openNotifications, 'the phone bell is not ctx.openNotifications');
+  assert.ok(!('aria-haspopup' in pb.props) && !('aria-expanded' in pb.props) && !('data-notif-pop' in pb.props), 'the phone bell carries the dropdown\'s attributes');
 });

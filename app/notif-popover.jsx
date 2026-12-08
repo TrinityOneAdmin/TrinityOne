@@ -139,7 +139,8 @@ function NotifSections({ items, onRow }) {
 //   · CLOSES: Escape/Back (useBackLayer, the app's one back stack - no keydown listener of its own), a press outside (TrinityReplyKit.tapOffHandler on
 //     [data-notif-pop], which the bell also carries so a bell press toggles), focus moving out, the X, or a row that navigates.
 //   · HEIGHT is measured: from the parent wrapper's bottom to the bottom of the screen's scroll box, max(96, min(560, room)); the body scrolls inside it.
-function NotifPopover({ ctx, onClose }) {
+function NotifPopover({ ctx, onClose, onDismiss }) {
+  const dismiss = onDismiss || onClose;   // Escape and the X (the parent hands focus back to the bell); `onClose` is every other way out
   const [seen, setSeen] = React.useState(() => notifReadNetSeen());   // the snapshot taken at open
   const [detail, setDetail] = React.useState(null);
   const [maxH, setMaxH] = React.useState(560);
@@ -176,38 +177,35 @@ function NotifPopover({ ctx, onClose }) {
     if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', measure);
     return () => { if (typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('resize', measure); };
   }, []);
-  // a press outside closes it (the bell carries data-notif-pop, so it is "inside")
+  // a press outside closes it, and so does focus moving outside (Tab or Shift+Tab out of it, or out of the bell it hangs from). The bell carries
+  // data-notif-pop too, so a press or focus on the bell is "inside". Both are on `document` because the bell is a SIBLING of this box, so a
+  // blur handler on the box never sees focus leaving through the bell.
   React.useEffect(() => {
     if (typeof document === 'undefined' || typeof TrinityReplyKit === 'undefined') return undefined;
     const off = TrinityReplyKit.tapOffHandler('[data-notif-pop]', onClose);
+    const offFocus = (e) => { const t = e && e.target; if (t && typeof t.closest === 'function' && t.closest('[data-notif-pop]')) return; onClose(); };
     document.addEventListener('pointerdown', off, true);
-    return () => document.removeEventListener('pointerdown', off, true);
+    document.addEventListener('focusin', offFocus, true);
+    return () => { document.removeEventListener('pointerdown', off, true); document.removeEventListener('focusin', offFocus, true); };
   }, []);
   // Escape and Back: the detail goes back to the list first, then it closes
-  if (typeof useBackLayer === 'function') useBackLayer(true, () => { if (detail) setDetail(null); else onClose(); });
+  if (typeof useBackLayer === 'function') useBackLayer(true, () => { if (detail) setDetail(null); else dismiss(); });
 
   const onRow = (n) => {
     try { rowFocus.current = (typeof document !== 'undefined' && document.activeElement) || null; } catch (e) {}
     if (notifOpenRow(n, ctx, onClose) === 'detail') setDetail(n);
   };
   const markAll = () => { if (ctx.markNetSeen) ctx.markNetSeen(); ctx.toast('All caught up'); setSeen(Number.MAX_SAFE_INTEGER); };
-  // focus leaving to somewhere that is neither this box nor the bell closes it; a null target (a click on nothing, a removed row) is left to the press handler
-  const onBlur = (e) => {
-    const to = e && e.relatedTarget, r = root.current;
-    if (!to || !r || !r.contains) return;
-    if (r.contains(to) || (to.closest && to.closest('[data-notif-pop]'))) return;
-    onClose();
-  };
   const hdrBtn = { border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'var(--font-ui)' };
   return (
-    <div ref={root} role="dialog" aria-labelledby="notif-pop-title" data-notif-pop="panel" tabIndex={-1} onBlur={onBlur} style={{
+    <div ref={root} id="notif-pop" role="dialog" aria-labelledby="notif-pop-title" data-notif-pop="panel" tabIndex={-1} style={{
       position: 'absolute', top: 'calc(100% + 8px)', right: 0, zIndex: 41, width: 'min(380px, calc(100vw - 48px))', maxHeight: maxH,
       display: 'flex', flexDirection: 'column', overflow: 'hidden', background: 'var(--surface)', border: '1px solid var(--line)',
       borderRadius: 18, boxShadow: 'var(--shadow-lg)', outline: 'none', textAlign: 'left' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 12px 10px 16px', borderBottom: '1px solid var(--line-2)', flexShrink: 0 }}>
         <h2 id="notif-pop-title" style={{ margin: 0, flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 700, letterSpacing: '-.2px' }}>Notifications</h2>
         {!detail && items.length ? <button onClick={markAll} style={{ ...hdrBtn, color: 'var(--clay)', fontWeight: 700, fontSize: 13.5, padding: '6px 4px' }}>Mark all read</button> : null}
-        <button onClick={onClose} aria-label="Close" style={{ ...hdrBtn, width: 32, height: 32, borderRadius: 999, background: 'var(--surface-2)', color: 'var(--ink-3)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="x" size={17} /></button>
+        <button onClick={dismiss} aria-label="Close" style={{ ...hdrBtn, width: 32, height: 32, borderRadius: 999, background: 'var(--surface-2)', color: 'var(--ink-3)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="x" size={17} /></button>
       </div>
       <div data-notif-body="" className="no-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '12px 12px 14px' }}>
         {detail ? (

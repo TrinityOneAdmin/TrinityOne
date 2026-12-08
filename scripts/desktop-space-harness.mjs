@@ -83,7 +83,7 @@ const Stub = n => { const f = function () { return null; }; Object.definePropert
 // ── the real TodayScreen ─────────────────────────────────────────────────────────────────────────────────────
 // `file` is 'app/screens-today.jsx' (the branch) or baseScreenPath(...) (the base). `desktop` is what the app shell puts on ctx.
 // `safety` seeds an OPEN safety check (so SafetyBanner renders), `rota` leaves the rota feature on (What's happening renders).
-export function mountToday({ file = 'app/screens-today.jsx', desktop, width = 390, safety = false, church = true, votdOff = false, resources = true, features = null, care = true } = {}) {
+export function mountToday({ file = 'app/screens-today.jsx', desktop, width = 390, safety = false, church = true, votdOff = false, resources = true, features = null, care = true, audioFeed = '' } = {}) {
   const { React, draw } = miniReact();
   const { Icon } = loadScreen('app/icons.jsx', ['Icon'], { React, window: {} });
   const { ChurchBadge } = loadScreen('app/screens-church.jsx', ['ChurchBadge'],
@@ -113,6 +113,7 @@ export function mountToday({ file = 'app/screens-today.jsx', desktop, width = 39
     lsGet: (k, d) => (k === 'trinityone.streak' ? { count: 7, last: date.toISOString().slice(0, 10) } : d),
     lsSet: () => {},
     cx: (...a) => a.filter(Boolean).join(' '),
+    safeCssColor: (c, d) => c || d,
     SectionLabel, Halo: Stub('Halo'), Sheet: Stub('Sheet'), IconBtn: Stub('IconBtn'),
     useTrinityAudio: () => ({ track: null, playing: false }),
     todayISO: () => date.toISOString().slice(0, 10),
@@ -123,7 +124,7 @@ export function mountToday({ file = 'app/screens-today.jsx', desktop, width = 39
   globals.useBackLayer = useBackLayer;
   const { TodayScreen } = loadScreen(file, ['TodayScreen'], globals);
   const ctx = {
-    church: church ? { name: 'St Bartholomew', initials: 'SB', npub: 'np1', features: features || (resources ? undefined : { resources: false }) } : null,
+    church: church ? { name: 'St Bartholomew', initials: 'SB', npub: 'np1', ...(audioFeed ? { audioFeed } : {}), features: features || (resources ? undefined : { resources: false }) } : null,
     care: { settings: { enabled: care } },
     openChurchSwitcher() {}, openSearch() {}, openNotifications() {}, dark: false, toggleDark() {}, openListen() {},
     toast() {}, netUnread: 0, openServing() {}, planProgress: { p1: [1] }, plans: [], bookmarks: [], notes: {}, highlights: {},
@@ -269,12 +270,12 @@ export async function openApp({ port, width = 1440, height = 900, seed = {}, pat
 export async function churchSeed(features) { return (await churchSeedKeyed(features)).seed; }
 // The same seed, plus the throwaway church's SECRET key (generated here, never a real church's), so a test can sign church docs with it
 // and publish them to its own throwaway gateway: { seed, sk (Uint8Array), npub, hex }.
-export async function churchSeedKeyed(features) {
+export async function churchSeedKeyed(features, extra) {
   const { generateSecretKey, getPublicKey } = await import('nostr-tools/pure');
   const { npubEncode } = await import('nostr-tools/nip19');
   const sk = generateSecretKey(), hex = getPublicKey(sk), CH = npubEncode(hex);
   return { sk, hex, npub: CH, seed: { 'trinityone.onboarded': true, 'trinityone.activeChurch': CH,
-    'trinityone.followedChurches': [{ id: CH, npub: CH, name: 'Desktop Space Church', initials: 'DS', sub: 'Followed', ...(features ? { features } : {}) }] } };
+    'trinityone.followedChurches': [{ id: CH, npub: CH, name: 'Desktop Space Church', initials: 'DS', sub: 'Followed', ...(features ? { features } : {}), ...(extra || {}) }] } };
 }
 // Publish church-signed kind-30078 docs to a throwaway gateway the way the console does (publishDevotional: d-tag + ['t','trinityone'], JSON body).
 // docs: [{ d: 'trinityone/devotional:x1', body: {...}, created_at? }]. Resolves with the relay's OK answers [[ok, message], ...]. Writes only; READS are

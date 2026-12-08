@@ -44,7 +44,7 @@ export function compileScreen(relPath) {
 // wrapper with one parameter per external name is the honest way to load it. A name the screen needs and the
 // caller did not supply is a ReferenceError at the point of use, which is what we want: a silently-stubbed
 // global is how a test ends up asserting about something that is not the code.
-const NOTIF_LIFTED = ['notifItemsOf', 'notifOpenRow', 'NotifSections', 'NotifDetailBody', 'NotifPopover'];
+const NOTIF_LIFTED = ['notifItemsOf', 'notifOpenRow', 'NotifSections', 'NotifDetailBody', 'NotifPopover', 'NotifRow', 'notifWhen', 'relTimeNotif', 'NOTIF_ICON', 'NOTIF_ACCENT', 'NOTIF_DOW', 'NOTIF_MON'];
 export function loadScreen(relPath, exportNames, globals) {
   const names = Object.keys(globals);
   let js = compileScreen(relPath);
