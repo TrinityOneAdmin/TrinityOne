@@ -198,13 +198,66 @@ test('each table day is the card rule evaluated at local NOON — across both su
   assert.ok(days['2026-03-29'] && days['2026-10-25'], 'the table skipped a summer-time change day');
 });
 
-test('KNOWN FINDING (not fixed here): in summer time the CARD rule returns yesterday between 00:00 and 01:00', () => {
-  // Documents the card's behaviour as it is today (plan §4). When the owner has it fixed, flip this row on purpose.
+test('FIXED 2026-12-08 (owner accepted): in summer time the card returns TODAY\'s verse between 00:00 and 01:00 — the day index is the local calendar day', () => {
+  // This row used to pin the bug (00:30 BST on 1 July returned 30 June's verse). The absolute local-day index removed it.
   const { votdDayPick } = pure();
   const pool = pool365();
-  assert.equal(votdDayPick(pool, new Date(2026, 6, 1, 0, 30)).ref, votdDayPick(pool, new Date(2026, 5, 30, 12)).ref,
-    '00:30 BST on 1 July no longer returns 30 June\'s verse — the card bug was fixed; update this row and the plan');
+  assert.equal(votdDayPick(pool, new Date(2026, 6, 1, 0, 30)).ref, votdDayPick(pool, new Date(2026, 6, 1, 12)).ref,
+    '00:30 on 1 July differs from noon on 1 July — the card is off by a day again');
+  assert.notEqual(votdDayPick(pool, new Date(2026, 6, 1, 0, 30)).ref, votdDayPick(pool, new Date(2026, 5, 30, 12)).ref);
   assert.notEqual(votdDayPick(pool, new Date(2026, 6, 1, 12)).ref, votdDayPick(pool, new Date(2026, 5, 30, 12)).ref);
+});
+
+// ── the pool shape, the day index over a pool longer than a year, and the no-body guard (2026-12-08) ───────────────
+const synth = n => Array.from({ length: n }, (_, k) => ({ ref: `R${k}` }));
+const dayAt = (i) => new Date(2026, 0, 1 + i, 12);
+
+test('T1: the daily verse reaches indices above 366, and index 0, across a 750-verse pool', () => {
+  const { votdDayPick } = pure();
+  const pool = synth(750);
+  const idx = new Set();
+  for (let i = 0; i < 750; i++) idx.add(pool.indexOf(votdDayPick(pool, dayAt(i))));
+  assert.equal(idx.size, 750, 'over 750 consecutive days not every pool index was the day\'s verse');
+  assert.ok([...idx].some(k => k > 366), 'the daily pick never went past index 366');
+  assert.ok(idx.has(0), 'index 0 never came up');
+});
+
+test('T2: the same calendar date gets a different verse the next year', () => {
+  const { votdDayPick } = pure();
+  const pool = synth(750);
+  const a = votdDayPick(pool, new Date(2026, 5, 15, 12)).ref, b = votdDayPick(pool, new Date(2027, 5, 15, 12)).ref;
+  assert.notEqual(a, b, '15 June gets the same verse in consecutive years');
+});
+
+test('T3: card and widget agree over a whole 750-pool year, and at any clock time inside a day', () => {
+  const { votdDayPick, votdWidgetDays } = pure();
+  const pool = synth(750);
+  const days = votdWidgetDays(pool, null, new Date(2026, 11, 20, 0, 5), 60, null);   // spans New Year
+  assert.equal(Object.keys(days).length, 60);
+  for (const [iso, e] of Object.entries(days)) {
+    const [y, m, d] = iso.split('-').map(Number);
+    for (const h of [0, 12, 23]) assert.equal(e.ref, votdDayPick(pool, new Date(y, m - 1, d, h, 30)).ref, `${iso} ${h}:30`);
+  }
+});
+
+test('T5: the real pool — the original 365 keep their text, every entry has a unique canonical reference', () => {
+  const pool = pool365();
+  assert.equal(pool.length, 750);
+  assert.ok(pool.slice(0, 365).every(e => e.text && typeof e.text === 'string'), 'a core entry lost its text');
+  assert.ok(pool.slice(365).every(e => e.text === undefined), 'a refs-only entry carries text');
+  assert.ok(pool.every(e => /^(?:[1-3] )?[A-Za-z]+(?: [A-Za-z]+)* \d+:\d+$/.test(e.ref)), 'a ref is not "Book c:v"');
+  assert.equal(new Set(pool.map(e => e.ref.replace(/^Psalm /, 'Psalms '))).size, 750, 'duplicate references');
+});
+
+test('T6: a refs-only verse with no Bible loaded yet has a body — the widget table says "Tap to read" and never undefined', () => {
+  const { votdWidgetDays } = pure();
+  const days = votdWidgetDays([{ ref: 'Romans 8:28' }], null, new Date(2026, 0, 5, 9), 3, null);
+  for (const e of Object.values(days)) {
+    assert.equal(e.ref, 'Romans 8:28');
+    assert.equal(e.text, 'Tap to read');
+  }
+  const withText = votdWidgetDays([{ ref: 'John 1:5', text: 'WEB text' }], null, new Date(2026, 0, 5, 9), 1, null);
+  assert.equal(Object.values(withText)[0].text, 'WEB text');
 });
 
 // ── the Settings switch: the only way the widget is ever switched on ─────────────────────────────────────────

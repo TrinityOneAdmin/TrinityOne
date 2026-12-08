@@ -2403,17 +2403,20 @@ function votdQuoteMarks(text) {
 // ── VERSE OF THE DAY: THE PICK, AS FUNCTIONS — shared by the card and the home-screen widget's table ─────────
 // reference/PLAN-phone-widget-2026-11-16.html §4.
 //
-// ⚠ KNOWN FINDING, DELIBERATELY UNCHANGED HERE (plan §4, owner to decide): the day-of-year below measures from
-// local midnight on 31 Dec in WINTER time, so during summer time the hour 00:00-00:59 still returns the
-// PREVIOUS day (measured under TZ=Europe/London: 2026-07-01 00:30 -> doy 181, not 182). This is the card's
-// formula exactly as it was; the widget table avoids it by evaluating every day at local NOON.
+// The pool index is an ABSOLUTE local-calendar-day ordinal (days since 1970-01-01 of the LOCAL Y/M/D, taken as a
+// UTC-midnight so it is stable within a local day at any clock time and under any summer-time change), modulo the
+// pool. Owner 2026-12-08. It replaces `day-of-year % len`, which for a pool longer than 366 could only ever reach
+// indices 1..366 and repeated on the same date every year. As a side effect the old summer-time 00:00-00:59
+// "yesterday" quirk is gone: 00:30 on 1 July is now 1 July's verse, the same as at noon.
 function votdDayPick(pool, date) {
-  const doy = Math.floor((date - new Date(date.getFullYear(), 0, 0)) / 864e5);
-  return pool[doy % pool.length];
+  const epochDay = Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 864e5);
+  const len = pool.length;
+  return pool[((epochDay % len) + len) % len];
 }
 // The pick in the member's active translation when that translation has the verse, else the pool's WEB text.
 function votdInTranslation(pick, Bible) {
-  let out = { ref: pick.ref, text: pick.text, version: 'WEB' };
+  // A refs-only pool entry has no `text`: '' (never undefined) until the Bible supplies it, so no consumer prints "undefined".
+  let out = { ref: pick.ref, text: pick.text || '', version: 'WEB' };
   const loc = Bible && Bible.parseRef ? Bible.parseRef(pick.ref) : null;
   if (loc && Bible.loaded && Bible.books().includes(loc.book)) {
     const row = Bible.getVerses(loc.book, loc.chap).find(v => String(v.v) === String(loc.verse));
@@ -2463,7 +2466,10 @@ function votdWidgetDays(pool, Bible, from, days, todayPick) {
   const out = {};
   for (let i = 0; i < days; i++) {
     const d = new Date(from.getFullYear(), from.getMonth(), from.getDate() + i, 12, 0, 0);
-    out[votdLocalISO(d)] = votdInTranslation(i === 0 && todayPick ? todayPick : votdDayPick(pool, d), Bible);
+    const e = votdInTranslation(i === 0 && todayPick ? todayPick : votdDayPick(pool, d), Bible);
+    // A refs-only verse before the Bible has loaded has no body: the native widget would draw it blank (WidgetStore
+    // reads `text` verbatim). Say "Tap to read" instead — the same words the church-prompt path uses.
+    out[votdLocalISO(d)] = e.text ? e : Object.assign({}, e, { text: 'Tap to read' });
   }
   return out;
 }
@@ -2570,13 +2576,24 @@ function TodayScreen({ ctx }) {
     if (!pool.some(p => p.ref !== pick.ref)) return;
     // Draw over the whole pool and draw again on the verse showing. Bounded: after 20 draws (only plausible
     // with a broken Math.random) take the next verse along, so a tap always changes the verse and never spins.
+    // Day-scoped no-repeat ring (trinityone.votd-recent = { day, refs }, newest last, capped at 20): a draw is also
+    // refused when its ref was shown earlier today. Advisory only — the widget reads votd-pick alone.
+    let recent = [];
+    try { const r = lsGet('trinityone.votd-recent', null); if (r && typeof r === 'object' && r.day === votdToday && Array.isArray(r.refs)) recent = r.refs.filter(x => typeof x === 'string'); } catch (err) {}
+    const seen = new Set(recent.concat(pick.ref));
+    const cap = Math.min(pool.length - 1, 20);
     let i = -1;
-    for (let n = 0; n < 20; n++) { const j = Math.floor(Math.random() * pool.length) % pool.length; if (pool[j] && pool[j].ref !== pick.ref) { i = j; break; } }
-    if (i < 0) i = (pool.findIndex(p => p.ref === pick.ref) + 1) % pool.length;
+    for (let n = 0; n < 20; n++) { const j = Math.floor(Math.random() * pool.length) % pool.length; if (pool[j] && !seen.has(pool[j].ref)) { i = j; break; } }
+    if (i < 0) {   // deterministic: the first verse along from the one showing that is not in the ring
+      const at = pool.findIndex(p => p.ref === pick.ref);
+      for (let k = 1; k <= pool.length; k++) { const j = (at + k) % pool.length; if (pool[j] && !seen.has(pool[j].ref)) { i = j; break; } }
+    }
+    if (i < 0) { recent = []; i = (pool.findIndex(p => p.ref === pick.ref) + 1) % pool.length; }   // whole pool seen: start the ring over
     const next = pool[i];
     const val = { day: votdToday, ref: next.ref };
     setVotdPick(val);
     try { lsSet('trinityone.votd-pick', val); } catch (err) {}
+    try { lsSet('trinityone.votd-recent', { day: votdToday, refs: recent.concat(pick.ref).slice(-cap) }); } catch (err) {}
   };
   const votd = votdInTranslation(pick, Bible);
   // THE HOME-SCREEN WIDGET'S TABLE (reference/PLAN-phone-widget-2026-11-16.html §4). Only when the member has
@@ -3197,7 +3214,7 @@ function TodayScreen({ ctx }) {
               an unstyled div lets the paragraph's margins collapse through it exactly as before. */}
           <div aria-live="polite">
           <p style={{ fontFamily: 'var(--font-read)', fontSize: 23, lineHeight: 1.38, margin: '14px 0 14px', fontWeight: 500, textWrap: 'pretty' }}>
-            {votdQ.open}{votd.text}{votdQ.close}
+            {votd.text ? votdQ.open + votd.text + votdQ.close : votd.ref}
           </p>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>

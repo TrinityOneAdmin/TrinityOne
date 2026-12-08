@@ -244,16 +244,18 @@ test('the bar says what it does — it has an accessible name that names the ver
     `not answer the keyboard or an accessibility service`);
 });
 
-test('the real VOTD pool has 365 entries, each with a reference and text', () => {
+test('the real VOTD pool has 750 entries: a reference each, text on the original 365 and optional on the refs-only rest', () => {
   const js = compileScreen('app/data.jsx');
   const win = { TrinityData: null };
   new Function('window', js)(win);
   const pool = win.TrinityData && win.TrinityData.VOTD_POOL;
   assert.ok(Array.isArray(pool), 'VOTD_POOL is not an array on window.TrinityData');
-  assert.equal(pool.length, 365, `VOTD_POOL has ${pool.length} entries, not 365`);
+  assert.equal(pool.length, 750, `VOTD_POOL has ${pool.length} entries, not 750`);
   for (let i = 0; i < pool.length; i++) {
     assert.ok(pool[i].ref && typeof pool[i].ref === 'string', `entry ${i} has no ref`);
-    assert.ok(pool[i].text && typeof pool[i].text === 'string', `entry ${i} has no text`);
+    // ref required, text optional (2026-12-08): the first 365 carry the WEB fallback text; the refs-only expansion has none.
+    if (i < 365) assert.ok(pool[i].text && typeof pool[i].text === 'string', `core entry ${i} has no text`);
+    else assert.ok(pool[i].text === undefined || typeof pool[i].text === 'string', `entry ${i} has a non-string text`);
   }
 });
 
