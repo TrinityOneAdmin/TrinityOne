@@ -41,7 +41,8 @@ Legend: ⬜ untested · ✅ pass · ❌ fail (note what you saw)
   used TrinityOne before?"**, with two equal options, not a create-account form.
 - ⬜ "I'm new here" → the normal setup wizard, unchanged.
 - ⬜ "I've used it before" → the three recovery routes.
-- ⬜ "Skip setup for now" still works and lands in the Bible.
+- ⬜ In the installed app, "Skip setup for now" closes setup, opens the follow-a-church sheet, then offers the Bible tour (it does NOT land on the Read tab).
+- ⬜ In a web browser (phone or computer), the welcome link reads "Just read the Bible" with "No sign-up needed. You can set up later." under it; tapping it opens the Read tab on the Bible, no church sheet, tour "1 of 4".
 - ⬜ Back from any recovery route returns to the fork, not out of onboarding.
 
 ### 1b. Restore with 12 words *(fixed today — this never worked before)*

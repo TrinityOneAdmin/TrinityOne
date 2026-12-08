@@ -1130,6 +1130,16 @@ function App() {
     const followsReal = !!(churches.find(c => c.id === activeChurch) || {}).npub;
     if (!followsReal) { setChurchSwitcherMode('follow'); setChurchSwitcher(true); }
   };
+  // The first-run wizard's way out. toRead=false is the long-standing "Skip setup for now" (follow-a-church sheet,
+  // then the tour). toRead=true is the web-only "Just read the Bible" on the welcome screen: straight to the
+  // Read tab on the Bible, NO follow sheet (owner 2026-12-08). A pending ?follow= link is honoured on both.
+  const finishFirstRunSkip = (toRead) => {
+    try { lsSet('trinityone.onboarded', true); } catch (e) {}
+    setShowOnboarding(false); memberTourAsk('onboarding');
+    const pf = pendingFollowRef.current; pendingFollowRef.current = null;
+    if (pf) followChurch(pf); else if (!toRead) promptFollowChurch();
+    if (toRead) { setReadView('bible'); setTab('read'); }
+  };
   // follow a real church by its npub (the steward shares it via QR/link/code): add it + make it
   // active, and resolve its name from the relay. The church's real groups (published by its console)
   // then load in chat. Accepts a bare npub OR anything containing one (a ?follow= link). Returns
@@ -3347,7 +3357,7 @@ function App() {
         ) : null}
         {!showSplash && showOnboarding ? <IdentityOnboarding open={true} identity={identity} suggestedName={pendingNameRef.current} followChurch={followChurch}
           onSave={(p) => { saveIdentity(p); try { lsSet('trinityone.onboarded', true); } catch (e) {} setShowOnboarding(false); memberTourAsk('onboarding'); const pf = pendingFollowRef.current; pendingFollowRef.current = null; if (pf) followChurch(pf); else promptFollowChurch(); }}
-          onSkip={() => { try { lsSet('trinityone.onboarded', true); } catch (e) {} setShowOnboarding(false); memberTourAsk('onboarding'); const pf = pendingFollowRef.current; pendingFollowRef.current = null; if (pf) followChurch(pf); else promptFollowChurch(); }} /> : null}
+          onSkip={() => finishFirstRunSkip(false)} onJustRead={() => finishFirstRunSkip(true)} /> : null}
         {/* U1: the SAME restore flow, opened from settings rather than only from first-run. Deliberately its
             OWN handlers: this member is already set up, so it must not re-write trinityone.onboarded or
             re-prompt them to follow a church — it just closes when they are done. followChurch IS passed:
