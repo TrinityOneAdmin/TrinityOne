@@ -1030,6 +1030,12 @@ function ChapterVerseMenu({ open, onClose, anchor, loc, version, onPick }) {
   if (!open || !anchor) return null;
   const nCh = Bible.maxChapter(loc.book, version) || 1;
   const nV = ((Bible.getVerses(loc.book, pick, version) || []).length) || 1;
+  // A story collection numbers its stories as chapters — list the story TITLES here instead of a
+  // 1..N number grid (the same labels the full Books overlay shows). storyTitle() is "" for a real
+  // Bible, so this is null for every real translation and the render below is unchanged for them.
+  const storyLabels = (typeof Bible.storyTitle === 'function' && Bible.storyTitle(version, 1))
+    ? Array.from({ length: nCh }, (_, i) => Bible.storyTitle(version, i + 1) || ('Story ' + (i + 1)))
+    : null;
   const vw = (typeof window !== 'undefined' && window.innerWidth) || 360;
   const left = Math.max(8, Math.min(anchor.left, vw - 296));
   const cell = (active) => ({ aspectRatio: '1', borderRadius: 10, border: '1px solid var(--line)', background: active ? 'var(--clay)' : 'var(--surface-2)', color: active ? '#fff' : 'var(--ink)', cursor: 'pointer', fontWeight: 700, fontSize: 13.5, fontFamily: 'var(--font-display)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0 });
@@ -1039,18 +1045,32 @@ function ChapterVerseMenu({ open, onClose, anchor, loc, version, onPick }) {
       <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 40 }} />
       <div className="no-scrollbar" style={{ position: 'fixed', top: anchor.bottom + 6, left, width: 288, maxHeight: '62vh', overflowY: 'auto', zIndex: 41,
         background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 16, boxShadow: 'var(--shadow-lg)', padding: 13, animation: 'trinityRise .16s ease both' }}>
-        <div style={{ ...hd, margin: '2px 0 8px' }}>CHAPTER</div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6,1fr)', gap: 6 }}>
-          {Array.from({ length: nCh }, (_, i) => i + 1).map(c => (
-            <button key={c} onClick={() => { setPick(c); onPick(c); }} style={cell(c === pick)}>{c}</button>
-          ))}
-        </div>
-        <div style={{ ...hd, margin: '15px 0 8px' }}>VERSE</div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6,1fr)', gap: 6 }}>
-          {Array.from({ length: nV }, (_, i) => i + 1).map(v => (
-            <button key={v} onClick={() => { onPick(pick, v); onClose(); }} style={cell(false)}>{v}</button>
-          ))}
-        </div>
+        {storyLabels ? (
+          <React.Fragment>
+            <div style={{ ...hd, margin: '2px 0 8px' }}>STORY</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 6 }}>
+              {storyLabels.map((t, i) => (
+                <button key={i + 1} onClick={() => { setPick(i + 1); onPick(i + 1); onClose(); }}
+                  style={{ ...cell(i + 1 === pick), aspectRatio: 'auto', padding: '11px 13px', textAlign: 'left', justifyContent: 'flex-start', fontSize: 13.5, fontWeight: 600, fontFamily: 'var(--font-ui)', lineHeight: 1.3 }}>{t}</button>
+              ))}
+            </div>
+          </React.Fragment>
+        ) : (
+          <React.Fragment>
+            <div style={{ ...hd, margin: '2px 0 8px' }}>CHAPTER</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6,1fr)', gap: 6 }}>
+              {Array.from({ length: nCh }, (_, i) => i + 1).map(c => (
+                <button key={c} onClick={() => { setPick(c); onPick(c); }} style={cell(c === pick)}>{c}</button>
+              ))}
+            </div>
+            <div style={{ ...hd, margin: '15px 0 8px' }}>VERSE</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6,1fr)', gap: 6 }}>
+              {Array.from({ length: nV }, (_, i) => i + 1).map(v => (
+                <button key={v} onClick={() => { onPick(pick, v); onClose(); }} style={cell(false)}>{v}</button>
+              ))}
+            </div>
+          </React.Fragment>
+        )}
       </div>
     </React.Fragment>
   );
