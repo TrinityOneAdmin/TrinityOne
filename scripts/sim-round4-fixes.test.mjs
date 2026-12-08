@@ -6,7 +6,8 @@ import { readFileSync } from 'node:fs';
 import { stripComments } from './test-slice.mjs';
 
 const TODAY  = stripComments(readFileSync(new URL('../app/screens-today.jsx', import.meta.url), 'utf8'));
-const EXTRAS = stripComments(readFileSync(new URL('../app/screens-extras.jsx', import.meta.url), 'utf8'));
+// the notification row (NotifRow) MOVED from screens-extras.jsx to notif-popover.jsx with the dropdown change; this test reads it where it lives now
+const EXTRAS = stripComments(readFileSync(new URL('../app/notif-popover.jsx', import.meta.url), 'utf8'));
 
 test('setting up help does not quietly pick today', () => {
   // Verity's own words: "Hospital appointment Thursday". The date box starts on today, Miriam left it, and

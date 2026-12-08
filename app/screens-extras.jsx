@@ -2,32 +2,6 @@
 const { useState: useX } = React;
 
 // ── Notifications (note 8) ──
-function relTimeNotif(ts) {
-  if (!ts) return '';
-  const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
-  if (s < 60) return 'now';
-  if (s < 3600) return Math.floor(s / 60) + 'm';
-  if (s < 86400) return Math.floor(s / 3600) + 'h';
-  return Math.floor(s / 86400) + 'd';
-}
-
-const NOTIF_ICON = { message: 'chat', prayer: 'pray', giving: 'bolt', amen: 'heart', notice: 'bell', plan: 'plans', network: 'globe', devotional: 'read', event: 'calendar', sermon: 'play', serving: 'hand' };
-const NOTIF_ACCENT = { network: 'var(--clay)', notice: 'var(--clay)', devotional: 'var(--sage)', plan: 'var(--gold)', event: 'var(--clay)', serving: 'var(--sage)' };
-
-// WHEN IS IT, NOT ONLY WHEN DID IT ARRIVE. Sim round 2026-10-02 #49: four notifications reading "New event ·
-// ZZ Prayer breakfast" with nothing to tell them apart - a monthly event publishes one event per date, and the
-// row said only how long ago it was published ("2h"). The row now also says the day (and time) the thing is on.
-// A REPEATING meeting (`recur`) is one event whose `date` is only the day the series started, so it says
-// nothing rather than a date that is wrong for every week after the first.
-const NOTIF_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const NOTIF_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-function notifWhen(n) {
-  const o = (n && (n.event || n.req)) || null;
-  if (!o || o.recur || !/^\d{4}-\d{2}-\d{2}$/.test(String(o.date || ''))) return '';
-  const d = new Date(o.date + 'T00:00:00');
-  if (isNaN(d)) return '';
-  return NOTIF_DOW[d.getDay()] + ' ' + d.getDate() + ' ' + NOTIF_MON[d.getMonth()] + (/^\d{1,2}:\d{2}$/.test(String(o.time || '')) ? ' · ' + o.time : '');
-}
 // "You've been put on the rota" - the member's own serving requests, as notifications. Until now a member was
 // asked to serve and the bell stayed silent (sim #49). Only requests this phone can read and that are still
 // ahead of today; the request already carries role, team, date and the time it was sent.
@@ -57,36 +31,16 @@ function notifFeatureRows({ churchDevos = [], pinnedSermon = null, churchPlans =
 
 function NotificationsScreen({ open, onClose, ctx }) {
   const [detail, setDetail] = useX(null);   // a notification opened for its full text
-  const netSeen = (() => { try { return Number(localStorage.getItem('trinityone.net-seen') || 0); } catch { return 0; } })();
-  const items = (ctx.notifications || []).map(n => ({ ...n, time: relTimeNotif(n.ts), when: notifWhen(n), unread: (n.ts || 0) > netSeen, accent: NOTIF_ACCENT[n.kind] || 'var(--clay)' }));
+  const items = notifItemsOf(ctx, notifReadNetSeen());   // the list pieces are shared with the desktop dropdown: app/notif-popover.jsx
   // mark seen when this screen opens
   React.useEffect(() => { if (open && ctx.markNetSeen) ctx.markNetSeen(); }, [open]);
-  const onRowClick = (n) => {
-    if (n.sermon && ctx.playSermon) { onClose(); ctx.playSermon(n.sermon); return; }
-    if (n.devo) { onClose(); ctx.openChurchDevo(n.devo); return; }
-    if (n.go === 'plans') { onClose(); ctx.openPlans && ctx.openPlans(); return; }
-    if (n.go === 'event' && n.event) { onClose(); ctx.openEvent ? ctx.openEvent(n.event) : (ctx.openServing && ctx.openServing()); return; }
-    if (n.go === 'serving') { onClose(); ctx.openServing && ctx.openServing(); return; }
-    if (n.groupObj && ctx.openGroup) { onClose(); ctx.openGroup(n.groupObj); return; }   // broadcast: open its chat
-    if (n.go === 'chat') { onClose(); ctx.go('chat'); return; }
-    setDetail(n);   // network announcement: show the full message
-  };
-  const newItems = items.filter(n => n.unread);
-  const earlierItems = items.filter(n => !n.unread);
+  const onRowClick = (n) => { if (notifOpenRow(n, ctx, onClose) === 'detail') setDetail(n); };   // network announcement: show the full message
   return (
     <Overlay open={open} onClose={onClose}>
       {detail ? (
         <div onClick={() => setDetail(null)} style={{ position: 'absolute', inset: 0, zIndex: 60, background: 'rgba(20,15,10,.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-end' }}>
           <div onClick={e => e.stopPropagation()} style={{ width: '100%', maxHeight: '80%', overflowY: 'auto', background: 'var(--surface)', borderRadius: '22px 22px 0 0', border: '1px solid var(--line)', borderBottom: 'none', boxShadow: 'var(--shadow-lg)', padding: '20px 20px 30px', animation: 'trinityRise .24s cubic-bezier(.2,.8,.3,1) both' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 11, marginBottom: 12 }}>
-              <div style={{ width: 42, height: 42, borderRadius: 13, flexShrink: 0, background: `color-mix(in oklab, ${safeCssColor(detail.accent)} 16%, var(--surface))`, color: safeCssColor(detail.accent), display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name={NOTIF_ICON[detail.kind] || 'bell'} size={21} /></div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 17 }}>{detail.group}</div>
-                <div style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>{detail.kind === 'network' ? 'Network announcement' : 'Announcement'} · {relTimeNotif(detail.ts)}</div>
-              </div>
-              <button onClick={() => setDetail(null)} style={{ border: 'none', background: 'var(--surface-2)', borderRadius: 999, width: 32, height: 32, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--ink-3)' }}><Icon name="x" size={17} /></button>
-            </div>
-            <p style={{ fontFamily: 'var(--font-read)', fontSize: 17, lineHeight: 1.6, color: 'var(--ink)', margin: 0, textWrap: 'pretty', whiteSpace: 'pre-wrap' }}>{detail.text}</p>
+            <NotifDetailBody detail={detail} onBack={() => setDetail(null)} />
           </div>
         </div>
       ) : null}
@@ -102,51 +56,9 @@ function NotificationsScreen({ open, onClose, ctx }) {
       </div>
 
       <div className="no-scrollbar" style={{ flex: 1, overflowY: 'auto', padding: '14px 16px 30px' }}>
-        {!items.length ? (
-          <div style={{ textAlign: 'center', padding: '60px 24px', color: 'var(--ink-3)' }}>
-            <div style={{ width: 56, height: 56, borderRadius: 16, background: 'var(--surface-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 14px' }}><Icon name="bell" size={26} color="var(--ink-3)" /></div>
-            <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 17, color: 'var(--ink-2)' }}>You’re all caught up</div>
-            <p style={{ fontSize: 14, lineHeight: 1.5, maxWidth: 250, margin: '6px auto 0' }}>When your church shares a devotional, plan, event, or announcement, it’ll show up here.</p>
-          </div>
-        ) : null}
-        {newItems.length ? <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.5px', marginBottom: 10 }}>NEW</div> : null}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 9, marginBottom: 22 }}>
-          {newItems.map(n => <NotifRow key={n.id} n={n} ic={NOTIF_ICON[n.kind] || 'bell'} onClick={() => onRowClick(n)} />)}
-        </div>
-        {earlierItems.length ? <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.5px', marginBottom: 10 }}>EARLIER</div> : null}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-          {earlierItems.map(n => <NotifRow key={n.id} n={n} ic={NOTIF_ICON[n.kind] || 'bell'} onClick={() => onRowClick(n)} />)}
-        </div>
+        <NotifSections items={items} onRow={onRowClick} />
       </div>
     </Overlay>
-  );
-}
-
-function NotifRow({ n, ic, onClick }) {
-  return (
-    <button onClick={onClick} style={{
-      display: 'flex', alignItems: 'flex-start', gap: 12, padding: '13px 14px', textAlign: 'left', width: '100%',
-      borderRadius: 18, cursor: 'pointer', fontFamily: 'var(--font-ui)',
-      background: n.unread ? 'var(--clay-soft)' : 'var(--surface)',
-      border: n.unread ? '1px solid color-mix(in oklab, var(--clay) 22%, transparent)' : '1px solid var(--line)',
-      boxShadow: n.unread ? 'none' : 'var(--shadow)',
-    }}>
-      <div style={{ width: 40, height: 40, borderRadius: 12, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
-        background: `color-mix(in oklab, ${safeCssColor(n.accent)} 16%, var(--surface))`, color: safeCssColor(n.accent) }}>
-        <Icon name={ic} size={20} stroke={2} fill={n.kind === 'amen'} />
-      </div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-          <span style={{ fontWeight: 700, fontSize: 14, color: 'var(--ink)' }}>{n.group}</span>
-          <span style={{ marginLeft: 'auto', fontSize: 11.5, color: 'var(--ink-3)', fontWeight: 600, flexShrink: 0 }}>{n.time}</span>
-        </div>
-        <p style={{ margin: '3px 0 0', fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.4, textWrap: 'pretty', overflow: 'hidden', textOverflow: 'ellipsis', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>
-          <b style={{ color: 'var(--ink)', fontWeight: 700 }}>{n.who}</b> {n.text}
-        </p>
-        {n.when ? <div style={{ marginTop: 3, fontSize: 12.5, color: 'var(--ink-3)', fontWeight: 600 }}>{n.when}</div> : null}
-      </div>
-      {n.unread ? <div style={{ width: 8, height: 8, borderRadius: 999, background: 'var(--clay)', flexShrink: 0, marginTop: 6 }} /> : null}
-    </button>
   );
 }
 
