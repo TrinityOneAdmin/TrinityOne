@@ -74,9 +74,12 @@ function videoPosterUrl(v) { return /^https:\/\/i\.ytimg\.com\//.test((v && v.th
 // valid id (a Rumble link) or a scheduled one (`upcoming`/`premiere`, when a feed says so) is never chosen. A missing or invalid date sorts OLDEST; on a tie
 // the church's own video comes first.
 function isEmbeddable(v) { return !!safeYtId(v && v.ytId) && !v.upcoming && !v.premiere; }
-function heroItems(ytVideos, videoSermons) {
+// A feed that lists one video twice must not produce two rows with the same key: the first listing wins. Items with no valid id are all kept.
+function dedupeByYtId(list) { const seen = new Set(); return (list || []).filter(v => { const id = safeYtId(v && v.ytId); if (!id) return true; if (seen.has(id)) return false; seen.add(id); return true; }); }
+function heroItems(ytVideosIn, videoSermons) {
   const out = [];
-  (ytVideos || []).forEach((v, i) => { if (!isEmbeddable(v)) return; const t = Date.parse(v.published); out.push({ key: 'yt:' + v.ytId, kind: 'yt', v, ts: isNaN(t) ? -Infinity : t, order: i }); });
+  const ytVideos = dedupeByYtId(ytVideosIn);
+  ytVideos.forEach((v, i) => { if (!isEmbeddable(v)) return; const t = Date.parse(v.published); out.push({ key: 'yt:' + v.ytId, kind: 'yt', v, ts: isNaN(t) ? -Infinity : t, order: i }); });
   (videoSermons || []).forEach((s, i) => out.push({ key: 'own:' + s.id, kind: 'own', s, ts: s.contentTs ? s.contentTs * 1000 : -Infinity, order: i }));
   return out.sort((a, b) => (b.ts - a.ts) || (a.kind === b.kind ? a.order - b.order : (a.kind === 'own' ? -1 : 1)));
 }
@@ -90,7 +93,7 @@ function frameAllowedByCsp(header) {
     const dirs = {}; policy.split(';').forEach(d => { const t = d.trim().split(/\s+/); if (t[0]) dirs[t[0].toLowerCase()] = t.slice(1); });
     const src = dirs['frame-src'] || dirs['child-src'] || dirs['default-src'];
     if (!src) return true;
-    return src.some(t => t === '*' || t === 'https:' || t === EMBED_HOST || t === 'https://*.youtube-nocookie.com' || t === 'www.youtube-nocookie.com');
+    return src.some(t => { const h = t.toLowerCase().replace(/^(https:\/\/[^/]+)\/.*$/, '$1').replace(/^([^/:]+)\/.*$/, '$1'); return h === '*' || h === 'https:' || h === EMBED_HOST || h === 'https://*.youtube-nocookie.com' || h === 'www.youtube-nocookie.com'; });
   });
 }
 // asked ONCE per page load: HEAD the page itself and read its CSP. A failed request or a non-2xx answer is "unknown", never "blocked" (a stale
@@ -399,6 +402,7 @@ function DesktopWatchColumn({ ctx, ch, ytVideos, audioSermons, videoSermons, chN
 
   return (
     <div style={{ animation: 'trinityFade .4s ease both' }}>
+      {!hero && feedItems.length ? <div data-watch-source-note style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.4, marginBottom: 18 }}>{sourceNote(feedItems)}</div> : null}
       {hero ? (
         <div data-watch-hero style={{ marginBottom: 22 }}>
           <div style={{ position: 'relative', width: '100%', aspectRatio: '16 / 9', borderRadius: 20, overflow: 'hidden', background: '#000' }}>
@@ -406,11 +410,17 @@ function DesktopWatchColumn({ ctx, ch, ytVideos, audioSermons, videoSermons, chN
               <iframe data-watch-frame title={'Video: ' + heroTitle} width="100%" height="100%" style={{ border: 'none', display: 'block' }}
                 src={ytEmbedSrc(safeYtId(hero.v.ytId))} referrerPolicy="strict-origin-when-cross-origin"
                 allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />
+            ) : (blocked && hero.kind === 'yt') ? (
+              // the page refuses the frame: the poster is a picture only (no role, no focus stop, no click), so it announces no action it does not take.
+              // The "Watch on <site>" button below is the one control.
+              <div data-watch-poster data-watch-inert aria-hidden="true" style={{ position: 'absolute', inset: 0 }}>
+                <VideoPoster v={poster(hero)} h="100%" rounded={0} noPlay />
+              </div>
             ) : (
-              <div role="button" tabIndex={0} data-watch-poster aria-label={(blocked && hero.kind === 'yt' ? 'Open ' : 'Play ') + heroTitle + (blocked && hero.kind === 'yt' ? ' on ' + platformLabel(hero.v) : '')}
+              <div role="button" tabIndex={0} data-watch-poster aria-label={'Play ' + heroTitle}
                 onClick={onHero} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onHero(); } }}
-                style={{ position: 'absolute', inset: 0, cursor: blocked && hero.kind === 'yt' ? 'default' : 'pointer' }}>
-                <VideoPoster v={poster(hero)} h="100%" rounded={0} noPlay={blocked && hero.kind === 'yt'} />
+                style={{ position: 'absolute', inset: 0, cursor: 'pointer' }}>
+                <VideoPoster v={poster(hero)} h="100%" rounded={0} />
               </div>
             )}
           </div>
@@ -422,6 +432,7 @@ function DesktopWatchColumn({ ctx, ch, ytVideos, audioSermons, videoSermons, chN
               {blocked ? <span data-watch-blocked style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>This page can’t play videos from other sites.</span> : null}
             </div>
           ) : null}
+          {feedItems.length ? <div data-watch-source-note style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.4, marginTop: 10 }}>{sourceNote(feedItems)}</div> : null}
         </div>
       ) : null}
 
@@ -446,8 +457,6 @@ function DesktopWatchColumn({ ctx, ch, ytVideos, audioSermons, videoSermons, chN
           </div>
         </React.Fragment>
       ) : null}
-
-      {feedItems.length ? <div data-watch-source-note style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.4 }}>{sourceNote(feedItems)}</div> : null}
     </div>
   );
 }
@@ -615,4 +624,4 @@ function VideoPlayer({ video, open, onClose, ctx }) {
   );
 }
 
-Object.assign(window, { WatchView, VideoPlayer, parseYT, ytEmbedSrc, safeYtId, platformOf, platformLabel, sourceNote, heroItems, frameAllowedByCsp, videoPosterUrl });
+Object.assign(window, { dedupeByYtId, WatchView, VideoPlayer, parseYT, ytEmbedSrc, safeYtId, platformOf, platformLabel, sourceNote, heroItems, frameAllowedByCsp, videoPosterUrl });

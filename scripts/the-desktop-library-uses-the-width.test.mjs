@@ -30,18 +30,21 @@ const HALF_PROBE = `JSON.stringify((() => {
       // scrollWidth does NOT see content spilling into the button's own padding, and a flex child can shrink to 0 wide: so every child must also sit
       // INSIDE the content box and keep a real size (the first sabotage of this test passed on scrollWidth alone)
       || [...c.children].some(k => { const kb = k.getBoundingClientRect(), cb = c.getBoundingClientRect(), cs = getComputedStyle(c);
-           return kb.width < 1 || kb.right > cb.right - parseFloat(cs.paddingRight) + 1 || kb.left < cb.left + parseFloat(cs.paddingLeft) - 1; }) })),
+           return kb.width < 1 || kb.right > cb.right - parseFloat(cs.paddingRight) + 1 || kb.left < cb.left + parseFloat(cs.paddingLeft) - 1; }),
+      // the label sits UNDER the icon + number: its top is at or below the number's bottom (uniform: all three alike, at every width)
+      labelBelow: (() => { const k = [...c.children]; return k.length === 3 && k[2].getBoundingClientRect().top >= k[1].getBoundingClientRect().bottom - 1; })() })),
     tiles: tiles.map(t => ({ ...r(t), name: t.textContent.trim().match(/^(Bibles|Commentaries|Dictionaries|Journals)/)[1] })) };
 })())`;
 async function inHalf(width) { const a = await bootLibrary({ gw, width }); try { return JSON.parse(await a.ev(HALF_PROBE)); } finally { a.close(); } }
 
-for (const w of [1280, 1440]) {
+for (const w of [1120, 1280, 1440]) {
   test(`at ${w} the three counters sit in the Library half on ONE row, none clipped, still all three (shown at zero)`, { skip, timeout: 120000 }, async () => {
     const m = await inHalf(w);
     assert.deepEqual(m.counters.map(c => c.name), ['Highlights', 'Bookmarks', 'Notes'], 'Highlights, Bookmarks and Notes must all stay (they are navigation)');
     assert.ok(m.counters.every(c => Math.abs(c.y - m.counters[0].y) <= 1), 'the counters are not on one row');
     assert.ok(m.counters.every(c => c.x >= m.half.x - 1 && c.right <= m.half.right + 1), 'a counter pokes out of the Library half');
     assert.ok(m.counters.every(c => !c.clipped), 'a counter label is clipped (scrollWidth > clientWidth): ' + JSON.stringify(m.counters.map(c => c.clipped)));
+    assert.deepEqual(m.counters.map(c => c.labelBelow), [true, true, true], 'the labels do not ALL sit under their numbers (a mix of wrapped and unwrapped)');
     assert.ok(m.counters.every(c => c.h <= 64), `a counter is ${Math.max(...m.counters.map(c => c.h))}px tall, over the 64px of a slim row`);
   });
 }

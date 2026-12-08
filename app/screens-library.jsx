@@ -94,13 +94,13 @@ function LibraryHome({ ctx }) {
           flex: 1, minWidth: 0, padding: '13px 10px', borderRadius: 16, border: '1px solid var(--line)',
           background: 'var(--surface)', cursor: 'pointer', textAlign: 'left', color: 'var(--ink)', boxShadow: 'var(--shadow)',
           // DESKTOP: one slim row per counter (icon, number, name side by side) instead of a tall stack. The row now lives in the
-          // Library HALF (~430px at a 1280 window, ~360px at 1120), so a counter WRAPS its label under the number when the half is too
-          // narrow for one line (no @media: flex-wrap decides), and "Highlights" is never clipped.
+          // Library HALF (~430px at a 1280 window, ~360px at 1120), so on EVERY width a counter puts its label on its own line under
+          // icon + number (flexBasis 100%), uniformly: all three alike at 1120, never one wrapped and two not; "Highlights" is never clipped.
           ...(ctx.desktop ? { display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: '2px 7px', padding: '10px 10px' } : null)
         }}>
             <Icon name={c.icon} size={20} color="var(--clay)" />
             <div style={{ fontFamily: 'var(--font-display)', fontSize: 21, fontWeight: 700, marginTop: ctx.desktop ? 0 : 7, lineHeight: 1 }}>{window.MyData.count(c.id)}</div>
-            <div style={{ fontSize: ctx.desktop ? 12.5 : 11, color: 'var(--ink-2)', fontWeight: 600, marginTop: ctx.desktop ? 0 : 3, lineHeight: 1.15 }}>{c.name}</div>
+            <div style={{ fontSize: ctx.desktop ? 12.5 : 11, color: 'var(--ink-2)', fontWeight: 600, marginTop: ctx.desktop ? 0 : 3, lineHeight: 1.15, ...(ctx.desktop ? { flexBasis: '100%', textAlign: 'center' } : null) }}>{c.name}</div>
           </button>
         )}
       </div>

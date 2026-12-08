@@ -78,9 +78,9 @@ test('AUDIO then VIDEO: with a sermon really playing, a click on the hero pauses
     try {
       await listenAndConfirm(a, 'sa2');
       await realClick(a, target);
-      const f = await frames(a); assert.equal(f.length, 1, 'no frame after clicking ' + target);
-      await a.waitFor(`window.__aud && !window.__aud.playing`, 'the audio to stop', 8000);
+      await new Promise(r => setTimeout(r, 1200));   // settle, then ASSERT the audio FIRST (with no pause() the audio engine's own subscription also unmounts the frame, so the frame check would fail first)
       assert.equal((await audio(a)).playing, false, 'the sermon kept playing under the video (' + target + ')');
+      const f = await frames(a); assert.equal(f.length, 1, 'no frame after clicking ' + target);
     } finally { a.close(); }
   }
 });
@@ -98,7 +98,8 @@ test('VIDEO then AUDIO: with the frame mounted, playing a Listen row removes the
   try {
     await listenAndConfirm(a, 'sa2');
     await realClick(a, '[data-watch-poster]');   // audio pauses, the frame mounts
-    assert.equal((await frames(a)).length, 1); await a.waitFor(`window.__aud && !window.__aud.playing`, 'the audio to pause', 8000);
+    assert.equal((await frames(a)).length, 1); await new Promise(r => setTimeout(r, 1200));
+    assert.equal((await audio(a)).playing, false, 'the sermon kept playing under the frame (hero click after audio)');
     await realClick(a, 'button[aria-label="Play"]');   // the persistent mini-player under the page
     await a.waitFor(`window.__aud && window.__aud.playing`, 'the mini-player Play to start the audio', 20000);
     assert.equal((await frames(a)).length, 0, 'the frame is still mounted after the mini-player started the sermon');
@@ -161,8 +162,27 @@ test('frameAllowedByCsp, run as shipped: comma-joined policies must ALL allow; c
     const cases = [[`frame-src 'self' ${H}`, true], [`frame-src 'self'`, false], [`default-src 'self'; frame-src 'self' ${H}, frame-src 'self'`, false],
       [`default-src 'self'; frame-src 'self' ${H}, img-src *`, true], [`child-src https:`, true], [`default-src 'self'`, false], [`default-src 'self' ${H}`, true],
       [`img-src *`, true], [`frame-src 'none'`, false], [``, null], [`frame-src 'self'; child-src ${H}`, false],
-      [`frame-src 'self', frame-src 'self' ${H}`, false]];   // the allowing policy is SECOND: a parser that never splits on the comma reads it as one policy and says yes
+      [`frame-src 'self', frame-src 'self' ${H}`, false],
+      [`frame-src ${H}/`, true], [`frame-src ${H}/embed/abc`, true], [`frame-src HTTPS://WWW.YOUTUBE-NOCOOKIE.COM`, true], [`FRAME-SRC 'self' ${H.toUpperCase()}/`, true],
+      [`frame-src https://www.youtube-nocookie.com.evil.example/`, false], [`frame-src https://evil.example/www.youtube-nocookie.com`, false]];   // the allowing policy is SECOND: a parser that never splits on the comma reads it as one policy and says yes
     const out = JSON.parse(await a.ev(`JSON.stringify(${JSON.stringify(cases.map(c => c[0]))}.map(h => frameAllowedByCsp(h)))`));
     assert.deepEqual(out, cases.map(c => c[1]));
+  } finally { a.close(); }
+});
+
+test('a REFUSED frame: the hero poster is a picture only (no role, no focus stop, no label) and a keyboard Enter on it opens nothing; the one control is the "Watch on YouTube" button, which a keyboard Enter does open', { skip, timeout: 120000 }, async () => {
+  const a = await boot({ width: 1440, feed: THREE, csp: { head: { csp: noFrame(await realCsp()) } } });
+  try {
+    await a.waitFor(`document.querySelector('[data-watch-blocked]')`, 'the refused-frame note', 15000);
+    const p = JSON.parse(await a.ev(`JSON.stringify((() => { const e = document.querySelector('[data-watch-poster]'); return { role: e.getAttribute('role'), tabindex: e.getAttribute('tabindex'), label: e.getAttribute('aria-label'), hidden: e.getAttribute('aria-hidden'), focusable: e.tabIndex >= 0 }; })())`));
+    assert.deepEqual(p, { role: null, tabindex: null, label: null, hidden: 'true', focusable: false }, 'the blocked poster still announces an action it does not take');
+    const key = async (type) => a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+    await a.ev(`document.querySelector('[data-watch-poster]').focus()`);
+    await key('keyDown'); await key('keyUp'); await new Promise(r => setTimeout(r, 400));
+    const s = await st(a);
+    assert.equal((await frames(a)).length, 0); assert.deepEqual(s.opened, [], 'Enter on the blocked poster opened something');
+    await a.ev(`document.querySelector('[data-watch-external]').focus()`);
+    await key('keyDown'); await key('keyUp'); await new Promise(r => setTimeout(r, 400));
+    assert.deepEqual((await st(a)).opened, ['https://youtu.be/abcdefghi07'], 'a keyboard Enter on the Watch button did not open the source site');
   } finally { a.close(); }
 });

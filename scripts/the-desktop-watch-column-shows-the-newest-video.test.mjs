@@ -121,3 +121,38 @@ test('the poster address is decided in ONE function: YouTube\'s image host is ac
     assert.deepEqual(out, ['https://i.ytimg.com/vi/x/hq.jpg', '', '', '']);
   } finally { a.close(); }
 });
+
+test('a TIE on the timestamp: the church\'s own video is the hero, whichever order the sources arrive in', { skip, timeout: 120000 }, async () => {
+  // ownVideo(7) and vid(7) are both dated 7 Jan 2026 to the second
+  const r = await state({ width: 1440, feed: FEED([vid(7), vid(3)]), sermons: [ownVideo(7)] });
+  try {
+    assert.equal(r.s.title, 'Own video 7', 'the YouTube video won a tie against the church\'s own'); assert.ok(r.s.rows.includes('yt:abcdefghi07'), 'the tied YouTube video is not listed: ' + r.s.rows);
+  } finally { r.a.close(); }
+});
+
+test('a scheduled video (upcoming / premiere) is never the hero, even when it is the newest; it is still listed, and opens on its site', { skip, timeout: 120000 }, async () => {
+  const r = await state({ width: 1440, feed: FEED([vid(9, { upcoming: true }), vid(8, { premiere: true }), vid(3)]) });
+  try {
+    assert.equal(r.s.title, 'Video number 3', 'a scheduled video became the hero');
+    assert.ok(!r.s.rows.includes('yt:abcdefghi09') && !r.s.rows.includes('yt:abcdefghi08'), 'a scheduled video is an inline-playable row: ' + r.s.rows);
+    assert.ok(/Video number 9/.test(r.s.text) && /Video number 8/.test(r.s.text), 'the scheduled videos vanished from the list');
+  } finally { r.a.close(); }
+});
+
+test('a feed that lists the same video twice shows it once (one row, one key)', { skip, timeout: 120000 }, async () => {
+  const r = await state({ width: 1440, feed: FEED([vid(3), vid(3), vid(5), vid(5)]) });
+  try {
+    assert.equal(r.s.title, 'Video number 5'); assert.deepEqual(r.s.rows, ['yt:abcdefghi03'], 'a duplicate row appeared: ' + r.s.rows);
+  } finally { r.a.close(); }
+});
+
+test('the source note sits directly under the hero (before the Up next list), and with no hero it still shows at the top', { skip, timeout: 120000 }, async () => {
+  let r = await state({ width: 1440, feed: FEED([vid(5), vid(3)]) });
+  try {
+    const o = JSON.parse(await r.a.ev(`JSON.stringify((() => { const n = document.querySelector('[data-watch-source-note]'), h = document.querySelector('[data-watch-hero]'), row = document.querySelector('[data-watch-row]');
+      return { inHero: !!n && h.contains(n), beforeRows: !!n && !!(n.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING), afterButton: !!n && !!(h.querySelector('[data-watch-external]').compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) }; })())`));
+    assert.deepEqual(o, { inHero: true, beforeRows: true, afterButton: true });
+  } finally { r.a.close(); }
+  r = await state({ width: 1440, feed: FEED([{ id: '/v5', rumbleUrl: 'https://rumble.com/v5abc-t.html', title: '', published: '', thumb: '' }], { platform: 'rumble' }) });
+  try { assert.equal(r.s.note, 'Pictures and videos come from Rumble'); } finally { r.a.close(); }
+});
