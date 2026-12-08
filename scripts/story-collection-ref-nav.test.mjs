@@ -97,6 +97,34 @@ test('N1 — story refs surface, open in a real Bible (remembering the story), a
   assert.equal(app.storyReturn, null, 'storyReturn was not cleared after returning');
 });
 
+test('N3 — the return comes home to the RIGHT story (chapter 2, not chapter 1)', async () => {
+  // Discriminates the setState-ordering case N1 cannot: returning from a ref opened out of story 2 must land
+  // back on story 2. ctx.setVersion(story) first resets loc to {1001,1} (loc.book was the real Bible's), then
+  // backToStory's own setLoc must overwrite it with the remembered chapter. If that restore line is dropped,
+  // loc stays {1001,1} and this fails — whereas N1 (chap 1) would still pass. Guards the chapter-restore.
+  const p = await readyPhone();
+  const Bible = p.Bible;
+  const rb = await Bible.installFromBytes(usfmZip('GEN', 'In the beginning God created the heavens and the earth.'), 'gen.usfm.zip');
+  const realAbbr = rb.abbr;
+  const rs = await Bible.installFromBytes(file('childrens-bible-sample.json'), 'childrens-bible.json');
+  const storyAbbr = rs.abbr;
+  Bible.setActive(storyAbbr);
+
+  const { app, openStoryRef, backToStory } = makeReader(Bible, realAbbr, storyAbbr);
+  app.loc = { book: STORY_BOOK, chap: 2 };                 // the member is reading story 2 (Noah)
+
+  const story2Refs = Bible.storyRefs(storyAbbr, 2);
+  assert.ok(story2Refs.length > 0, 'the sample story 2 should carry cross-references');
+  openStoryRef(story2Refs[0]);
+  assert.equal(Bible.activeVersion, realAbbr, 'tap did not switch to the real Bible');
+  assert.equal(app.storyReturn.chap, 2, 'the return must remember story chapter 2');
+
+  backToStory();
+  assert.equal(Bible.activeVersion, storyAbbr, 'return did not switch active back to the collection');
+  assert.deepEqual({ book: app.loc.book, chap: app.loc.chap }, { book: STORY_BOOK, chap: 2 },
+    'return landed on the wrong story chapter (expected 2) — the remembered-chapter restore was lost');
+});
+
 test('N2 — with NO real Bible installed, tapping a ref does nothing destructive (toasts, stays put)', async () => {
   const p = await readyPhone();
   const Bible = p.Bible;
