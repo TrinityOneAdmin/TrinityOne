@@ -3171,7 +3171,14 @@ function App() {
   // choice just below, the desktop reader branch (reader + docked study panel) and the overlay WordStudySheet guard.
   // With Resources switched off the Plans list does not exist, so readView==='plans' still lands in the reader.
   const resourcesOn = !(ctx.church && ctx.church.features && ctx.church.features.resources === false);
-  const readerShown = tab === 'read' && (readView === 'bible' || !resourcesOn);
+  // DESKTOP PLANS SHEET (2026-12-08): on a desktop BROWSER (never the native app, which can be >= 900px on a tablet) the Plans view is a floating
+  // sheet over the reader instead of a page that replaces it. Derived from readView, so EVERY way into Plans (toolbar, More menu, ?tab=plans, ctx.go,
+  // ctx.openPlans, the nudge tap) opens it and every exit that sets readView 'bible' (openPlanDay, gotoRef, openReader ...) closes it. Computed HERE,
+  // after resourcesOn, and put on ctx below the literal: a read of resourcesOn inside the ctx literal (line ~2589) would be a TDZ blank app.
+  const _native = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  const plansSheet = !!(desktop && !_native && tab === 'read' && readView === 'plans' && resourcesOn && Bible.loaded);
+  ctx.plansSheet = plansSheet;
+  const readerShown = tab === 'read' && (readView === 'bible' || plansSheet || !resourcesOn);
 
   // A word study lives ONLY in the docked study panel (ctx.openWord is called from the desktop reader alone). When that panel goes away (another tab,
   // the Plans list, a window under 900px) the study is dropped; it must never reappear as a sheet over something else.
@@ -3238,7 +3245,7 @@ function App() {
                     </div>
                   </div>
                 ) : readerShown ? (
-                  <div style={{ flex: 1, display: 'flex', minWidth: 0, background: 'var(--paper)' }}>
+                  <div inert={plansSheet ? '' : undefined} style={{ flex: 1, display: 'flex', minWidth: 0, background: 'var(--paper)' }}>
                     <div style={{ flex: 1, display: 'flex', justifyContent: 'center', minWidth: 0, borderRight: studyPanelOff ? 'none' : '1px solid var(--line)' }}>
                       {/* the reader fills the area (its toolbar spans it; ReadScreen caps the TEXT column itself). Only the empty state, which has no
                           column of its own, keeps the old 760 cap. */}
@@ -3256,6 +3263,7 @@ function App() {
                     <div style={{ position: 'relative', width: '100%', maxWidth: (tab === 'today' || tab === 'library') ? 1180 : 920 }}>{screens[tab]}</div>
                   </div>
                 )}
+                {plansSheet ? <DesktopPlansSheet ctx={ctx} /> : null}
                 </div>
                 <div style={{ flexShrink: 0, background: 'var(--paper)' }}><MiniPlayer ctx={ctx} inline /></div>
                 </div>

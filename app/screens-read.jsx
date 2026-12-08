@@ -2446,7 +2446,7 @@ function ReadScreen({ ctx }) {
       {/* the plan bar FLOATS above the tab bar, outside the scroller (the scroller's bottom padding makes room) */}
       {typeof PlanReadBar === 'function' ? <PlanReadBar ctx={ctx} loc={loc} /> : null}
       {/* DESKTOP: a small floating chapter pager (replaces the footer nav). Below the sheets and the header, above the plan bar; hidden while a sheet or menu is open. */}
-      {ctx.desktop && !sheet && !moreAnchor ? (() => {
+      {ctx.desktop && !sheet && !moreAnchor && !ctx.plansSheet ? (() => {
         const nCh = Bible.maxChapter(loc.book, version) || 1;
         const pb = { display: 'flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32, borderRadius: 999, border: 'none', background: 'transparent', color: 'var(--ink)', cursor: 'pointer', padding: 0 };
         const lab = (d, t) => t ? (d + ' chapter: ' + Bible.refLabel(t)) : (d === 'Previous' ? 'Start of the Bible' : 'End of the Bible');

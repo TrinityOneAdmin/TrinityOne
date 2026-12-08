@@ -221,7 +221,7 @@ function ReadPlansTabs({ ctx, style = {}, compact = false }) {
       {[['bible', 'Bible', 'read'], ...(resourcesOn ? [['plans', 'Plans', 'plans']] : [])].map(([id, label, ic]) => {
         const on = v === id;
         return (
-          <button key={id} onClick={() => ctx.setReadView(id)} style={{
+          <button key={id} {...(id === 'plans' ? { 'data-read-plans': '' } : null)} onClick={() => ctx.setReadView(id)} style={{
             flex: compact ? 'none' : 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: compact ? '4px 12px' : '8px',
             borderRadius: 10, border: 'none', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 13.5,
             background: on ? 'var(--surface)' : 'transparent', color: on ? 'var(--clay)' : 'var(--ink-2)',

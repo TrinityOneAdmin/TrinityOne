@@ -210,7 +210,7 @@ function CollapsibleSection({ label, count, defaultOpen = true, children }) {
   );
 }
 
-function PlansScreen({ ctx }) {
+function PlansScreen({ ctx, inSheet }) {
   const D = window.TrinityData;
   const [tab, setTab] = useP('mine');                  // 'mine' | 'devos' | 'browse'
   const [discoverOpen, setDiscoverOpen] = useP(false);   // collapse the Discover-plans grid in Browse
@@ -258,7 +258,7 @@ function PlansScreen({ ctx }) {
   return (
     <React.Fragment>
     <ScreenScroll top="calc(env(safe-area-inset-top, 0px) + 8px)" bottom={tab === 'browse' ? 168 : 96}>
-      <ReadPlansTabs ctx={ctx} style={{ marginBottom: 18 }} />
+      {inSheet ? null : <ReadPlansTabs ctx={ctx} style={{ marginBottom: 18 }} />}
       <h1 style={{ margin: '0 0 4px', fontFamily: 'var(--font-display)', fontSize: 30, fontWeight: 700, letterSpacing: '-.5px', animation: 'trinityFade .5s ease both' }}>Reading Plans</h1>
       <p style={{ margin: '0 0 20px', color: 'var(--ink-2)', fontSize: 14.5, lineHeight: 1.4 }}>A little every day. Pick a path and let it carry you.</p>
 
@@ -741,4 +741,27 @@ function ChurchDevoView({ devo, open, onClose, ctx }) {
   );
 }
 
-Object.assign(window, { PlansScreen, PlanDetail, PlanReadBar, planReadBarShown, ChurchDevoView, parseDevoDays });
+// DESKTOP ONLY (ctx.plansSheet, app.jsx): the Plans view as a floating sheet over the reader. It is a SIBLING of the reader inside the content box, so the
+// reader and the study panel stay mounted beneath it (the reading position survives). Close = readView back to 'bible': the X, Escape, the backdrop.
+// z 45 on purpose: PlanDetail and ChurchDevoView (and DevoVerseSheet, which belongs to ChurchDevoView) are APP-LEVEL overlays at z 55 and must open ABOVE it.
+// The nested sheets PlansScreen itself draws (UpfDeleteSheet, the add-from-file button) are absolute against this panel.
+function DesktopPlansSheet({ ctx }) {
+  const panelRef = React.useRef(null);
+  const close = React.useCallback(() => {
+    ctx.setReadView('bible');
+    // focus goes back to where it came from: the Plans button, or More when Plans lives in the More menu (the opener there has already unmounted)
+    setTimeout(() => { try { const b = document.querySelector('[data-read-plans]') || document.querySelector('[data-read-more]'); if (b) b.focus(); } catch (e) {} }, 90);
+  }, [ctx.setReadView]);
+  useBackLayer(true, close);
+  useDialogA11y(true, panelRef, close);
+  return (
+    <div data-plans-sheet="" style={{ position: 'absolute', inset: 0, zIndex: 45, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <div data-plans-backdrop="" onClick={close} style={{ position: 'absolute', inset: 0, background: 'rgba(20,14,8,.42)' }} />
+      <div ref={panelRef} role="dialog" aria-modal="true" aria-label="Reading plans" tabIndex={-1} style={{ position: 'relative', width: 'min(880px, calc(100% - 64px))', height: 'min(760px, calc(100% - 64px))',
+        background: 'var(--paper)', borderRadius: 24, overflow: 'hidden', boxShadow: '0 24px 60px rgba(20,14,8,.28)', outline: 'none' }}>
+        <PlansScreen ctx={ctx} inSheet />
+        <IconBtn name="x" onClick={close} style={{ position: 'absolute', top: 14, right: 14, zIndex: 3 }} />
+      </div>
+    </div>);
+}
+Object.assign(window, { DesktopPlansSheet, PlansScreen, PlanDetail, PlanReadBar, planReadBarShown, ChurchDevoView, parseDevoDays });
