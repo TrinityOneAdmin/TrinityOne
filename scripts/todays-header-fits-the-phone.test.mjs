@@ -652,7 +652,12 @@ for (const [i, c] of GENERIC) {
 // ── the CSS is gone (audit: "verify after the build that index.html has no trn-hdr text left") ─────────────────
 // index.html is not app/*.jsx, so reading it as text is allowed (CLAUDE.md rule 3 covers app/*.jsx only).
 test('index.html carries none of the 2026-11-14 fold CSS, and the shared header file loads between ui.jsx and the screens', () => {
-  const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
+  // 2026-12-07: the desktop Today layout (scripts/the-desktop-today-puts-church-left-and-reading-right.test.mjs) is the ONE
+  // legitimate container query in index.html. It is a named container (t1today) on the Today COLUMN, scoped under `.trinity.desktop`,
+  // and has nothing to do with the header; it is removed here so this guard still fails on any OTHER container rule (e.g. a header one).
+  const html = readFileSync(join(ROOT, 'index.html'), 'utf8')
+    .replace(/[^\n]*\.trinity\.desktop \.t1-today-cq \{[^}]*\}\n/, '')
+    .replace(/  @container t1today \([^)]*\) \{\n[^\n]*\n  \}\n/, '');
   assert.ok(!/trn-hdr/.test(html), 'a .trn-hdr-* rule is still in index.html: left in, `.trn-hdr-chev,.trn-hdr-panel{display:none !important}` would hide the menu for ever');
   assert.ok(!/container-type\s*:\s*inline-size/.test(html), 'a container-type rule is still in index.html');
   assert.ok(!/@container\b/.test(html), 'an @container rule is still in index.html');

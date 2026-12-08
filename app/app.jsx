@@ -630,6 +630,11 @@ function App() {
   const [plan, setPlan] = useA(null);
   const [journal, setJournal] = useA(null);
   const [wordOv, setWordOv] = useA(null);
+  const [wordHist, setWordHist] = useA([]);   // ids the docked study has moved on from (derivation links push, Back pops)
+  const [wordOvVerse, setWordOvVerse] = useA(null);   // { book, chap, v } where the word was tapped (the docked panel shows the original form)
+  // desktop only: the member can hide the study pane; remembered on this device. Opening a word study shows it again.
+  const [studyPanelOff, _setStudyOff] = useA(() => { try { return localStorage.getItem('trinityone.study-panel-off') === '1'; } catch { return false; } });
+  const setStudyPanelOff = (off) => { if (off) { setWordOv(null); setWordOvVerse(null); setWordHist([]); } _setStudyOff(!!off); try { localStorage.setItem('trinityone.study-panel-off', off ? '1' : '0'); } catch {} };
   const [video, setVideo] = useA(null);
   const extraParam = new URLSearchParams(location.search).get('extra');  // 'notif' | 'listen'
   // BLOCKED => RESET TO "FOLLOW A CHURCH" (owner, 2026-10-14), not a dead-end banner. The signal is the engine's
@@ -2315,7 +2320,8 @@ function App() {
     !!(window.navigator && window.navigator.standalone) ||
     window.innerWidth <= 500
   ));
-  // wide desktop browser → left-sidebar layout (reactive to resize); phones / native stay phone-first
+  // wide desktop browser → left-sidebar layout (reactive to resize). The gate is `fullscreen && vw >= 900`, so a tablet or
+  // foldable running the native app at >= 900px wide ALSO gets the desktop layout; only narrower native windows stay phone-first.
   const [vw, setVw] = useA(typeof window !== 'undefined' ? window.innerWidth : 1200);
   useAE(() => { const f = () => setVw(window.innerWidth); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
   const desktop = fullscreen && vw >= 900;
@@ -2679,7 +2685,8 @@ function App() {
         window.TrinityAudio.play(mine, queue);
       } catch (e) { toast('Couldn’t load: ' + (e.message || 'error'), { error: true }); }
     },
-    openWord: (id) => setWordOv(id),
+    openWord: (id, verse) => { setWordOvVerse(verse || null); setWordHist([]); setWordOv(id); if (studyPanelOff) setStudyPanelOff(false); },
+    studyPanelOff, setStudyPanelOff,
     openConcordance: () => setConcord(true),
     openAllUses: (id) => setAllUses(id),
     openNotifications: () => setNotif(true),
@@ -3140,13 +3147,25 @@ function App() {
     '--read-scale': t.readScale,
   };
 
+  // ONE value for "the reader (not the Plans list) is what the Read tab shows", used at THREE sites: the screens.read
+  // choice just below, the desktop reader branch (reader + docked study panel) and the overlay WordStudySheet guard.
+  // With Resources switched off the Plans list does not exist, so readView==='plans' still lands in the reader.
+  const resourcesOn = !(ctx.church && ctx.church.features && ctx.church.features.resources === false);
+  const readerShown = tab === 'read' && (readView === 'bible' || !resourcesOn);
+
+  // A word study lives ONLY in the docked study panel (ctx.openWord is called from the desktop reader alone). When that panel goes away (another tab,
+  // the Plans list, a window under 900px) the study is dropped; it must never reappear as a sheet over something else.
+  useAE(() => { if (wordOv && !(desktop && readerShown)) { setWordOv(null); setWordOvVerse(null); setWordHist([]); } });
+  // the tapped verse belongs to the chapter it was tapped in: once the chapter changes the panel stops claiming it
+  useAE(() => { if (wordOvVerse && loc && (loc.book !== wordOvVerse.book || loc.chap !== wordOvVerse.chap)) setWordOvVerse(null); });
+
   const screens = {
     today: <TodayScreen ctx={ctx} />,
     // A missing Bible now costs you the READER, not the whole app. Until 2026-07-27 the entire product was
     // wrapped in `Bible.loaded ? … : <EmptyState/>`, so a module download that failed or had not finished took
     // Today, Community, groups, Care and the emergency safety check with it. The empty state belongs here.
     read: !Bible.loaded ? <EmptyState loading={Bible.loading} error={Bible._error} onBrowse={() => setStore(true)} />
-      : (readView === 'plans' && !(ctx.church && ctx.church.features && ctx.church.features.resources === false)) ? <PlansScreen ctx={ctx} /> : <ReadScreen ctx={ctx} />,
+      : !readerShown ? <PlansScreen ctx={ctx} /> : <ReadScreen ctx={ctx} />,
     chat: <ChatScreen ctx={ctx} />,
     library: <LibraryScreen ctx={ctx} />,
   };
@@ -3162,7 +3181,7 @@ function App() {
   useAE(() => { if (!tabOn[tab]) { if (tab === 'chat' && commLocked) setCommSec(true); setTab('today'); } }, [tabOn.read, tabOn.chat, tabOn.library, tab, commLocked]);
 
   return (
-    <div ref={wrapRef} className={cx('trinity', t.dark && 'dark')} style={{ ...rootStyle, ...(fullscreen ? { position: 'fixed', inset: 0 } : { transformOrigin: 'center center' }) }}>
+    <div ref={wrapRef} className={cx('trinity', t.dark && 'dark', desktop && 'desktop')} style={{ ...rootStyle, ...(fullscreen ? { position: 'fixed', inset: 0 } : { transformOrigin: 'center center' }) }}>
       <PhoneFrame bare={fullscreen}>
         {/* The app no longer waits for a Bible to exist. This was `Bible.loaded ? <the entire app> :
             <EmptyState/>`, so a failed or not-yet-finished module download cost the member Today, Community,
@@ -3198,20 +3217,21 @@ function App() {
                       )}
                     </div>
                   </div>
-                ) : tab === 'read' && readView === 'bible' ? (
+                ) : readerShown ? (
                   <div style={{ flex: 1, display: 'flex', minWidth: 0, background: 'var(--paper)' }}>
-                    <div style={{ flex: 1, display: 'flex', justifyContent: 'center', minWidth: 0, borderRight: '1px solid var(--line)' }}>
+                    <div style={{ flex: 1, display: 'flex', justifyContent: 'center', minWidth: 0, borderRight: studyPanelOff ? 'none' : '1px solid var(--line)' }}>
                       <div style={{ position: 'relative', width: '100%', maxWidth: 760 }}>{screens.read}</div>
                     </div>
-                    <div style={{ width: 380, flexShrink: 0, position: 'relative', background: 'var(--surface)' }}>
-                      {wordOv ? <WordStudySheet id={wordOv} open={true} onClose={() => setWordOv(null)} docked />
+                    {studyPanelOff ? null : <div style={{ width: vw >= 1440 ? 380 : 320, flexShrink: 0, position: 'relative', background: 'var(--surface)' }}>
+                      {wordOv ? <WordStudySheet id={wordOv} verse={wordOvVerse} open={true} onClose={() => { setWordOv(null); setWordHist([]); }} docked
+                          onWord={(id) => { setWordHist(h => [...h, wordOv]); setWordOv(id); }} canBack={wordHist.length > 0} onBack={() => { setWordOv(wordHist[wordHist.length - 1]); setWordHist(h => h.slice(0, -1)); }} />
                         : loc ? <CommentaryPanel loc={loc} label={Bible.bookName(loc.book) + ' ' + loc.chap} open={true} onClose={() => {}} ctx={ctx} docked />
                         : null}
-                    </div>
+                    </div>}
                   </div>
                 ) : (
-                  <div style={{ flex: 1, display: 'flex', justifyContent: 'flex-start', minWidth: 0, background: 'var(--paper)' }}>
-                    <div style={{ position: 'relative', width: '100%', maxWidth: 920, borderRight: '1px solid var(--line)' }}>{screens[tab]}</div>
+                  <div style={{ flex: 1, display: 'flex', justifyContent: 'center', minWidth: 0, background: 'var(--paper)' }}>
+                    <div style={{ position: 'relative', width: '100%', maxWidth: (tab === 'today' || tab === 'library') ? 1180 : 920 }}>{screens[tab]}</div>
                   </div>
                 )}
                 </div>
@@ -3242,7 +3262,6 @@ function App() {
             <CollectionView coll={collection} open={!!collection} onClose={() => setCollection(null)} ctx={ctx} />
             <BookReader book={book} open={!!book} onClose={() => setBook(null)} ctx={ctx} />
             <VideoPlayer video={video} open={!!video} onClose={() => setVideo(null)} ctx={ctx} />
-            <WordStudySheet id={wordOv} open={!!wordOv && !(desktop && tab === 'read' && readView === 'bible')} onClose={() => setWordOv(null)} />
             <ConcordanceIndex open={concord} onClose={() => setConcord(false)} ctx={ctx} />
             <AllUsesView id={allUses} open={!!allUses} onClose={() => setAllUses(null)} ctx={ctx} />
             <NotificationsScreen open={notif} onClose={() => setNotif(false)} ctx={ctx} />

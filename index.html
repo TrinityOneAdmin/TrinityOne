@@ -153,8 +153,25 @@
   .reader-body .sec { display: block; font-family: var(--font-ui); font-weight: 700; font-size: .6em; letter-spacing: .6px; color: var(--clay); margin: 1em 0 .15em; text-transform: uppercase; }
   .reader-body .parref { display: block; font-family: var(--font-ui); font-style: italic; font-size: .66em; color: var(--ink-3); margin-bottom: .3em; }
   .reader-body .pp { display: block; height: .4em; }   /* paragraph break (was <br><br>): ~25% of the old one-line gap */
+  /* desktop only (C2): roughly half the heading spacing; scoped to the class app.jsx adds when its desktop gate is true, never a viewport @media */
+  .trinity.desktop .reader-body .sec { margin: .5em 0 .08em; }
+  .trinity.desktop .reader-body .parref { margin-bottom: .15em; }
+  .trinity.desktop .reader-body .pp { height: .2em; }
+  .trinity.desktop .commentary-body > :first-child { margin-top: 0; }
+  /* the docked note chip floats left; a list is its own formatting context so its bullets and numbers sit clear of the chip instead of under it */
+  .trinity.desktop .commentary-body ul, .trinity.desktop .commentary-body ol { overflow: hidden; }
 
   @keyframes trinityFade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  /* DESKTOP TODAY: two columns (church left, personal reading right) once the Today column is wide enough. Everything is scoped
+     under .trinity.desktop (the class app.jsx adds only when its desktop gate is true); NEVER a viewport @media, because with
+     ?frame=1 in a wide window the phone frame shows while a media query would still fire. A container query on the column keeps
+     it ONE tree: narrower than 1000px the grid has one track and the children fall in today's exact order. */
+  .trinity.desktop .t1-today-cq { container-type: inline-size; container-name: t1today; }
+  .trinity.desktop .t1-today-cols { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .trinity.desktop .t1-today-col { min-width: 0; }
+  @container t1today (min-width: 1000px) {
+    .trinity.desktop .t1-today-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
+  }
   @keyframes trinityRise { from { opacity: 0; transform: translateY(100%); } to { opacity: 1; transform: none; } }
   @keyframes trinityScale { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }
   @keyframes trinitySpin { to { transform: rotate(360deg); } }

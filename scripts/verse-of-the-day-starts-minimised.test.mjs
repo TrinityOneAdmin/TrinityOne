@@ -45,6 +45,10 @@
 //   · minHeight removed from the bar                                5 pass / 3 fail  (it measures 40px)
 //   · aria-label removed from the bar                               1 pass / 7 fail
 //
+// DESKTOP (owner, 2026-12-07, PLAN-bible-webapp-desktop-space B3): on a computer, with the key ABSENT, the verse starts OPEN; on a phone
+// it still starts minimised. Only the absent key moves; a stored '0' or '1' is the member's own choice and wins on both layouts. The
+// tests at the bottom of the file's logic section ("on a COMPUTER ...") render the same screen with ctx.desktop true.
+//
 // The browser case skips itself (rather than failing) when chromium is unavailable, so CI without a browser
 // stays green — same contract as scripts/app-boots.test.mjs and scripts/todays-header-fits-the-phone.test.mjs.
 import { test, before, after } from 'node:test';
@@ -112,7 +116,7 @@ function serialize(node) {
 // sparkle inside the bar, and sets the bar's content height); the stubs are furniture elsewhere on Today.
 const Stub = n => { const f = function () { return null; }; Object.defineProperty(f, 'name', { value: n }); return f; };
 
-function todayScreen(stored) {
+function todayScreen(stored, desktop) {
   const { React, draw } = miniReact();
   const { Icon } = loadScreen('app/icons.jsx', ['Icon'], { React, window: {} });
   const { ChurchBadge } = loadScreen('app/screens-church.jsx', ['ChurchBadge'],
@@ -160,6 +164,7 @@ function todayScreen(stored) {
     toast() {}, netUnread: 0, openServing() {}, openListen() {}, openShareSheet() {},
     planProgress: {}, plans: [], bookmarks: [], notes: {}, highlights: {},
   };
+  if (desktop !== undefined) ctx.desktop = desktop;   // what app.jsx puts on ctx: true only in the computer layout
   return { draw: () => draw(TodayScreen, { ctx }), writes, store };
 }
 
@@ -171,8 +176,8 @@ const openControls = tree => find(tree, n => /^show the verse of the day\b/i.tes
 const verseOnScreen = tree => texts(tree).filter(t => t.includes(VERSE)).length;
 const minimiseControls = tree => find(tree, n => n.type === 'button' && String((n.props || {})['aria-label'] || '').toLowerCase() === 'minimise');
 
-function state(stored) {
-  const s = todayScreen(stored);
+function state(stored, desktop) {
+  const s = todayScreen(stored, desktop);
   const tree = s.draw();
   return { ...s, tree, open: openControls(tree), verse: verseOnScreen(tree), min: minimiseControls(tree) };
 }
@@ -229,6 +234,37 @@ test('tapping the bar opens the verse AND records the choice, so it survives the
   assert.equal(verseOnScreen(tree), 0, 'minimising did not take the verse off the screen');
   assert.equal(openControls(tree).length, 1, 'minimising left no bar to reopen the verse with');
   assert.equal(s.store.get(KEY), '1', `minimising stored ${JSON.stringify(s.store.get(KEY))} under ${KEY}, not '1'`);
+});
+
+test('on a COMPUTER (ctx.desktop) a member who has never touched it meets the OPEN verse; the phone still meets the bar', () => {
+  const d = state(null, true);
+  assert.equal(d.verse, 1, `a computer-layout member with no stored preference sees the verse ${d.verse} time(s), not once: it must start OPEN there`);
+  assert.equal(d.open.length, 0, 'the compact bar is shown on desktop with no stored preference');
+  assert.equal(d.min.length, 1, 'the open desktop card has no minimise control');
+  const p = state(null, false);
+  assert.equal(p.verse, 0, 'the phone layout (ctx.desktop false) now starts OPEN: the desktop default leaked onto phones');
+  assert.equal(p.open.length, 1, 'the phone layout lost its compact bar');
+});
+
+test('on a COMPUTER a stored choice still wins: "1" stays minimised, "0" stays open', () => {
+  const shut = state('1', true);
+  assert.equal(shut.verse, 0, 'a desktop member who minimised the verse (stored 1) has it reopened for them');
+  assert.equal(shut.open.length, 1, 'no bar for a desktop member who chose minimised');
+  const open = state('0', true);
+  assert.equal(open.verse, 1, 'a desktop member who opened the verse (stored 0) has it shut');
+});
+
+test('on a COMPUTER, minimising the open verse records 1, and the next launch keeps it minimised UNTIL they open it again', () => {
+  const s = todayScreen(null, true);
+  let tree = s.draw();
+  assert.equal(verseOnScreen(tree), 1, 'the desktop verse did not start open');
+  const mn = minimiseControls(tree);
+  assert.equal(mn.length, 1, 'no minimise control on the open desktop card');
+  mn[0].props.onClick({ stopPropagation() {} });
+  tree = s.draw();
+  assert.equal(verseOnScreen(tree), 0, 'minimising on desktop did not shut the verse');
+  assert.equal(s.store.get(KEY), '1', `minimising on desktop stored ${JSON.stringify(s.store.get(KEY))}, not '1': the next launch would reopen it`);
+  assert.equal(state(s.store.get(KEY), true).verse, 0, 'what desktop stored does not keep the verse minimised on the next desktop launch');
 });
 
 test('the bar says what it does — it has an accessible name that names the verse', () => {
