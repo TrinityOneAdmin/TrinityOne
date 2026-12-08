@@ -45,13 +45,77 @@ function ytEmbedSrc(id) {
     + `&origin=https://com.trinityone.app&enablejsapi=1&widget_referrer=https://com.trinityone.app`;
 }
 
+// ── DESKTOP Watch & Listen column (ctx.desktop only; PLAN-desktop-library-2026-12-08) ─────────────────────────────────
+// An item's id is only ever put in an iframe src after this: the feed is untrusted input, so `abc&autoplay=0#` is NOT a video id.
+function safeYtId(id) { const s = typeof id === 'string' ? id : ''; return /^[A-Za-z0-9_-]{11}$/.test(s) ? s : ''; }
+
+// THE ONE PLACE a video's source site gets a NAME and an address. Every word the member reads about where a video comes from ("Watch on ...",
+// "Pictures and videos come from ...", aria text) is built from this table, so a new platform is ONE line here and nothing says "YouTube" by default.
+// [is it from this site?, name, where to open it on the site]
+const PLATFORMS = [
+  [it => !!safeYtId(it && it.ytId), 'YouTube', it => 'https://youtu.be/' + safeYtId(it.ytId)],
+  [it => /^https:\/\/(www\.)?rumble\.com\//.test(String((it && it.rumbleUrl) || '')), 'Rumble', it => String(it.rumbleUrl)],
+];
+function platformOf(it) { for (const [is, name] of PLATFORMS) if (is(it)) return name; return ''; }
+function platformLabel(it) { return platformOf(it) || 'the original site'; }
+function platformUrl(it) { for (const [is, , url] of PLATFORMS) if (is(it)) return url(it); return ''; }
+// the one line of outside-server disclosure (DOMAIN.md: tell people on screen): it names the sites the listed items really come from
+function sourceNote(items) {
+  const names = []; for (const it of items || []) { const n = platformOf(it); if (n && !names.includes(n)) names.push(n); }
+  if (!names.length) return 'Videos are shown from the site they were posted on';
+  const joined = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];
+  return 'Pictures and videos come from ' + joined;
+}
+// the ONE place a poster's address is decided. The thumb comes from an untrusted video doc and is accepted only from YouTube's image host; a
+// gateway thumbnail proxy (a privacy option) would be swapped in HERE and nowhere else.
+function videoPosterUrl(v) { return /^https:\/\/i\.ytimg\.com\//.test((v && v.thumb) || '') ? v.thumb : ''; }
+
+// The embeddable videos of both sources, newest first. Only a YouTube item with a valid id, or the church's own video, can be the hero; an item with no
+// valid id (a Rumble link) or a scheduled one (`upcoming`/`premiere`, when a feed says so) is never chosen. A missing or invalid date sorts OLDEST; on a tie
+// the church's own video comes first.
+function isEmbeddable(v) { return !!safeYtId(v && v.ytId) && !v.upcoming && !v.premiere; }
+function heroItems(ytVideos, videoSermons) {
+  const out = [];
+  (ytVideos || []).forEach((v, i) => { if (!isEmbeddable(v)) return; const t = Date.parse(v.published); out.push({ key: 'yt:' + v.ytId, kind: 'yt', v, ts: isNaN(t) ? -Infinity : t, order: i }); });
+  (videoSermons || []).forEach((s, i) => out.push({ key: 'own:' + s.id, kind: 'own', s, ts: s.contentTs ? s.contentTs * 1000 : -Infinity, order: i }));
+  return out.sort((a, b) => (b.ts - a.ts) || (a.kind === b.kind ? a.order - b.order : (a.kind === 'own' ? -1 : 1)));
+}
+
+// Does a served Content-Security-Policy let a page frame https://www.youtube-nocookie.com? Several policies joined by commas must ALL allow it.
+// A policy with no frame-src / child-src / default-src does not restrict frames. null = no header (unknown).
+const EMBED_HOST = 'https://www.youtube-nocookie.com';
+function frameAllowedByCsp(header) {
+  if (!header || !String(header).trim()) return null;
+  return String(header).split(',').map(p => p.trim()).filter(Boolean).every(policy => {
+    const dirs = {}; policy.split(';').forEach(d => { const t = d.trim().split(/\s+/); if (t[0]) dirs[t[0].toLowerCase()] = t.slice(1); });
+    const src = dirs['frame-src'] || dirs['child-src'] || dirs['default-src'];
+    if (!src) return true;
+    return src.some(t => t === '*' || t === 'https:' || t === EMBED_HOST || t === 'https://*.youtube-nocookie.com' || t === 'www.youtube-nocookie.com');
+  });
+}
+// asked ONCE per page load: HEAD the page itself and read its CSP. A failed request or a non-2xx answer is "unknown", never "blocked" (a stale
+// service-worker page, an offline shell); the securitypolicyviolation listener in DesktopWatchColumn catches what this cannot.
+let _cspProbe = null;
+function probeFrameCsp() {
+  if (_cspProbe) return _cspProbe;
+  _cspProbe = (async () => {
+    try {
+      if (typeof fetch !== 'function' || typeof location === 'undefined') return null;
+      const r = await fetch(location.href, { method: 'HEAD', cache: 'no-store' });
+      if (!r.ok) return null;
+      return frameAllowedByCsp(r.headers.get('content-security-policy'));
+    } catch (e) { return null; }
+  })();
+  return _cspProbe;
+}
+
 // Real YouTube thumbnail when available; warm gradient fallback otherwise.
-function VideoPoster({ v, h = 200, rounded = 20 }) {
+function VideoPoster({ v, h = 200, rounded = 20, noPlay = false }) {
   const [err, setErr] = useW(false);
   const accent = safeCssColor(v.accent);   // SECURITY-AUDIT-2026-07-06 H2/L6: no url() beacon via a crafted accent
   // SECURITY-AUDIT-2026-07-06 M8-family: v.thumb comes from an untrusted video doc; a remote thumb URL would
   // beacon every viewer's IP. Legit thumbs are always YouTube's i.ytimg.com — accept only that host.
-  const thumb = /^https:\/\/i\.ytimg\.com\//.test(v.thumb || '') ? v.thumb : '';
+  const thumb = videoPosterUrl(v);   // the ONE place a poster address is decided (see videoPosterUrl)
   const showThumb = thumb && !err;
   return (
     <div style={{
@@ -64,12 +128,12 @@ function VideoPoster({ v, h = 200, rounded = 20 }) {
         : <div style={{ position: 'absolute', right: -22, bottom: -26, opacity: .16 }}><Icon name={v.icon || 'play'} size={Math.round(h * 0.9)} stroke={1.2} color="#fff" /></div>}
       <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,.30), transparent 48%)' }} />
       {/* play button */}
-      <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      {noPlay ? null : <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ width: 54, height: 54, borderRadius: 999, background: 'rgba(255,255,255,.92)',
           display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 6px 20px rgba(0,0,0,.3)' }}>
           <Icon name="play" size={22} color="var(--clay-ink)" />
         </div>
-      </div>
+      </div>}
       {v.live ? <span style={{ position: 'absolute', top: 12, left: 12, display: 'flex', alignItems: 'center', gap: 5,
         background: '#e0322f', color: '#fff', padding: '4px 9px', borderRadius: 7, fontSize: 11, fontWeight: 800, letterSpacing: '.5px' }}>
         <span style={{ width: 6, height: 6, borderRadius: 999, background: '#fff' }} />LIVE</span> : null}
@@ -234,6 +298,9 @@ function WatchView({ ctx }) {
     );
   }
 
+  // A COMPUTER: the hero + playlist column (hooks live in the child, so nothing above this line changed for the phone)
+  if (ctx.desktop) return <DesktopWatchColumn ctx={ctx} ch={ch} ytVideos={ytVideos} audioSermons={audioSermons} videoSermons={videoSermons} chName={chName} loadingId={loadingId} playSelf={playSelf} />;
+
   const ytFeatured = hasYT ? ytVideos[0] : null;
   const ytRest = hasYT ? ytVideos.slice(1) : [];
 
@@ -287,6 +354,100 @@ function WatchView({ ctx }) {
           </div>
         </React.Fragment>
       ) : null}
+    </div>
+  );
+}
+
+// The left half of the desktop Library: the newest video big, the rest of the playlist under it, then the audio. Everything it shows comes from the
+// SAME data WatchView already loaded (the feed and the church's sermons), so it widens nothing for any account. The embed is a facade: the hero is a
+// poster until the member clicks, and only then does a youtube-nocookie iframe exist.
+function DesktopWatchColumn({ ctx, ch, ytVideos, audioSermons, videoSermons, chName, loadingId, playSelf }) {
+  const [selId, setSelId] = useW(null);        // pinned at the FIRST play: a newer arrival never swaps the video under the member
+  const [playing, setPlaying] = useW(false);
+  const [blocked, setBlocked] = useW(false);   // the page's own CSP refuses the frame: poster + "Watch on <site>" instead
+  const items = heroItems(ytVideos, videoSermons);
+  const hero = (selId && items.find(i => i.key === selId)) || items[0] || null;
+  const live = !!(playing && hero && hero.key === selId && hero.kind === 'yt' && !blocked);
+
+  React.useEffect(() => {   // audio and video never play together: when audio starts, the inline player is unmounted
+    const A = window.TrinityAudio; if (!A || !A.subscribe) return undefined;
+    return A.subscribe(st => { if (st && st.playing) setPlaying(false); });
+  }, []);
+  React.useEffect(() => {   // attached for the component's whole life (not armed when the iframe mounts, which is too late to hear the first block)
+    const onViolation = e => {
+      const dir = String(e.effectiveDirective || e.violatedDirective || '');
+      if (/^(frame-src|child-src)/.test(dir) && String(e.blockedURI || '').indexOf('youtube-nocookie.com') >= 0) { setBlocked(true); setPlaying(false); }
+    };
+    document.addEventListener('securitypolicyviolation', onViolation);
+    let alive = true; probeFrameCsp().then(ok => { if (alive && ok === false) setBlocked(true); });
+    return () => { alive = false; document.removeEventListener('securitypolicyviolation', onViolation); };
+  }, []);
+
+  const startInline = (key) => { const A = window.TrinityAudio; if (A && A.pause) A.pause(); setSelId(key); setPlaying(true); };
+  const pick = (key) => { if (blocked) { setSelId(key); setPlaying(false); } else startInline(key); };
+  const playOwn = (s) => { setPlaying(false); playSelf(s); };   // an own video opens the overlay: the inline one stops first
+
+  const poster = (it) => it.kind === 'yt' ? it.v : { accent: '#8a5a2b', icon: 'play' };
+  const heroTitle = hero ? (hero.kind === 'yt' ? hero.v.title : hero.s.title) : '';
+  const heroDate = hero ? (hero.kind === 'yt' ? fmtDate(hero.v.published) : (hero.s.contentTs ? fmtDate(hero.s.contentTs * 1000) : '')) : '';
+  const heroMeta = hero ? (hero.kind === 'yt' ? [ch && ch.name, heroDate] : [chName, heroDate, 'Members only']).filter(Boolean).join(' · ') : '';
+  const onHero = () => { if (!hero) return; if (hero.kind === 'own') playOwn(hero.s); else if (!blocked) startInline(hero.key); };
+  const rest = items.filter(i => i !== hero);
+  const others = (ytVideos || []).filter(v => !isEmbeddable(v));   // no valid id (a Rumble link) or scheduled: listed, never the hero
+  const feedItems = ytVideos || [];
+  const subHead = (icon, text) => <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.5px', textTransform: 'uppercase', margin: '0 2px 8px' }}><Icon name={icon} size={13} color="var(--ink-3)" />{text}</div>;
+
+  return (
+    <div style={{ animation: 'trinityFade .4s ease both' }}>
+      {hero ? (
+        <div data-watch-hero style={{ marginBottom: 22 }}>
+          <div style={{ position: 'relative', width: '100%', aspectRatio: '16 / 9', borderRadius: 20, overflow: 'hidden', background: '#000' }}>
+            {live ? (
+              <iframe data-watch-frame title={'Video: ' + heroTitle} width="100%" height="100%" style={{ border: 'none', display: 'block' }}
+                src={ytEmbedSrc(safeYtId(hero.v.ytId))} referrerPolicy="strict-origin-when-cross-origin"
+                allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />
+            ) : (
+              <div role="button" tabIndex={0} data-watch-poster aria-label={(blocked && hero.kind === 'yt' ? 'Open ' : 'Play ') + heroTitle + (blocked && hero.kind === 'yt' ? ' on ' + platformLabel(hero.v) : '')}
+                onClick={onHero} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onHero(); } }}
+                style={{ position: 'absolute', inset: 0, cursor: blocked && hero.kind === 'yt' ? 'default' : 'pointer' }}>
+                <VideoPoster v={poster(hero)} h="100%" rounded={0} noPlay={blocked && hero.kind === 'yt'} />
+              </div>
+            )}
+          </div>
+          <div data-watch-hero-title style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 18, lineHeight: 1.22, marginTop: 12 }}>{heroTitle}</div>
+          {heroMeta ? <div style={{ fontSize: 12.5, color: 'var(--ink-2)', marginTop: 3 }}>{heroMeta}</div> : null}
+          {hero.kind === 'yt' ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
+              <button data-watch-external onClick={() => openExternal(platformUrl(hero.v))} style={{ border: blocked ? 'none' : '1px solid var(--line)', background: blocked ? 'var(--ink)' : 'var(--surface)', color: blocked ? 'var(--paper)' : 'var(--ink)', padding: '7px 14px', borderRadius: 999, fontWeight: 700, fontSize: 12.5, cursor: 'pointer', fontFamily: 'var(--font-ui)' }}>Watch on {platformLabel(hero.v)}</button>
+              {blocked ? <span data-watch-blocked style={{ fontSize: 12.5, color: 'var(--ink-3)' }}>This page can’t play videos from other sites.</span> : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {rest.length || others.length ? (
+        <React.Fragment>
+          <SectionLabel>Up next</SectionLabel>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginBottom: 22 }}>
+            {rest.map(it => it.kind === 'yt'
+              ? <div key={it.key} data-watch-row={it.key}><VideoRow v={it.v} onClick={() => pick(it.key)} /></div>
+              : <div key={it.key} data-watch-row={it.key}><SermonRow s={it.s} loading={loadingId === it.s.id} onClick={() => playOwn(it.s)} /></div>)}
+            {others.map((v, i) => { const url = platformUrl(v); return (
+              <div key={'other:' + (v.id || i)} data-watch-row={'other:' + (v.id || i)}><VideoRow v={{ ...v, title: v.title || ('Video on ' + platformLabel(v)) }} onClick={url ? () => openExternal(url) : undefined} /></div>); })}
+          </div>
+        </React.Fragment>
+      ) : null}
+
+      {audioSermons.length ? (
+        <React.Fragment>
+          {subHead('headphones', 'Listen')}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 22 }}>
+            {audioSermons.map(s => <div key={s.id} data-watch-listen={s.id}><SermonRow s={s} loading={loadingId === s.id} onClick={() => playSelf(s)} /></div>)}
+          </div>
+        </React.Fragment>
+      ) : null}
+
+      {feedItems.length ? <div data-watch-source-note style={{ fontSize: 12, color: 'var(--ink-3)', lineHeight: 1.4 }}>{sourceNote(feedItems)}</div> : null}
     </div>
   );
 }
@@ -454,4 +615,4 @@ function VideoPlayer({ video, open, onClose, ctx }) {
   );
 }
 
-Object.assign(window, { WatchView, VideoPlayer, parseYT, ytEmbedSrc });
+Object.assign(window, { WatchView, VideoPlayer, parseYT, ytEmbedSrc, safeYtId, platformOf, platformLabel, sourceNote, heroItems, frameAllowedByCsp, videoPosterUrl });

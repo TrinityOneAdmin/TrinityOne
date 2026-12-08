@@ -3,6 +3,7 @@
 // loaded and BEFORE the Library tab is opened -- stubs the two seams the Watch & Listen column reads: the church's YouTube feed (the
 // gateway `/feed` fetch) and `Fellowship.subscribeSermons`. Google is never reached: Network.enable, THEN Network.setBlockedURLs
 // (both hosts), so a test asserts on the iframe/img `src` attributes and never on loaded content.
+import assert from 'node:assert/strict';
 import { openApp, churchSeed, sleep } from './desktop-space-harness.mjs';
 
 export const BLOCKED = ['*://www.youtube-nocookie.com/*', '*://i.ytimg.com/*', '*://*.google.com/*', '*://*.googlevideo.com/*'];
@@ -24,6 +25,13 @@ export async function bootLibrary({ gw, width = 1440, feed = null, sermons = [],
     window.fetch = function (u, o) { if (String(u).includes('/feed?url=')) { window.__feedCalls++; return Promise.resolve(new Response(JSON.stringify(window.__feed), { headers: { 'content-type': 'application/json' } })); } return f.apply(this, arguments); };
     Fellowship.gatewayBase = () => location.origin;
     Fellowship.subscribeSermons = (npub, cb) => { window.__sermonCb = cb; setTimeout(() => cb(window.__sermons), 0); return () => { if (window.__sermonCb === cb) window.__sermonCb = null; }; };
+    // own-video playback seam: record what the overlay asks for; the download never completes (a pending promise), so nothing leaves the page
+    window.__fetchCalls = [];
+    Fellowship.fetchSermon = (spec, opts) => { window.__fetchCalls.push({ sha256: spec.sha256, hosts: spec.hosts, mime: spec.mime, enc: !!spec.enc }); return new Promise(() => {}); };
+    // an external open (a "Watch on ..." button, a Rumble row) is recorded, never performed
+    // every <img> the app ever adds, by its src attribute (a blocked image errors and the poster falls back, so the element is gone by the time a test looks)
+    window.__imgs = []; new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType !== 1) return; [n, ...(n.querySelectorAll ? n.querySelectorAll('img') : [])].forEach(e => { if (e.tagName === 'IMG') window.__imgs.push(e.getAttribute('src')); }); }))).observe(document, { subtree: true, childList: true });
+    window.__opened = []; window.open = (u) => { window.__opened.push(String(u)); return null; };
     ${pre}
   })()`);
   await a.ev(`document.querySelector('[data-tour="tab-library"]').click()`);
@@ -37,3 +45,29 @@ export const GEO = `(() => {
   const w = col.querySelector('[data-lib-half="watch"]'), l = col.querySelector('[data-lib-half="library"]');
   return { col: r(col), watch: r(w), lib: r(l), vw: innerWidth, docW: document.documentElement.scrollWidth };
 })()`;
+
+// A REAL mouse click at the centre of an element (Input.dispatchMouseEvent), so Chromium sees a user gesture and autoplay is allowed.
+export async function realClick(a, selector, nth = 0) {
+  const r = JSON.parse(await a.ev(`JSON.stringify((() => { const e = document.querySelectorAll(${JSON.stringify(selector)})[${nth}]; if (!e) return null; e.scrollIntoView({ block: 'center' });
+    const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })())`));
+  assert.ok(r, 'nothing matches ' + selector + ' [' + nth + ']');
+  await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: r.x, y: r.y });
+  await a.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: r.x, y: r.y, button: 'left', buttons: 1, clickCount: 1 });
+  await a.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: r.x, y: r.y, button: 'left', buttons: 0, clickCount: 1 });
+  await sleep(350);
+}
+export const WATCH_HALF = `document.querySelector('[data-lib-half="watch"]')`;
+// what the Watch & Listen half shows: hero title + poster/iframe state, the rows in order, the visible text
+export const WATCH_STATE = `JSON.stringify((() => { const h = ${WATCH_HALF}, q = s => [...h.querySelectorAll(s)];
+  const hero = h.querySelector('[data-watch-hero]'), box = hero && hero.firstElementChild, hb = h.getBoundingClientRect(), bb = box && box.getBoundingClientRect();
+  const fr = h.querySelector('iframe');
+  return { hero: !!hero, title: hero ? h.querySelector('[data-watch-hero-title]').textContent : null, poster: !!h.querySelector('[data-watch-poster]'),
+    iframes: document.querySelectorAll('iframe').length, frameSrc: fr ? fr.getAttribute('src') : null,
+    posterImg: (() => { const i = hero && hero.querySelector('img'); return i ? i.getAttribute('src') : null; })(),
+    rows: q('[data-watch-row]').map(e => e.getAttribute('data-watch-row')), listen: q('[data-watch-listen]').map(e => e.getAttribute('data-watch-listen')),
+    heroW: bb ? Math.round(bb.width) : 0, heroH: bb ? Math.round(bb.height) : 0, halfW: Math.round(hb.width),
+    external: (h.querySelector('[data-watch-external]') || {}).textContent || null, note: (h.querySelector('[data-watch-source-note]') || {}).textContent || null,
+    blocked: !!h.querySelector('[data-watch-blocked]'), text: h.innerText, opened: window.__opened, imgs: window.__imgs, fetchCalls: window.__fetchCalls }; })())`;
+// the church's own sermons (what Fellowship.subscribeSermons delivers): a video and an audio
+export const ownVideo = (n, extra = {}) => ({ id: 'sv' + n, title: 'Own video ' + n, mime: 'video/mp4', size: 1048576, sha256: 'ab'.repeat(32), hosts: ['http://127.0.0.1:1'], enc: false, contentTs: Math.floor(Date.UTC(2026, 0, n) / 1000), ...extra });
+export const ownAudio = (n, extra = {}) => ({ id: 'sa' + n, title: 'Own audio ' + n, mime: 'audio/mpeg', size: 2097152, sha256: 'cd'.repeat(32), hosts: ['http://127.0.0.1:1'], enc: false, contentTs: Math.floor(Date.UTC(2026, 0, n) / 1000), ...extra });
