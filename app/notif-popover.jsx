@@ -128,4 +128,97 @@ function NotifSections({ items, onRow }) {
   );
 }
 
-if (typeof window !== 'undefined') { Object.assign(window, { relTimeNotif, NOTIF_ICON, NOTIF_ACCENT, notifWhen, NotifRow, notifReadNetSeen, notifItemsOf, notifOpenRow, NotifDetailBody, NotifSections }); }
+// THE DESKTOP BELL DROPDOWN. Rendered by TodayScreen ONLY while open on a computer (`ctx.desktop`); a phone never mounts it. It is a non-modal
+// dialog hung under the bell (the parent's position:relative wrapper), not a page: no route, no Overlay.
+//   · READS ONLY ctx.notifications (App's memo: already filtered for minors and for the church's feature switches; network posts are relay-gated).
+//     No other source and no extra filtering here.
+//   · UNREAD: opening calls ctx.markNetSeen() (clears the bell's dot) exactly as the full-screen page does, but the NEW/EARLIER split uses the
+//     `netSeen` as it was WHEN THIS OPENED (a snapshot), so the member still sees what was new. "Mark all read" advances the snapshot.
+//   · A row that goes somewhere closes the dropdown and calls the same ctx function (notifOpenRow); a network announcement opens INLINE here, with a
+//     Back button that takes focus; Escape in that view goes back to the list first, a second Escape closes.
+//   · CLOSES: Escape/Back (useBackLayer, the app's one back stack - no keydown listener of its own), a press outside (TrinityReplyKit.tapOffHandler on
+//     [data-notif-pop], which the bell also carries so a bell press toggles), focus moving out, the X, or a row that navigates.
+//   · HEIGHT is measured: from the parent wrapper's bottom to the bottom of the screen's scroll box, max(96, min(560, room)); the body scrolls inside it.
+function NotifPopover({ ctx, onClose }) {
+  const [seen, setSeen] = React.useState(() => notifReadNetSeen());   // the snapshot taken at open
+  const [detail, setDetail] = React.useState(null);
+  const [maxH, setMaxH] = React.useState(560);
+  const root = React.useRef(null);
+  const rowFocus = React.useRef(null);     // the row that opened the detail, to hand focus back
+  const useLE = React.useLayoutEffect || React.useEffect;
+  const items = notifItemsOf(ctx, seen);
+  const focusEl = (el) => { try { if (el && el.focus) el.focus({ preventScroll: true }); } catch (e) {} };
+
+  // mark seen on open, like the page
+  React.useEffect(() => { if (ctx.markNetSeen) ctx.markNetSeen(); }, []);
+  // focus: the first row (else the box itself) on open
+  useLE(() => {
+    const r = root.current; if (!r || !r.querySelector) return;
+    focusEl(r.querySelector('[data-notif-body] button') || r);
+  }, []);
+  // the detail view: focus its Back button; back to the list: focus the row that opened it
+  useLE(() => {
+    const r = root.current; if (!r || !r.querySelector) return;
+    if (detail) focusEl(r.querySelector('[data-notif-back]'));
+    else if (rowFocus.current) { const el = rowFocus.current; rowFocus.current = null; if (el.isConnected !== false) focusEl(el); }
+  }, [detail]);
+  // measured height
+  React.useEffect(() => {
+    const measure = () => {
+      try {
+        const r = root.current, anchor = r && r.parentElement, sc = anchor && anchor.closest && anchor.closest('.no-scrollbar');
+        if (!anchor || !sc) return;
+        const room = sc.getBoundingClientRect().bottom - anchor.getBoundingClientRect().bottom - 12;
+        setMaxH(Math.max(96, Math.min(560, Math.floor(room))));
+      } catch (e) {}
+    };
+    measure();
+    if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', measure);
+    return () => { if (typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('resize', measure); };
+  }, []);
+  // a press outside closes it (the bell carries data-notif-pop, so it is "inside")
+  React.useEffect(() => {
+    if (typeof document === 'undefined' || typeof TrinityReplyKit === 'undefined') return undefined;
+    const off = TrinityReplyKit.tapOffHandler('[data-notif-pop]', onClose);
+    document.addEventListener('pointerdown', off, true);
+    return () => document.removeEventListener('pointerdown', off, true);
+  }, []);
+  // Escape and Back: the detail goes back to the list first, then it closes
+  if (typeof useBackLayer === 'function') useBackLayer(true, () => { if (detail) setDetail(null); else onClose(); });
+
+  const onRow = (n) => {
+    try { rowFocus.current = (typeof document !== 'undefined' && document.activeElement) || null; } catch (e) {}
+    if (notifOpenRow(n, ctx, onClose) === 'detail') setDetail(n);
+  };
+  const markAll = () => { if (ctx.markNetSeen) ctx.markNetSeen(); ctx.toast('All caught up'); setSeen(Number.MAX_SAFE_INTEGER); };
+  // focus leaving to somewhere that is neither this box nor the bell closes it; a null target (a click on nothing, a removed row) is left to the press handler
+  const onBlur = (e) => {
+    const to = e && e.relatedTarget, r = root.current;
+    if (!to || !r || !r.contains) return;
+    if (r.contains(to) || (to.closest && to.closest('[data-notif-pop]'))) return;
+    onClose();
+  };
+  const hdrBtn = { border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'var(--font-ui)' };
+  return (
+    <div ref={root} role="dialog" aria-labelledby="notif-pop-title" data-notif-pop="panel" tabIndex={-1} onBlur={onBlur} style={{
+      position: 'absolute', top: 'calc(100% + 8px)', right: 0, zIndex: 41, width: 'min(380px, calc(100vw - 48px))', maxHeight: maxH,
+      display: 'flex', flexDirection: 'column', overflow: 'hidden', background: 'var(--surface)', border: '1px solid var(--line)',
+      borderRadius: 18, boxShadow: 'var(--shadow-lg)', outline: 'none', textAlign: 'left' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 12px 10px 16px', borderBottom: '1px solid var(--line-2)', flexShrink: 0 }}>
+        <h2 id="notif-pop-title" style={{ margin: 0, flex: 1, fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 700, letterSpacing: '-.2px' }}>Notifications</h2>
+        {!detail && items.length ? <button onClick={markAll} style={{ ...hdrBtn, color: 'var(--clay)', fontWeight: 700, fontSize: 13.5, padding: '6px 4px' }}>Mark all read</button> : null}
+        <button onClick={onClose} aria-label="Close" style={{ ...hdrBtn, width: 32, height: 32, borderRadius: 999, background: 'var(--surface-2)', color: 'var(--ink-3)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="x" size={17} /></button>
+      </div>
+      <div data-notif-body="" className="no-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: 'auto', overscrollBehavior: 'contain', padding: '12px 12px 14px' }}>
+        {detail ? (
+          <div>
+            <button data-notif-back="" onClick={() => setDetail(null)} aria-label="Back" style={{ ...hdrBtn, display: 'flex', alignItems: 'center', gap: 4, color: 'var(--clay)', fontWeight: 700, fontSize: 13.5, padding: '2px 4px 10px' }}><Icon name="chevL" size={16} />Back</button>
+            <NotifDetailBody detail={detail} onBack={() => setDetail(null)} />
+          </div>
+        ) : <NotifSections items={items} onRow={onRow} />}
+      </div>
+    </div>
+  );
+}
+
+if (typeof window !== 'undefined') { Object.assign(window, { NotifPopover, relTimeNotif, NOTIF_ICON, NOTIF_ACCENT, notifWhen, NotifRow, notifReadNetSeen, notifItemsOf, notifOpenRow, NotifDetailBody, NotifSections }); }
