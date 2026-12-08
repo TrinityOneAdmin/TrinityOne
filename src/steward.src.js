@@ -108,6 +108,12 @@ async function _putBlob(base, bytes) {
 }
 
 const NET = 'trinityone';
+// KIND_EDIT = 1971: the author's edit of an already-sent GROUP chat line, folded in place by readers (newest wins, keyed by the
+// original id; applied only if the edit's author is the message's author). Must equal KIND_EDIT in src/fellowship.src.js and
+// scripts/gateway.mjs. A DM edit is an ordinary DM whose v:1 envelope carries `ed:<origCid>` (see _dmWrap). This console carries
+// its OWN copy of the member app's two-step fold (stash with no author test; author check at apply time) — see subscribeGroupChat
+// and subscribeDMThread.
+const KIND_EDIT = 1971;
 const KEY_LS = 'trinityone.steward.church-key';     // localStorage seed (pilot)
 // H4: which (church key, relay) pairs this device has already self-registered — registration is a SETUP
 // step, not a heartbeat. Without this every console mount re-POSTed addChurch to every canonical relay.
@@ -5513,9 +5519,11 @@ const _dmWrap = (text, replyTo, meta) => {
   const nr = !!(meta && meta.noReply), ev = meta && meta.eventId ? String(meta.eventId).slice(0, 64) : '';
   const cx = meta && meta.careOffer;   // care offer: self-contained here (no helper) so a test can lift this function alone
   const co = cx && cx.needId && /^\d{4}-\d{2}-\d{2}$/.test(String(cx.isoDate || '')) ? { n: String(cx.needId).slice(0, 64), d: String(cx.isoDate) } : null;
-  if (!hasR && !nr && !ev && !co) return text;
+  const ed = meta && meta.editOf ? String(meta.editOf).slice(0, 64) : '';   // an EDIT of the DM whose cid this is: `t` is the NEW text
+  if (!hasR && !nr && !ev && !co && !ed) return text;
   try {
     const o = { v: 1, t: String(text) };
+    if (ed) o.ed = ed;
     if (hasR) o.r = String(replyTo.id).slice(0, 64);
     if (nr) o.nr = 1;
     if (ev) o.ev = ev;
@@ -5525,7 +5533,7 @@ const _dmWrap = (text, replyTo, meta) => {
 };
 const _dmUnwrap = (body) => {
   if (typeof body !== 'string' || body[0] !== '{') return { text: body, replyTo: null, noReply: false, eventId: null, careOffer: null };
-  try { const o = JSON.parse(body); if (o && o.v === 1 && typeof o.t === 'string') return { text: o.t, replyTo: o.r || null, noReply: o.nr === 1, eventId: o.ev || null, careOffer: o.co && o.co.n && /^\d{4}-\d{2}-\d{2}$/.test(String(o.co.d || '')) ? { needId: String(o.co.n).slice(0, 64), isoDate: String(o.co.d) } : null }; } catch (e) {}
+  try { const o = JSON.parse(body); if (o && o.v === 1 && typeof o.t === 'string') return { text: o.t, replyTo: o.r || null, noReply: o.nr === 1, eventId: o.ev || null, careOffer: o.co && o.co.n && /^\d{4}-\d{2}-\d{2}$/.test(String(o.co.d || '')) ? { needId: String(o.co.n).slice(0, 64), isoDate: String(o.co.d) } : null, ...(typeof o.ed === 'string' && o.ed ? { edit: o.ed.slice(0, 64) } : {}) }; } catch (e) {}
   return { text: body, replyTo: null, noReply: false, eventId: null, careOffer: null };
 };
 
@@ -13139,6 +13147,32 @@ window.Steward = {
     }
     return publish(feChurch({ kind: 1, created_at: now(), tags: [['t', NET], ['t', group || 'announce'], ['p', pub], ...encTag, ...podTag, ...(replyTo && replyTo.id ? [['e', replyTo.id, '', 'reply'], ...(replyTo.by ? [['p', replyTo.by]] : [])] : []), ...extraTags], content: body }));
   },
+  // EDIT one of this identity's OWN already-sent group lines, in place (KIND_EDIT; readers fold it onto the line named by ['e']).
+  // SELF-ONLY (the relay refuses an edit of someone else's line, and readers ignore one). Text only. Sealed under the room key
+  // exactly as publishPost seals, and REFUSED — never sent in clear — for a sealed room this console holds no key for. Resolves null
+  // when refused or when no relay took it, and sets `lastPostRefusal` like publishPost.
+  editPost(origId, content, group) {
+    const refuse = (why) => { try { this.lastPostRefusal = why; } catch (e) {} return Promise.resolve(null); };
+    try { this.lastPostRefusal = ''; } catch (e) {}
+    if (!sk) return refuse('locked');
+    const text = typeof content === 'string' ? content.trim() : '';
+    if (!origId || !group || !text) return refuse('empty');
+    let body = text, encTag = [];
+    const gkey = (_skeys[group] || [])[0];
+    if (gkey) {
+      if (new TextEncoder().encode(text).length > 65535) return refuse('unsealable');
+      try { body = nip44e(text, gkey); encTag = [['enc', '1']]; } catch (e) { return refuse('unsealable'); }
+    } else if (_sealedGroupIds.has(group)) return refuse('nokey');
+    return publish(feChurch({ kind: KIND_EDIT, created_at: now(), tags: [['e', origId], ['t', NET], ['t', group], ['p', pub], ...encTag], content: body }));
+  },
+  // EDIT one of this identity's OWN already-sent DMs, in place: the unchanged sendDM (kind-4 + two wraps, queued, deduped on its own new
+  // cid) with `ed:<cid of the message edited>` in the envelope and the NEW text in `t`. msgId is whatever the screen holds.
+  editDM(peerHex, msgId, text) {
+    const t = typeof text === 'string' ? text.trim() : '';
+    if (!peerHex || !msgId || !t) return Promise.resolve(null);
+    const ix = _dmIndex.get(msgId) || null;
+    return this.sendDM(peerHex, t, undefined, { editOf: (ix && ix.cid) || msgId });
+  },
   // SAFETY CHECK (emergency "mark as safe" roll-call). Start one for the managed church — members are alerted
   // and can respond; each response is encrypted to US (the creator, `pub`). Works as owner OR delegated steward.
   async startSafetyCheck(message, audience) {
@@ -13236,7 +13270,21 @@ window.Steward = {
     // instead. Decided at EVERY emit, and the roster's arrival re-emits (_memberEmitters below), so a steward's
     // card appears once the roster lands. Any other card type is untouched (cardRenderable draws finance only).
     const cardFor = (card, by) => (card && (card.type === 'finance' || card.type === 'planning') && !(by && (by === pub || (_careRosterKnown && _careRoster.has(by))))) ? null : card;   // finance AND planning are the CHURCH's voice
-    const attach = () => [...byId.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0)).map(m => {
+    // EDITS (the console's own copy of the member app's fold): a KIND_EDIT is stashed by the id of the line it edits WITHOUT an author
+    // test (it can arrive before the line), newest wins; the forgery guard runs in attach(), where the line's author is in hand — the
+    // edit's author must be the line's author. An edit never makes a bubble, and a removed line stays removed.
+    const edits = new Map();
+    const editFold = (origId, ed) => {
+      if (!origId || !ed || typeof ed.text !== 'string' || !ed.author) return false;
+      const prev = edits.get(origId);
+      if (prev && (prev.ts > ed.ts || (prev.ts === ed.ts && prev.id >= ed.id))) return false;
+      edits.set(origId, { text: ed.text, ts: ed.ts, id: ed.id, author: ed.author }); return true;
+    };
+    const ownKeys = new Set([pub, typeof _myOwnPub === 'function' ? _myOwnPub() : pub]);   // (typeof: tests lift this function alone)   // an edit is SELF-ONLY: a delegated steward's own key signs their posts, the church key the owner's
+    const attach = () => [...byId.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0)).map(m0 => {
+      const ed = edits.get(m0.id);
+      const applied = (ed && ed.author === m0.by && !m0.kind && !m0.card) ? { text: ed.text, edited: true } : null;   // forgery guard at APPLY time; text only
+      const m = { ...m0, ...(applied || {}), editable: ownKeys.has(m0.by) && !m0.kind && !m0.card };
       // ONE pass: a second .map that re-read `rx` would put the reactions back on a removed message.
       if (hidden.has(m.id)) return { ...m, card: cardFor(m.card, m.by), name: names.get(m.by) || '', removed: true, text: '', replyTo: '', quote: null, reactions: [], myReaction: '' };
       // A reply's quote is the message it answers, resolved here (as the member app does from its own list).
@@ -13261,8 +13309,21 @@ window.Steward = {
         nameSubs.push(s2);
       }, 200);
     };
-    const sub = pool.subscribeMany(relays(), [{ kinds: [1], '#t': [groupId], limit: 300 }, { kinds: [7], '#t': [groupId], limit: 500 }], {
+    const sub = pool.subscribeMany(relays(), [{ kinds: [1], '#t': [groupId], limit: 300 }, { kinds: [7], '#t': [groupId], limit: 500 }, { kinds: [1971], '#t': [groupId], limit: 300 }], {   // 1971 = KIND_EDIT, literal so a test that lifts this function alone needs no stub for it
       onevent(e) {
+        if (e.kind === 1971) {
+          if (!e.tags.some(t => t[0] === 't' && t[1] === groupId)) return;
+          if (!e.tags.some(t => t[0] === 'p' && t[1] === pub)) return;   // this church's scope
+          const origId = (e.tags.find(t => t[0] === 'e') || [])[1]; if (!origId) return;
+          let text = e.content;
+          if (e.tags.some(t => t[0] === 'enc')) {
+            const ring = _skeys[groupId]; if (!ring || !ring.length) return;
+            let ok = false; for (const k of ring) { try { text = nip44d(e.content, k); ok = true; break; } catch (x) {} }
+            if (!ok) return;
+          }
+          if (editFold(origId, { text, ts: e.created_at, id: e.id, author: e.pubkey })) emit();
+          return;
+        }
         if (e.kind === 7) {
           const tid = (e.tags.find(t => t[0] === 'e') || [])[1]; if (!tid) return;
           let m = rx.get(tid); if (!m) { m = new Map(); rx.set(tid, m); }
@@ -13312,7 +13373,7 @@ window.Steward = {
     // QUEUE FIRST, THEN ATTEMPT — the same rule the member app follows. If the publish fails the words are
     // still here, and the retry sends this exact event with its original id, so nothing duplicates.
     _sOutLoad();
-    _sOutbox.push({ evt, peer: peerHex, at: now(), tries: 0 });
+    _sOutbox.push({ evt, peer: peerHex, ...(meta && meta.editOf ? { edit: true } : {}), at: now(), tries: 0 });   // edit:true — an edit is never drawn as a pending bubble (outboxForPeer)
     // THE GIFT-WRAP LEGS ARE QUEUED WITH IT, built ONCE (a retry republishes these exact events) and saved in the same write as the
     // kind-4. Flagged `wrap` (drawn nowhere, counted nowhere, never "failed") and carrying the real `owner`, since a wrap's author
     // is a random key. A wrap to the peer AND a self-wrap (to this identity) so the sender's other consoles read what was sent.
@@ -13338,7 +13399,7 @@ window.Steward = {
   // message: the gift-wrap legs (`wrap`) are a second delivery of the same words and are never shown.
   outboxForPeer(peerHex) {
     _sOutLoad();
-    return _sOutbox.filter(o => o.peer === peerHex && !o.wrap).map(o => ({
+    return _sOutbox.filter(o => o.peer === peerHex && !o.wrap && !o.edit).map(o => ({
       ...o.evt, _pending: !o.failed, _failed: !!o.failed, _tries: o.tries || 0, plain: _sOutPlain.get(o.evt.id) || '',
     }));
   },
@@ -13356,7 +13417,24 @@ window.Steward = {
     // all of its ids, so a reaction lands on it whichever leg rendered it; per reactor the NEWEST wins across ids and legs, so a
     // double-sent reaction is ONE reaction.
     const keysOf = (m) => [m.id, m.cid, m.kind4Id, m.cid && k4ByCid.get(m.cid)].filter(Boolean);
-    const attach = () => [...byId.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0)).map(m => {
+    // EDITS (the console's own copy of the member app's fold): stashed by the cid of the message they edit WITHOUT an author test
+    // (the edit can arrive before its message), newest wins; the forgery guard runs in attach(), once the message — and so its
+    // author — is in hand: the edit's author must be the message's author (me if mine, else the peer).
+    const edits = new Map();
+    const editFold = (origId, ed) => {
+      if (!origId || !ed || typeof ed.text !== 'string' || !ed.author) return false;
+      const prev = edits.get(origId);
+      if (prev && (prev.ts > ed.ts || (prev.ts === ed.ts && prev.id >= ed.id))) return false;
+      edits.set(origId, { text: ed.text, ts: ed.ts, id: ed.id, author: ed.author }); return true;
+    };
+    const editFor = (keys, authorPub) => {
+      let best = null;
+      for (const k of keys) { const ed = edits.get(k); if (!ed || ed.author !== authorPub) continue; if (!best || ed.ts > best.ts || (ed.ts === best.ts && ed.id > best.id)) best = ed; }
+      return best;
+    };
+    const attach = () => [...byId.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0)).map(m0 => {
+      const ed = m0.undecryptable ? null : editFor(keysOf(m0), m0.mine ? pub : peerHex);
+      const m = ed ? { ...m0, text: ed.text, edited: true } : m0;
       const per = new Map();
       for (const k of keysOf(m)) { const r = rx.get(k); if (r) for (const [who, v] of r) { const c = per.get(who); if (!c || v.t >= c.t) per.set(who, v); } }
       const mineR = per.get(pub);
@@ -13384,7 +13462,9 @@ window.Steward = {
       // NIP-44 first, then NIP-04 (_dmDecrypt). On total failure SHOW A PLACEHOLDER rather than `return`: a
       // message that vanishes from the thread with no trace is how the church never learns somebody wrote.
       let text = '', replyTo = null, undecryptable = false, noReply = false, eventId = null;
-      try { const un = _dmUnwrap(await _dmDecrypt(sk, other, e.content)); text = un.text; replyTo = un.replyTo; noReply = !!un.noReply; eventId = un.eventId || null; } catch { text = '🔒 (could not decrypt)'; undecryptable = true; }
+      let editOf = null;
+      try { const un = _dmUnwrap(await _dmDecrypt(sk, other, e.content)); text = un.text; replyTo = un.replyTo; noReply = !!un.noReply; eventId = un.eventId || null; editOf = un.edit || null; } catch { text = '🔒 (could not decrypt)'; undecryptable = true; }
+      if (editOf) { if (editFold(editOf, { text, ts: e.created_at, id: cid || e.id, author: e.pubkey })) emit(); return; }   // an edit is never a bubble
       const m = { id: e.id, cid: cid || e.id, kind4Id: e.id, mine, text, replyTo, noReply, eventId, ts: e.created_at, undecryptable };
       byId.set(m.id, m); for (const x of keysOf(m)) alias.set(x, m); emit();
     };
@@ -13401,6 +13481,7 @@ window.Steward = {
         return;
       }
       const un = _dmUnwrap(r.content);
+      if (un.edit) { if (editFold(un.edit, { text: un.text, ts: r.created_at, id: r.id, author: r.pubkey })) emit(); return; }   // an edit is never a bubble
       const idx = _dmIdxNote(r.id, null);
       const m = { id: r.id, cid: r.id, kind4Id: idx.kind4Id || k4ByCid.get(r.id) || null, mine: r.pubkey === pub, text: un.text, replyTo: un.replyTo, noReply: !!un.noReply, eventId: un.eventId || null, ts: r.created_at, undecryptable: false };
       byId.set(m.id, m); for (const x of keysOf(m)) alias.set(x, m); emit();

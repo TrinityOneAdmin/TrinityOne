@@ -4963,9 +4963,20 @@ function GroupChatModal({ group, onClose }) {
   // reply is cleared only once a relay has taken the post (like the words); a failed send leaves it in place,
   // and the .then/.catch put it back if the steward moved on to another message while it was in flight.
   const [replyTo, setReplyTo] = React.useState(null);
+  // EDITING one of your OWN sent lines (owner 2026-12-08: self-only, text only, no time limit, shows "edited"): the composer goes into
+  // edit mode and Send publishes an in-place edit (Steward.editPost), never a new line.
+  const [editing, setEditing] = React.useState(null);   // { id, text } or null
   const isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
   const send = () => {
     const t = text.trim(); if (!t || sending) return;
+    if (editing) {
+      const ed = editing; setSending(true);
+      if (t === String(ed.text || '').trim()) { setSending(false); setEditing(null); setText(''); return; }
+      Promise.resolve(window.Steward.editPost(ed.id, t, group.id))
+        .then((ok) => { setSending(false); if (ok) { setEditing(null); setText(''); } else showMod('That edit didn’t send — nothing reached your church. Your words are still in the box; try again.'); })
+        .catch(() => { setSending(false); showMod('That edit didn’t send — the relay could not be reached. Your words are still in the box; try again.'); });
+      return;
+    }
     setSending(true);
     const quoting = replyTo;
     Promise.resolve(window.Steward.publishPost(t, group.id, quoting ? { id: quoting.id, by: quoting.by } : undefined, podFilter ? { pod: podFilter } : undefined))
@@ -5172,11 +5183,13 @@ function GroupChatModal({ group, onClose }) {
                     <div ref={menuIntoView} data-reply-menu={m.id === lastMsgId ? 'up' : 'down'} style={{ position: 'absolute', ...(m.id === lastMsgId ? { bottom: 22, marginBottom: 2 } : { top: 22 }), left: 0, zIndex: 6, background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 12, boxShadow: 'var(--shadow-lg)', padding: 5, minWidth: 154, display: 'flex', flexDirection: 'column', gap: 2 }}>
                       <button onClick={() => startReply(m)} style={{ display: 'flex', alignItems: 'center', gap: 8, border: 'none', background: 'none', cursor: 'pointer', padding: '8px 10px', borderRadius: 8, fontFamily: 'var(--font-ui)', fontSize: 13.5, fontWeight: 600, color: 'var(--ink)', textAlign: 'left' }}><Icon name="reply" size={15} color="var(--ink-2)" /> Reply</button>
                       <button onClick={() => (pin && pin.msgId === m.id) ? doUnpin() : doPin(m)} style={{ display: 'flex', alignItems: 'center', gap: 8, border: 'none', background: 'none', cursor: 'pointer', padding: '8px 10px', borderRadius: 8, fontFamily: 'var(--font-ui)', fontSize: 13.5, fontWeight: 600, color: 'var(--ink)', textAlign: 'left' }}><Icon name="pin" size={15} color="#8a6717" /> {(pin && pin.msgId === m.id) ? 'Unpin message' : 'Pin message'}</button>
+                      {m.editable && window.Steward.editPost ? <button onClick={() => { setMenuFor(''); setReplyTo(null); setEditing({ id: m.id, text: m.text }); setText(m.text); }} style={{ display: 'flex', alignItems: 'center', gap: 8, border: 'none', background: 'none', cursor: 'pointer', padding: '8px 10px', borderRadius: 8, fontFamily: 'var(--font-ui)', fontSize: 13.5, fontWeight: 600, color: 'var(--ink)', textAlign: 'left' }}><Icon name="edit" size={15} color="var(--ink-2)" /> Edit</button> : null}
                       <button onClick={() => doRemove(m)} style={{ display: 'flex', alignItems: 'center', gap: 8, border: 'none', background: 'none', cursor: 'pointer', padding: '8px 10px', borderRadius: 8, fontFamily: 'var(--font-ui)', fontSize: 13.5, fontWeight: 600, color: 'var(--clay-ink)', textAlign: 'left' }}><Icon name="trash" size={15} color="var(--clay)" /> Remove message</button>
                     </div>
                   ) : null}
                 </div>
               </div>
+              {m.edited ? <span style={{ fontSize: 10.5, color: 'var(--ink-3)', margin: '2px 4px 0' }}>edited</span> : null}
               {m.reactions && m.reactions.length ? (
                 <div style={{ display: 'flex', gap: 3, marginTop: 3, flexWrap: 'wrap' }}>
                   {Object.entries(m.reactions.reduce((a, e) => (a[e] = (a[e] || 0) + 1, a), {})).map(([emo, n]) => (
@@ -5194,6 +5207,7 @@ function GroupChatModal({ group, onClose }) {
             </div>
           )))}
         </div>
+        {editing ? <div data-edit-bar="1" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px', background: 'var(--surface-2)', borderTop: '1px solid var(--line)', fontSize: 12.5, color: 'var(--ink-2)' }}><Icon name="edit" size={14} color="var(--ink-3)" /><span style={{ flex: 1, fontWeight: 600 }}>Editing message</span><button onClick={() => { setEditing(null); setText(''); }} aria-label="Cancel edit" style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--clay-ink)', fontWeight: 700, fontSize: 12.5 }}>Cancel</button></div> : null}
         {replyTo ? TrinityReplyKit.bar({ variant: 'console', who: nameFor(replyTo.by), text: msgText(replyTo), onCancel: () => setReplyTo(null) }) : null}
         <div style={{ display: 'flex', gap: 9, padding: '12px 14px', borderTop: '1px solid var(--line)' }}>
           <input value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') send(); }} placeholder="Message your church…" style={{ flex: 1, height: 42, border: '1px solid var(--line)', borderRadius: 12, background: 'var(--surface-2)', padding: '0 14px', fontSize: 14, fontFamily: 'var(--font-ui)', color: 'var(--ink)', outline: 'none' }} />
@@ -16430,6 +16444,11 @@ function StewDmWindow({ peer, offset, onClose }) {
   // affordance already failed on the Oppo in the member app (DMSwipe), so reply must never hang on a gesture.
   const [replyTo, setReplyTo] = React.useState(null);
   const [menuFor, setMenuFor] = React.useState('');   // msg id whose ⋯ menu is open
+  // EDITING one of your OWN sent DMs (owner 2026-12-08: self-only, text only, no time limit, "edited" label): the composer goes into edit
+  // mode and Send publishes an in-place edit (Steward.editDM = the unchanged sendDM carrying ed:<cid>), never a second message.
+  const [editing, setEditing] = React.useState(null);   // { id, cid, text } or null
+  // Is Edit offered? Own, settled, plain words (not an announcement/event notice, not a placeholder for an undecryptable one).
+  const canEditDM = (m) => !!(m.mine && window.Steward && window.Steward.editDM && !m._pending && !m._failed && !m.undecryptable && !m.noReply && !m.eventId);
   // TAP OFF TO CLOSE (owner 2026-10-15): on device the ⋯ menu and the reactions picker in this DM window
   // stayed open until tapped again. Same rule as GroupChatModal and the member app, via the shared pure
   // TrinityReplyKit.tapOffHandler; the effect is local so it uses this screen's React and `document`. The
@@ -16494,6 +16513,15 @@ function StewDmWindow({ peer, offset, onClose }) {
     if (!text.trim()) return;
     const body = text.trim();
     setErr('');
+    if (editing) {
+      const ed = editing;
+      if (body === String(ed.text || '').trim()) { setEditing(null); setText(''); return; }
+      Promise.resolve(window.Steward.editDM(peer.pubkey, ed.cid || ed.id, body))
+        .then(evt => { if (!evt) { setText(t => t || body); setErr('Not sent — this edit couldn’t be encrypted, so nothing was sent. Your words are still here.'); } })
+        .catch(() => { setText(t => t || body); setErr('Not sent — something went wrong sending this edit. Your words are still here.'); });
+      setEditing(null); setText('');
+      return;
+    }
     const quoting = replyTo;   // keep it: a failed send puts it back with the words
     Promise.resolve(window.Steward.sendDM(peer.pubkey, body, quoting ? { id: quoting.id } : undefined))
       .then(evt => { if (!evt) { setText(t => t || body); setReplyTo(r => r || quoting); setErr('Not sent — this message couldn’t be encrypted, so nothing was sent and nothing is waiting to send. Your words are still here.'); } })
@@ -16559,7 +16587,9 @@ function StewDmWindow({ peer, offset, onClose }) {
                 <div data-dm-rx="1" onClick={() => setRxFor(v => v === m.id ? '' : m.id)} title="Tap to react" style={{ padding: '8px 12px', borderRadius: 14, fontSize: 13.5, lineHeight: 1.4, whiteSpace: 'pre-wrap', background: m.mine ? 'var(--clay)' : 'var(--surface-2)', color: m.mine ? '#fff' : 'var(--ink)', border: m.mine ? 'none' : '1px solid var(--line)', cursor: 'pointer' }}>{m.text}</div>
                 {canReply(m) ? (
                   <button data-dm-menu="1" onClick={() => setMenuFor(v => v === m.id ? '' : m.id)} title="Message actions" aria-label="Message actions" aria-haspopup="menu" aria-expanded={menuFor === m.id}
-                    {...TrinityReplyKit.dotsProps(isNative, 24, { position: 'absolute', top: -6, [m.mine ? 'left' : 'right']: -26, border: '1px solid var(--line)', background: 'var(--surface)', borderRadius: 999, width: 24, height: 24, cursor: 'pointer', color: 'var(--ink-3)', display: 'flex', alignItems: 'center', justifyContent: 'center' })}><Icon name="dots" size={13} /></button>
+                    {...(() => { const base = { position: 'absolute', top: -6, [m.mine ? 'left' : 'right']: -26, border: '1px solid var(--line)', background: 'var(--surface)', borderRadius: 999, width: 24, height: 24, cursor: 'pointer', color: 'var(--ink-3)', display: 'flex', alignItems: 'center', justifyContent: 'center' };
+                      // a menu that offers Edit as well as Reply must be a VISIBLE tappable pill on a phone (the reply-only opener is hidden on touch — see the member app's DMSwipe)
+                      return canEditDM(m) ? { style: base } : TrinityReplyKit.dotsProps(isNative, 24, base); })()}><Icon name="dots" size={13} /></button>
                 ) : null}
                 {menuFor === m.id ? (
                   // THE MENU DROPS FROM THE ⋯ BUTTON (top: 20, just under the 24px button at top:-6), its NEAR
@@ -16573,11 +16603,14 @@ function StewDmWindow({ peer, offset, onClose }) {
                   <div ref={menuIntoView} data-dm-menu="1" data-reply-menu="down" style={{ position: 'absolute', top: 20, [m.mine ? 'right' : 'left']: '100%', zIndex: 5, background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 10, boxShadow: 'var(--shadow-lg)', padding: 4, minWidth: 110 }}>
                     <button onClick={() => startReply(m)} style={{ display: 'flex', alignItems: 'center', gap: 7, border: 'none', background: 'none', cursor: 'pointer', padding: '7px 9px', borderRadius: 7, fontFamily: 'var(--font-ui)', fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>
                       <Icon name="reply" size={14} color="var(--ink-2)" /> Reply</button>
+                    {canEditDM(m) ? <button onClick={() => { setMenuFor(''); setReplyTo(null); setEditing({ id: m.id, cid: m.cid, text: m.text }); setText(m.text); }} style={{ display: 'flex', alignItems: 'center', gap: 7, border: 'none', background: 'none', cursor: 'pointer', padding: '7px 9px', borderRadius: 7, fontFamily: 'var(--font-ui)', fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>
+                      <Icon name="edit" size={14} color="var(--ink-2)" /> Edit</button> : null}
                   </div>
                 ) : null}
                 {/* A WAITING MESSAGE MUST LOOK LIKE ONE. Without this footer the bubble above is identical to
                     a delivered message, which is worse than showing nothing: the words are safe, and the
                     steward is told they went. Mirrors app/screens-chat.jsx. */}
+                {m.edited && !m._failed && !m._pending ? <span style={{ fontSize: 10.5, color: 'var(--ink-3)', margin: '2px 4px 0' }}>edited</span> : null}
                 {m._failed || m._pending ? (m._failed ? (
                   <span style={{ fontSize: 10.5, color: 'var(--clay-ink)', margin: '3px 2px 0', display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                     <Icon name="alert" size={10} color="currentColor" />Couldn’t send
@@ -16613,6 +16646,7 @@ function StewDmWindow({ peer, offset, onClose }) {
               <button onClick={() => setErr('')} title="Dismiss" style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', display: 'flex', padding: 1, flexShrink: 0 }}><Icon name="x" size={13} /></button>
             </div>
           ) : null}
+          {editing ? <div data-edit-bar="1" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 11px', background: 'var(--surface-2)', borderTop: '1px solid var(--line)', fontSize: 12, color: 'var(--ink-2)', flexShrink: 0 }}><Icon name="edit" size={13} color="var(--ink-3)" /><span style={{ flex: 1, fontWeight: 600 }}>Editing message</span><button onClick={() => { setEditing(null); setText(''); }} aria-label="Cancel edit" style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--clay-ink)', fontWeight: 700, fontSize: 12 }}>Cancel</button></div> : null}
           {replyTo ? TrinityReplyKit.bar({ variant: 'console', who: replyTo.mine ? 'yourself' : (peer.name || 'Member'), text: replyTo.text, onCancel: () => setReplyTo(null) }) : null}
           <div style={{ display: 'flex', gap: 8, padding: '10px 11px', borderTop: '1px solid var(--line)', flexShrink: 0 }}>
             <input value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') send(); }} autoFocus placeholder="Message…" style={{ flex: 1, height: 38, border: '1px solid var(--line)', borderRadius: 11, background: 'var(--surface-2)', padding: '0 12px', fontSize: 13.5, fontFamily: 'var(--font-ui)', color: 'var(--ink)', outline: 'none' }} />

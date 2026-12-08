@@ -15489,6 +15489,7 @@ zoo`.split("\n");
     }
   }
   var NET = "trinityone";
+  var KIND_EDIT = 1971;
   var KEY_LS = "trinityone.steward.church-key";
   var SELFREG_KEY = "trinityone.steward.selfreg";
   var FUND_D = "trinityone/fund:";
@@ -19820,9 +19821,11 @@ zoo`.split("\n");
     const nr = !!(meta && meta.noReply), ev = meta && meta.eventId ? String(meta.eventId).slice(0, 64) : "";
     const cx = meta && meta.careOffer;
     const co = cx && cx.needId && /^\d{4}-\d{2}-\d{2}$/.test(String(cx.isoDate || "")) ? { n: String(cx.needId).slice(0, 64), d: String(cx.isoDate) } : null;
-    if (!hasR && !nr && !ev && !co) return text;
+    const ed = meta && meta.editOf ? String(meta.editOf).slice(0, 64) : "";
+    if (!hasR && !nr && !ev && !co && !ed) return text;
     try {
       const o = { v: 1, t: String(text) };
+      if (ed) o.ed = ed;
       if (hasR) o.r = String(replyTo.id).slice(0, 64);
       if (nr) o.nr = 1;
       if (ev) o.ev = ev;
@@ -19836,7 +19839,7 @@ zoo`.split("\n");
     if (typeof body !== "string" || body[0] !== "{") return { text: body, replyTo: null, noReply: false, eventId: null, careOffer: null };
     try {
       const o = JSON.parse(body);
-      if (o && o.v === 1 && typeof o.t === "string") return { text: o.t, replyTo: o.r || null, noReply: o.nr === 1, eventId: o.ev || null, careOffer: o.co && o.co.n && /^\d{4}-\d{2}-\d{2}$/.test(String(o.co.d || "")) ? { needId: String(o.co.n).slice(0, 64), isoDate: String(o.co.d) } : null };
+      if (o && o.v === 1 && typeof o.t === "string") return { text: o.t, replyTo: o.r || null, noReply: o.nr === 1, eventId: o.ev || null, careOffer: o.co && o.co.n && /^\d{4}-\d{2}-\d{2}$/.test(String(o.co.d || "")) ? { needId: String(o.co.n).slice(0, 64), isoDate: String(o.co.d) } : null, ...typeof o.ed === "string" && o.ed ? { edit: o.ed.slice(0, 64) } : {} };
     } catch (e) {
     }
     return { text: body, replyTo: null, noReply: false, eventId: null, careOffer: null };
@@ -26838,6 +26841,46 @@ zoo`.split("\n");
       }
       return publish(feChurch({ kind: 1, created_at: now(), tags: [["t", NET], ["t", group || "announce"], ["p", pub], ...encTag, ...podTag, ...replyTo && replyTo.id ? [["e", replyTo.id, "", "reply"], ...replyTo.by ? [["p", replyTo.by]] : []] : [], ...extraTags], content: body }));
     },
+    // EDIT one of this identity's OWN already-sent group lines, in place (KIND_EDIT; readers fold it onto the line named by ['e']).
+    // SELF-ONLY (the relay refuses an edit of someone else's line, and readers ignore one). Text only. Sealed under the room key
+    // exactly as publishPost seals, and REFUSED — never sent in clear — for a sealed room this console holds no key for. Resolves null
+    // when refused or when no relay took it, and sets `lastPostRefusal` like publishPost.
+    editPost(origId, content, group) {
+      const refuse = (why) => {
+        try {
+          this.lastPostRefusal = why;
+        } catch (e) {
+        }
+        return Promise.resolve(null);
+      };
+      try {
+        this.lastPostRefusal = "";
+      } catch (e) {
+      }
+      if (!sk) return refuse("locked");
+      const text = typeof content === "string" ? content.trim() : "";
+      if (!origId || !group || !text) return refuse("empty");
+      let body = text, encTag = [];
+      const gkey = (_skeys[group] || [])[0];
+      if (gkey) {
+        if (new TextEncoder().encode(text).length > 65535) return refuse("unsealable");
+        try {
+          body = encrypt2(text, gkey);
+          encTag = [["enc", "1"]];
+        } catch (e) {
+          return refuse("unsealable");
+        }
+      } else if (_sealedGroupIds.has(group)) return refuse("nokey");
+      return publish(feChurch({ kind: KIND_EDIT, created_at: now(), tags: [["e", origId], ["t", NET], ["t", group], ["p", pub], ...encTag], content: body }));
+    },
+    // EDIT one of this identity's OWN already-sent DMs, in place: the unchanged sendDM (kind-4 + two wraps, queued, deduped on its own new
+    // cid) with `ed:<cid of the message edited>` in the envelope and the NEW text in `t`. msgId is whatever the screen holds.
+    editDM(peerHex, msgId, text) {
+      const t = typeof text === "string" ? text.trim() : "";
+      if (!peerHex || !msgId || !t) return Promise.resolve(null);
+      const ix = _dmIndex.get(msgId) || null;
+      return this.sendDM(peerHex, t, void 0, { editOf: ix && ix.cid || msgId });
+    },
     // SAFETY CHECK (emergency "mark as safe" roll-call). Start one for the managed church — members are alerted
     // and can respond; each response is encrypted to US (the creator, `pub`). Works as owner OR delegated steward.
     async startSafetyCheck(message, audience) {
@@ -26940,7 +26983,19 @@ zoo`.split("\n");
       let pending = [], batchTimer = null;
       let hidden = /* @__PURE__ */ new Set();
       const cardFor = (card, by) => card && (card.type === "finance" || card.type === "planning") && !(by && (by === pub || _careRosterKnown && _careRoster.has(by))) ? null : card;
-      const attach = () => [...byId.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0)).map((m) => {
+      const edits = /* @__PURE__ */ new Map();
+      const editFold = (origId, ed) => {
+        if (!origId || !ed || typeof ed.text !== "string" || !ed.author) return false;
+        const prev = edits.get(origId);
+        if (prev && (prev.ts > ed.ts || prev.ts === ed.ts && prev.id >= ed.id)) return false;
+        edits.set(origId, { text: ed.text, ts: ed.ts, id: ed.id, author: ed.author });
+        return true;
+      };
+      const ownKeys = /* @__PURE__ */ new Set([pub, typeof _myOwnPub === "function" ? _myOwnPub() : pub]);
+      const attach = () => [...byId.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0)).map((m0) => {
+        const ed = edits.get(m0.id);
+        const applied = ed && ed.author === m0.by && !m0.kind && !m0.card ? { text: ed.text, edited: true } : null;
+        const m = { ...m0, ...applied || {}, editable: ownKeys.has(m0.by) && !m0.kind && !m0.card };
         if (hidden.has(m.id)) return { ...m, card: cardFor(m.card, m.by), name: names.get(m.by) || "", removed: true, text: "", replyTo: "", quote: null, reactions: [], myReaction: "" };
         const q = m.replyTo ? byId.get(m.replyTo) : null;
         const quote = q && !hidden.has(q.id) ? { id: q.id, by: q.by, text: q.text, kind: q.kind, card: cardFor(q.card, q.by) } : null;
@@ -26975,8 +27030,32 @@ zoo`.split("\n");
           nameSubs.push(s2);
         }, 200);
       };
-      const sub = pool.subscribeMany(relays(), [{ kinds: [1], "#t": [groupId], limit: 300 }, { kinds: [7], "#t": [groupId], limit: 500 }], {
+      const sub = pool.subscribeMany(relays(), [{ kinds: [1], "#t": [groupId], limit: 300 }, { kinds: [7], "#t": [groupId], limit: 500 }, { kinds: [1971], "#t": [groupId], limit: 300 }], {
+        // 1971 = KIND_EDIT, literal so a test that lifts this function alone needs no stub for it
         onevent(e) {
+          if (e.kind === 1971) {
+            if (!e.tags.some((t) => t[0] === "t" && t[1] === groupId)) return;
+            if (!e.tags.some((t) => t[0] === "p" && t[1] === pub)) return;
+            const origId = (e.tags.find((t) => t[0] === "e") || [])[1];
+            if (!origId) return;
+            let text2 = e.content;
+            if (e.tags.some((t) => t[0] === "enc")) {
+              const ring = _skeys[groupId];
+              if (!ring || !ring.length) return;
+              let ok = false;
+              for (const k of ring) {
+                try {
+                  text2 = decrypt3(e.content, k);
+                  ok = true;
+                  break;
+                } catch (x) {
+                }
+              }
+              if (!ok) return;
+            }
+            if (editFold(origId, { text: text2, ts: e.created_at, id: e.id, author: e.pubkey })) emit();
+            return;
+          }
           if (e.kind === 7) {
             const tid = (e.tags.find((t) => t[0] === "e") || [])[1];
             if (!tid) return;
@@ -27072,7 +27151,7 @@ zoo`.split("\n");
       }
       const evt = finalizeEvent2(rumor ? { ...tmpl, tags: [...tmpl.tags, ["cid", rumor.id]] } : tmpl, sk);
       _sOutLoad();
-      _sOutbox.push({ evt, peer: peerHex, at: now(), tries: 0 });
+      _sOutbox.push({ evt, peer: peerHex, ...meta && meta.editOf ? { edit: true } : {}, at: now(), tries: 0 });
       if (rumor) {
         try {
           for (const r2 of peerHex === pub ? [pub] : [peerHex, pub]) {
@@ -27101,7 +27180,7 @@ zoo`.split("\n");
     // message: the gift-wrap legs (`wrap`) are a second delivery of the same words and are never shown.
     outboxForPeer(peerHex) {
       _sOutLoad();
-      return _sOutbox.filter((o) => o.peer === peerHex && !o.wrap).map((o) => ({
+      return _sOutbox.filter((o) => o.peer === peerHex && !o.wrap && !o.edit).map((o) => ({
         ...o.evt,
         _pending: !o.failed,
         _failed: !!o.failed,
@@ -27136,7 +27215,26 @@ zoo`.split("\n");
       const k4ByCid = /* @__PURE__ */ new Map();
       const seen = /* @__PURE__ */ new Set();
       const keysOf = (m) => [m.id, m.cid, m.kind4Id, m.cid && k4ByCid.get(m.cid)].filter(Boolean);
-      const attach = () => [...byId.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0)).map((m) => {
+      const edits = /* @__PURE__ */ new Map();
+      const editFold = (origId, ed) => {
+        if (!origId || !ed || typeof ed.text !== "string" || !ed.author) return false;
+        const prev = edits.get(origId);
+        if (prev && (prev.ts > ed.ts || prev.ts === ed.ts && prev.id >= ed.id)) return false;
+        edits.set(origId, { text: ed.text, ts: ed.ts, id: ed.id, author: ed.author });
+        return true;
+      };
+      const editFor = (keys, authorPub) => {
+        let best = null;
+        for (const k of keys) {
+          const ed = edits.get(k);
+          if (!ed || ed.author !== authorPub) continue;
+          if (!best || ed.ts > best.ts || ed.ts === best.ts && ed.id > best.id) best = ed;
+        }
+        return best;
+      };
+      const attach = () => [...byId.values()].sort((a, b) => (a.ts || 0) - (b.ts || 0)).map((m0) => {
+        const ed = m0.undecryptable ? null : editFor(keysOf(m0), m0.mine ? pub : peerHex);
+        const m = ed ? { ...m0, text: ed.text, edited: true } : m0;
         const per = /* @__PURE__ */ new Map();
         for (const k of keysOf(m)) {
           const r = rx.get(k);
@@ -27183,15 +27281,21 @@ zoo`.split("\n");
           cids.add(k);
         }
         let text = "", replyTo = null, undecryptable = false, noReply = false, eventId = null;
+        let editOf = null;
         try {
           const un = _dmUnwrap(await _dmDecrypt(sk, other, e.content));
           text = un.text;
           replyTo = un.replyTo;
           noReply = !!un.noReply;
           eventId = un.eventId || null;
+          editOf = un.edit || null;
         } catch {
           text = "\u{1F512} (could not decrypt)";
           undecryptable = true;
+        }
+        if (editOf) {
+          if (editFold(editOf, { text, ts: e.created_at, id: cid || e.id, author: e.pubkey })) emit();
+          return;
         }
         const m = { id: e.id, cid: cid || e.id, kind4Id: e.id, mine, text, replyTo, noReply, eventId, ts: e.created_at, undecryptable };
         byId.set(m.id, m);
@@ -27215,6 +27319,10 @@ zoo`.split("\n");
           return;
         }
         const un = _dmUnwrap(r.content);
+        if (un.edit) {
+          if (editFold(un.edit, { text: un.text, ts: r.created_at, id: r.id, author: r.pubkey })) emit();
+          return;
+        }
         const idx = _dmIdxNote(r.id, null);
         const m = { id: r.id, cid: r.id, kind4Id: idx.kind4Id || k4ByCid.get(r.id) || null, mine: r.pubkey === pub, text: un.text, replyTo: un.replyTo, noReply: !!un.noReply, eventId: un.eventId || null, ts: r.created_at, undecryptable: false };
         byId.set(m.id, m);
