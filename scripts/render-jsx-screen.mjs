@@ -64,7 +64,10 @@ export function loadScreen(relPath, exportNames, globals) {
   // NotifPopover, so this fires in EVERY test that loads Today (~84 files); that is safe only because the new file's top level is inert (function
   // declarations and moved constants, one guarded window assignment; scripts/the-notification-list-file-is-inert.test.mjs holds it to that).
   // It runs BEFORE the reply-kit check below. Callers: every loadScreen() of app/screens-extras.jsx or app/screens-today.jsx (listed in the commit).
-  if (relPath !== 'app/notif-popover.jsx' && NOTIF_LIFTED.some(n => js.includes(n)) && !NOTIF_LIFTED.some(n => names.includes(n))) {
+  // A name the source DECLARES itself (the base commit's screens-extras.jsx still declares the moved helpers) is not a use of the lifted copy: prepending
+  // would redeclare its const (a SyntaxError). Only a name it mentions and does NOT declare at top level triggers the prepend.
+  const declares = (n) => new RegExp('(^|\\n)(function|const|let|var|class)\\s+' + n + '\\b').test(js);
+  if (relPath !== 'app/notif-popover.jsx' && NOTIF_LIFTED.some(n => js.includes(n) && !declares(n)) && !NOTIF_LIFTED.some(n => names.includes(n))) {
     js = compileScreen('app/notif-popover.jsx') + '\n' + js;
   }
   // app/linkify.jsx (`TrinityLinkify`, URLs in chat text become links) is a classic-script global too; same rule.
