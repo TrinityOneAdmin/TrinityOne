@@ -374,6 +374,9 @@ function ChatScreen({ ctx }) {
     </button>
   );
   const msgBuf = useCR([]);                     // recent messages buffer (for search)
+  // KNOWN v1 FOLLOW-UP (edit-messages 2026-12-08): this buffer holds the RAW kind-1 events, so a search matches/shows the ORIGINAL
+  // text of a message that was later edited. In-chat message search is not surfaced yet (phase 3); when it ships it must read the
+  // edited text (the ChatRoom's edit stash / rebuilt message objects), not this buffer. Accepted, not fixed here.
 
   // read the active church's real group definitions (kind-30078) when it has an npub
   useCE(() => {
@@ -1291,11 +1294,11 @@ function ChatCardThoughts({ text, me }) {
   );
 }
 
-function Bubble({ m, ctx, summary, onReact, pickerOpen, onOpenPicker, live, canModerate, isPinned, menuOpen, onOpenMenu, onPin, onUnpin, onRemove, onReply, replyParent, onDelete, modBusy, flash, reactors }) {
+function Bubble({ m, ctx, summary, onReact, pickerOpen, onOpenPicker, live, canModerate, isPinned, menuOpen, onOpenMenu, onPin, onUnpin, onRemove, onReply, replyParent, onDelete, onEdit, modBusy, flash, reactors }) {
   const me = m.me;
   const bg = me ? 'var(--clay)' : 'var(--surface)';
   const fg = me ? '#fff' : 'var(--ink)';
-  const mod = { canModerate, isPinned, menuOpen, onOpenMenu, onPin, onUnpin, onRemove, onReply, replyParent, onDelete, modBusy, flash };
+  const mod = { canModerate, isPinned, menuOpen, onOpenMenu, onPin, onUnpin, onRemove, onReply, replyParent, onDelete, onEdit, modBusy, flash };
   const react = <ReactionsRow me={me} summary={summary} onReact={onReact} pickerOpen={pickerOpen} onOpenPicker={onOpenPicker} live={live} reactors={reactors} />;
 
   if (m.kind === 'verse') {
@@ -1580,7 +1583,7 @@ function Row({ me, m, children, ctx, mod }) {
             <Icon name="check" size={11} stroke={3} color="var(--sage)" />
           </React.Fragment>;
         })() : null}
-        <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>{m.when}</span>
+        <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>{m.when}{m.edited ? ' · edited' : ''}</span>
       </div> : null}
       <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: me ? 'flex-end' : 'flex-start' }}>
         {M.replyParent
@@ -1591,9 +1594,9 @@ function Row({ me, m, children, ctx, mod }) {
           // reply context without leaking any content (audit U2 + U3)
           : m.replyTo ? TrinityReplyKit.quote({ variant: 'card', missing: true }) : null}
         {children}
-        {(M.canModerate || M.onDelete || (!me && canDM && ctx && ctx.openDM) || M.onReply) ? (
+        {(M.canModerate || M.onDelete || M.onEdit || (!me && canDM && ctx && ctx.openDM) || M.onReply) ? (
           <React.Fragment>
-            <button data-msg-menu="1" onClick={M.onOpenMenu} title="Message actions" aria-label="Message actions" aria-haspopup="menu" aria-expanded={!!M.menuOpen} {...(() => { const base = { position: 'absolute', top: -7, [me ? 'left' : 'right']: -30, border: '1px solid var(--line)', background: 'var(--surface)', borderRadius: 999, width: 30, height: 30, cursor: 'pointer', color: 'var(--ink-3)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: 'var(--shadow)' }; const replyOnly = !(M.canModerate || M.onDelete || (!me && canDM && ctx && ctx.openDM)); return replyOnly ? TrinityReplyKit.dotsProps(true, 30, base) : { style: base }; })()}><Icon name="dots" size={15} /></button>
+            <button data-msg-menu="1" onClick={M.onOpenMenu} title="Message actions" aria-label="Message actions" aria-haspopup="menu" aria-expanded={!!M.menuOpen} {...(() => { const base = { position: 'absolute', top: -7, [me ? 'left' : 'right']: -30, border: '1px solid var(--line)', background: 'var(--surface)', borderRadius: 999, width: 30, height: 30, cursor: 'pointer', color: 'var(--ink-3)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: 'var(--shadow)' }; const replyOnly = !(M.canModerate || M.onDelete || M.onEdit || (!me && canDM && ctx && ctx.openDM)); return replyOnly ? TrinityReplyKit.dotsProps(true, 30, base) : { style: base }; })()}><Icon name="dots" size={15} /></button>
             {/* THE MENU DROPS FROM THE ⋯ BUTTON, like a phone context menu at the tap point. History, because
                 this corner has been wrong twice: it first opened at `top: 18` (across the bubble, hiding the
                 words being answered — Oppo screenshot, 411px). The fix for THAT was `top: 100%` (below the
@@ -1623,6 +1626,7 @@ function Row({ me, m, children, ctx, mod }) {
                 {(!me && canDM && ctx && ctx.openDM) ? <button onClick={() => { if (M.onOpenMenu) M.onOpenMenu(); ctx.openDM(m.pubkey); }} style={{ display: 'flex', alignItems: 'center', gap: 8, border: 'none', background: 'none', cursor: 'pointer', padding: '8px 10px', borderRadius: 8, fontFamily: 'var(--font-ui)', fontSize: 13.5, fontWeight: 600, color: 'var(--ink)', textAlign: 'left' }}><Icon name="lock" size={15} color="var(--sage)" /> Reply privately</button> : null}
                 {M.canModerate ? <button onClick={M.isPinned ? M.onUnpin : M.onPin} disabled={!!M.modBusy} style={{ opacity: M.modBusy ? .45 : 1, display: 'flex', alignItems: 'center', gap: 8, border: 'none', background: 'none', cursor: M.modBusy ? 'default' : 'pointer', padding: '8px 10px', borderRadius: 8, fontFamily: 'var(--font-ui)', fontSize: 13.5, fontWeight: 600, color: 'var(--ink)', textAlign: 'left' }}><Icon name="pin" size={15} color="var(--gold)" /> {M.isPinned ? 'Unpin message' : 'Pin message'}</button> : null}
                 {M.canModerate ? <button onClick={M.onRemove} disabled={!!M.modBusy} style={{ opacity: M.modBusy ? .45 : 1, display: 'flex', alignItems: 'center', gap: 8, border: 'none', background: 'none', cursor: M.modBusy ? 'default' : 'pointer', padding: '8px 10px', borderRadius: 8, fontFamily: 'var(--font-ui)', fontSize: 13.5, fontWeight: 600, color: 'var(--clay)', textAlign: 'left' }}><Icon name="trash" size={15} color="var(--clay)" /> Remove message</button> : null}
+                {M.onEdit ? <button onClick={M.onEdit} style={{ display: 'flex', alignItems: 'center', gap: 8, border: 'none', background: 'none', cursor: 'pointer', padding: '8px 10px', borderRadius: 8, fontFamily: 'var(--font-ui)', fontSize: 13.5, fontWeight: 600, color: 'var(--ink)', textAlign: 'left' }}><Icon name="edit" size={15} color="var(--ink-2)" /> Edit</button> : null}
                 {M.onDelete ? <button onClick={M.onDelete} style={{ display: 'flex', alignItems: 'center', gap: 8, border: 'none', background: 'none', cursor: 'pointer', padding: '8px 10px', borderRadius: 8, fontFamily: 'var(--font-ui)', fontSize: 13.5, fontWeight: 600, color: 'var(--clay)', textAlign: 'left' }}><Icon name="trash" size={15} color="var(--clay)" /> Delete</button> : null}
               </div>
             ) : null}
@@ -1641,7 +1645,7 @@ function Row({ me, m, children, ctx, mod }) {
         </span>
       ) : (
         <span style={{ fontSize: 11, color: m._pending ? 'var(--clay-ink)' : 'var(--ink-3)', margin: '3px 4px 0', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-          {m._pending ? <React.Fragment><Icon name="clock" size={11} color="currentColor" />Waiting to send</React.Fragment> : m.when}
+          {m._pending ? <React.Fragment><Icon name="clock" size={11} color="currentColor" />Waiting to send</React.Fragment> : (m.when + (m.edited ? ' · edited' : ''))}
         </span>
       )) : null}
     </div>
@@ -1676,6 +1680,48 @@ const flagCss = (accent) => MSGTAG_CSS[accent] || 'var(--clay)';
 const MSGTAG_PRAYER = { id: 'prayer', label: 'Prayer request', icon: 'pray', accent: 'gold' };
 const resolveFlag = (id) => _MSGTAGS.find(t => t.id === id) || (id === 'prayer' ? MSGTAG_PRAYER : null);
 const BUILTIN_KTAGS = ['verse', 'devotional', 'note', 'poll'];   // real card kinds; 'prayer' is now a flag
+// ── EDITING A SENT MESSAGE (group room + DM thread) — PURE helpers, lifted and RUN by tests (rule 3) ─────────────────────
+// An edit never makes a bubble; it rewrites the text of the one it names, in place, so position, reactions and reply anchors
+// are untouched and the original `when` stays. Two steps, deliberately apart:
+//   chatFoldEdit      STASH the newest edit per original id (newest created_at wins, ties → larger event id). NO author test:
+//                     an edit can arrive BEFORE its message, when that message's author is not yet known.
+//   chatApplyEditTo   rewrite the target — the FORGERY GUARD lives here, where the target's author is in hand: an edit whose
+//                     author is not the message's author is ignored. Called after an edit is stashed AND after every message
+//                     arrival, so a message that lands after its edit still folds. Text-only (a card/verse/poll is never rewritten).
+// Mirrors _editFold/_editFor in src/fellowship.src.js; the steward console carries its own copy (src/steward.src.js).
+const CHAT_KIND_EDIT = 1971;
+function chatFoldEdit(stash, origId, ed) {
+  if (!stash || !origId || !ed || typeof ed.text !== 'string' || !ed.author) return false;
+  const prev = stash.get(origId);
+  if (prev && (prev.ts > ed.ts || (prev.ts === ed.ts && prev.id >= ed.id))) return false;
+  stash.set(origId, { text: ed.text, ts: ed.ts, id: ed.id, author: ed.author });
+  return true;
+}
+function chatApplyEditTo(msgs, stash, origId) {
+  const ed = stash && stash.get(origId);
+  if (!ed) return msgs;
+  const i = msgs.findIndex(x => x.id === origId);
+  if (i < 0) return msgs;                                   // the target is not here yet: the stash is kept, and a later arrival re-applies it
+  const m = msgs[i];
+  if (ed.author !== m.pubkey) return msgs;                  // FORGERY GUARD (at apply time): only the author may rewrite their own words
+  if (m.kind && m.kind !== 'flagged') return msgs;          // text only (a flagged prayer line is still plain words)
+  if (m.text === ed.text && m.edited) return msgs;
+  const next = msgs.slice(); next[i] = { ...m, text: ed.text, edited: true }; return next;
+}
+// Is "Edit" offered on this message? Own, settled (not still queued/failed), plain text — and never in a private room that is
+// not sealed (invite-only/team, no encryption): the edit's text would sit unsealed under a kind an older relay does not gate
+// (plan R2). `room` = the group object ({ invite, team, encrypted }), or null for a DM.
+function chatCanEdit(m, room, engineHasEdit) {
+  if (!m || !engineHasEdit) return false;
+  if (!(m.me || m.mine)) return false;
+  if (m._pending || m._failed) return false;
+  if (typeof m.id === 'string' && m.id.indexOf('me-') === 0) return false;     // a local mock bubble, never sent
+  if (m.kind && m.kind !== 'flagged') return false;
+  if (m.card || m.eventId || m.careOffer) return false;                         // DM cards / event notices are not plain text
+  if (typeof (m.text !== undefined ? m.text : m.content) !== 'string') return false;
+  if (room && (room.invite || room.team) && !room.encrypted) return false;
+  return true;
+}
 function evtToMsg(e) {
   const me = e.pubkey === window.Fellowship.myPubkey;
   const kTag = (e.tags.find(t => t[0] === 'k') || [])[1];
@@ -2108,6 +2154,7 @@ function ChatRoom({ group, open, onClose, ctx, docked }) {
   const [msgs, setMsgs] = useC([]);
   const [draft, setDraft] = useC('');
   const [replyTo, setReplyTo] = useC(null);      // the message being replied to (or null)
+  const [editing, setEditing] = useC(null);      // the OWN message being edited ({ id, text }) or null: the composer is then in edit mode
   const [flag, setFlag] = useC(null);            // the message tag selected for the next send (a flag object), or null
   const [flags, setFlags] = useC(null);          // the church's chat tags: null = not configured (→ default), else the list (may be empty if they removed all)
   const flagList = flags == null ? [MSGTAG_PRAYER] : flags;   // no doc → the default Prayer request; otherwise exactly what the church set
@@ -2200,12 +2247,19 @@ function ChatRoom({ group, open, onClose, ctx, docked }) {
         // ctx.connTick was added to the deps: every foreground, every `online`, every returning socket wiped
         // the composer and the message tag out from under someone mid-sentence. It also emptied the prefill
         // that "share this verse to chat" depends on.
-        setDraft(''); setFlag(null);
+        setDraft(''); setFlag(null); setEditing(null);
         setMsgs([]); setReactions({}); setPickerFor(null); setPodFilter(null);
-        seenRef.current = { gid: group.id, ids: new Set() };
+        seenRef.current = { gid: group.id, ids: new Set(), edits: new Map() };
       }
       const seen = seenRef.current.ids;
+      const edits = seenRef.current.edits || (seenRef.current.edits = new Map());   // newest edit per original id, kept across a reconnect like `seen`
       const add = (e) => {
+        if (e.kind === CHAT_KIND_EDIT) {   // an author's edit of an earlier line: NEVER a bubble — stash it, then rewrite the message it names (if it is here yet)
+          if (seen.has(e.id)) return; seen.add(e.id);
+          const origId = (e.tags.find(t => t[0] === 'e') || [])[1];
+          if (origId && chatFoldEdit(edits, origId, { text: e.content, ts: e.created_at, id: e.id, author: e.pubkey })) setMsgs(prev => chatApplyEditTo(prev, edits, origId));
+          return;
+        }
         if (e.kind === 5) {   // NIP-09 deletion — drop the deleter's OWN referenced messages (client mirrors the relay's self-only rule)
           seen.add(e.id);
           const del = new Set(e.tags.filter(t => t[0] === 'e').map(t => t[1]));
@@ -2215,7 +2269,7 @@ function ChatRoom({ group, open, onClose, ctx, docked }) {
         if (window.Fellowship.requestProfiles) window.Fellowship.requestProfiles([e.pubkey]);
         setMsgs(prev => {
           if (seen.has(e.id)) return prev; seen.add(e.id);
-          const nm = evtToMsg(e);
+          const nm = chatApplyEditTo([evtToMsg(e)], edits, e.id)[0];   // an edit that beat its message here folds now (the author check runs in chatApplyEditTo)
           // P3: live messages arrive newest-first — just append (no sort). Only an out-of-order backfill re-sorts.
           if (!prev.length || (nm._ts || 0) >= (prev[prev.length - 1]._ts || 0)) return [...prev, nm];
           const next = [...prev, nm]; next.sort((a, b) => (a._ts || 0) - (b._ts || 0)); return next;
@@ -2316,8 +2370,28 @@ function ChatRoom({ group, open, onClose, ctx, docked }) {
     const base = { id: 'me-' + Date.now(), me: true, handle: id.handle, color: id.color, when: 'now' };
     setMsgs(prev => [...prev, { ...base, ...extra }]);
   };
+  // SEND AN EDIT. The composer is in edit mode (Edit on the ⋯ menu of your own message): the words replace that message in
+  // place, via editMessage — never publishMessage, which would make a second bubble. Unchanged text sends nothing.
+  const submitEdit = (text) => {
+    const ed = editing; if (!ed) return;
+    setEditing(null); setDraft('');
+    if (text === String(ed.text || '').trim()) return;
+    Promise.resolve(window.Fellowship.editMessage(group.id, ed.id, text, { encrypted: !!(group && group.encrypted), privateRoom: !!(group && (group.invite || group.team)) })).then(evt => {
+      if (evt && evt._refused) {   // nothing was queued: the words go back to the composer, still in edit mode
+        setEditing(ed); setDraft(d => d || text);
+        ctx.toast(evt._refused === 'private-unencrypted' ? 'This private room isn’t encrypted, so its messages can’t be edited.' : 'Couldn’t send that edit — your words are still here. Try again in a moment.');
+        return;
+      }
+      if (evt && evt.id) {   // show it at once; the relay's echo carries the same id, so it folds to the same text
+        const st = seenRef.current && seenRef.current.edits;
+        if (st && chatFoldEdit(st, ed.id, { text, ts: evt.created_at, id: evt.id, author: window.Fellowship.myPubkey })) setMsgs(prev => chatApplyEditTo(prev, st, ed.id));
+      }
+      if (evt && evt._delivered === false) ctx.toast('No signal — we’ll send your edit as soon as you’re back online.');
+    }).catch(() => { ctx.toast('No signal — we’ll send your edit as soon as you’re back online.'); });
+  };
   const sendText = () => {
     const text = draft.trim(); if (!text) return;
+    if (editing) { submitEdit(text); return; }
     const f = flag;
     // clear optimistically so the composer feels instant, but put the words BACK if the send fails —
     // the member never loses what they typed.
@@ -2482,6 +2556,7 @@ function ChatRoom({ group, open, onClose, ctx, docked }) {
     menuOpen={menuFor === m.id} onOpenMenu={() => setMenuFor(menuFor === m.id ? null : m.id)}
     onReply={canPostHere ? (() => { setReplyTo(m); setMenuFor(null); }) : null} replyParent={m.replyTo ? msgById[m.replyTo] : null}
     onDelete={m.me && window.Fellowship && window.Fellowship.deleteOwnMessage ? () => { setMenuFor(null); if (confirm('Delete this message? It’s removed for everyone.')) window.Fellowship.deleteOwnMessage(group.id, m.id); } : null}
+    onEdit={chatCanEdit(m, group, !!(window.Fellowship && window.Fellowship.editMessage)) ? () => { setMenuFor(null); setReplyTo(null); setEditing({ id: m.id, text: m.text }); setDraft(m.text); } : null}
     onPin={() => doPin(m)} onUnpin={doUnpin} onRemove={() => doRemove(m)} modBusy={!!modBusy} flash={flashMsgId === m.id} />
   </React.Fragment>),
     [visibleMsgs, reactions, pickerFor, menuFor, pin, canModerate, canPostHere, flags, modBusy, flashMsgId]);   // eslint-disable-line — `flags` so a steward tag rename/re-accent re-renders the flagged bubbles; `canPostHere` so a mid-session promotion to leader restores public reply
@@ -2708,6 +2783,7 @@ function ChatRoom({ group, open, onClose, ctx, docked }) {
             </div>
           </div>
         ) : null}
+        {editing ? <ChatEditBar onCancel={() => { setEditing(null); setDraft(''); }} /> : null}
         {replyTo ? TrinityReplyKit.bar({ variant: 'card',
           who: replyTo.me ? 'yourself' : ((window.Fellowship && window.Fellowship.displayFor && window.Fellowship.displayFor(replyTo.pubkey).handle) || 'someone'),
           text: shareTextOf(replyTo) || '…', onCancel: () => setReplyTo(null) }) : null}
@@ -3039,7 +3115,17 @@ function dmAnnounceLabel(m, events) {
   const name = ev && String(ev.title || '').trim();
   return name ? name + ' Announcement' : 'Event announcement';
 }
-function DMSwipe({ mine, onReply, onDelete, menuOpen, onOpenMenu, children }) {
+// The strip above the composer while EDITING a sent message (group room and DM thread). Cancel leaves the message as it was.
+function ChatEditBar({ onCancel }) {
+  return (
+    <div data-edit-bar="1" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px', background: 'var(--surface-2)', borderTop: '1px solid var(--line)', fontSize: 12.5, color: 'var(--ink-2)', fontFamily: 'var(--font-ui)' }}>
+      <Icon name="edit" size={14} color="var(--ink-3)" />
+      <span style={{ flex: 1, fontWeight: 600 }}>Editing message</span>
+      <button onClick={onCancel} aria-label="Cancel edit" style={{ border: 'none', background: 'none', padding: '2px 4px', cursor: 'pointer', color: 'var(--clay-ink)', fontWeight: 700, fontFamily: 'var(--font-ui)', fontSize: 12.5 }}>Cancel</button>
+    </div>
+  );
+}
+function DMSwipe({ mine, onReply, onDelete, onEdit, menuOpen, onOpenMenu, children }) {
   // The swipe lives in app/reply-kit.jsx (TrinityReplyKit.useSwipe) — ONE copy shared with Row and the console
   // DM. ⚠ its offset is a REF, never state read at lift time: see the note on the same trap in the kit.
   const sw = TrinityReplyKit.useSwipe(onReply);
@@ -3061,7 +3147,7 @@ function DMSwipe({ mine, onReply, onDelete, menuOpen, onOpenMenu, children }) {
         <button data-dm-menu="1" onClick={onOpenMenu} title="Message actions" aria-label="Message actions" aria-haspopup="menu" aria-expanded={!!menuOpen}
           {...(() => { const base = { position: 'absolute', top: -7, [mine ? 'left' : 'right']: -30, border: '1px solid var(--line)', background: 'var(--surface)',
             borderRadius: 999, width: 30, height: 30, cursor: 'pointer', color: 'var(--ink-3)', display: 'flex', alignItems: 'center',
-            justifyContent: 'center', boxShadow: 'var(--shadow)' }; return onDelete ? { style: base } : TrinityReplyKit.dotsProps(true, 30, base); })()}><Icon name="dots" size={15} /></button>
+            justifyContent: 'center', boxShadow: 'var(--shadow)' }; return (onDelete || onEdit) ? { style: base } : TrinityReplyKit.dotsProps(true, 30, base); })()}><Icon name="dots" size={15} /></button>
         {/* drops straight from the ⋯ — top: 24 (just under the button) and its NEAR edge pinned to the side
             the dots actually sit on (the bubble's inner edge: left:'100%' for the other person, right:'100%'
             for mine), growing inward and clamped back on-screen in both axes by clampMenuIntoView — see the
@@ -3077,6 +3163,9 @@ function DMSwipe({ mine, onReply, onDelete, menuOpen, onOpenMenu, children }) {
                 tombstones the sender's OWN copy (NIP-09, self-authorship enforced) and it is durable for the
                 sender, but the recipient already received and decrypted it and our thread/inbox subs do not
                 request kind-5 — so the wording promises "for you", never "for everyone". */}
+            {onEdit ? <button onClick={onEdit} style={{ display: 'flex', alignItems: 'center', gap: 8, border: 'none', background: 'none', cursor: 'pointer',
+              padding: '8px 10px', borderRadius: 8, fontFamily: 'var(--font-ui)', fontSize: 13.5, fontWeight: 600, color: 'var(--ink)', textAlign: 'left' }}>
+              <Icon name="edit" size={15} color="var(--ink-2)" /> Edit</button> : null}
             {onDelete ? <button onClick={onDelete} style={{ display: 'flex', alignItems: 'center', gap: 8, border: 'none', background: 'none', cursor: 'pointer',
               padding: '8px 10px', borderRadius: 8, fontFamily: 'var(--font-ui)', fontSize: 13.5, fontWeight: 600, color: 'var(--clay)', textAlign: 'left' }}>
               <Icon name="trash" size={15} color="var(--clay)" /> Delete</button> : null}
@@ -3197,6 +3286,7 @@ function DMThread({ peer, open, onClose, ctx, docked }) {
   const [draft, setDraft] = useC('');
   const [rxFor, setRxFor] = useC('');
   const [dmReply, setDmReply] = useC(null);   // the message being answered, or null — mirrors group rooms
+  const [dmEditing, setDmEditing] = useC(null);   // the OWN message being edited ({ id, text }) or null: the composer is then in edit mode
   const [dmMenuFor, setDmMenuFor] = useC(null);   // which message has its three-dots menu open — mirrors `menuFor` in ChatRoom
   // TAP OFF TO CLOSE (owner 2026-10-15), same as the group room above and the console. The reactions picker
   // trigger is the bubble itself (data-dm-rx on the bubble AND the picker); the ⋯ menu lives in DMSwipe
@@ -3221,7 +3311,7 @@ function DMThread({ peer, open, onClose, ctx, docked }) {
   // reconnect (connTick) starts clean and the reloaded thread carries nothing stale from the last conversation.
   const dmRetainRef = useCR({});
   useCE(() => {
-    setMsgs([]); setDraft(''); dmRetainRef.current = {};
+    setMsgs([]); setDraft(''); setDmEditing(null); dmRetainRef.current = {};
     if (!peer || !FS || !FS.subscribeThread) return;
     if (FS.requestProfiles) FS.requestProfiles([peer]);
     return FS.subscribeThread(peer, (m) => setMsgs(prev => {
@@ -3264,9 +3354,26 @@ function DMThread({ peer, open, onClose, ctx, docked }) {
   // will never accept a message between a child and an adult who is not cleared for youth work, and telling
   // that member "no signal" is a lie they would wait on for ever. dmFailWording was written for exactly this
   // and, until now, nothing in the DM thread ever called it.
+  // SEND AN EDIT of one of my own DMs: the words replace that bubble in place via editDM (the unchanged sendDM underneath), never
+  // a new message. Unchanged text sends nothing. A refusal puts the words back, still in edit mode.
+  const submitDmEdit = (text) => {
+    const ed = dmEditing; if (!ed) return;
+    setDmEditing(null); setDraft('');
+    if (text === String(ed.text || '').trim()) return;
+    Promise.resolve(FS.editDM(peer, ed.cid || ed.id, text)).then(evt => {
+      if (!evt || evt._refused === 'queue-full' || evt._refused === 'failed-full' || evt._refused === 'empty') {
+        setDmEditing(ed); setDraft(d => d || text);
+        if (ctx && ctx.toast) ctx.toast(evt && evt._refused && evt._refused !== 'empty' ? dmFailWording(evt) : 'Couldn’t send that edit — your words are still here. Try again in a moment.');
+        return;
+      }
+      if (evt._refused && ctx && ctx.toast) ctx.toast(dmFailWording(evt));
+      else setMsgs(prev => prev.map(x => x.id === ed.id ? { ...x, content: text, edited: true } : x));   // show it at once; the engine's own fold re-emits the same text
+    }).catch(() => {});
+  };
   const send = () => {
     if (!draft.trim() || !FS || !allowDM) return;
     const text = draft.trim();
+    if (dmEditing) { submitDmEdit(text); return; }
     Promise.resolve(FS.sendDM(peer, text, dmReply))
       .then(evt => {
         // NULL MEANS NOTHING WAS QUEUED EITHER, and that is what makes clearing the composer unsafe here.
@@ -3323,6 +3430,7 @@ function DMThread({ peer, open, onClose, ctx, docked }) {
         </div>
         {shownMsgs.map(m => (
           <DMSwipe key={m.id} mine={m.mine} onReply={() => { setDmReply(m); setDmMenuFor(null); }}
+            onEdit={chatCanEdit(m, null, !!(FS && FS.editDM)) ? () => { setDmMenuFor(null); setDmReply(null); setDmEditing({ id: m.id, cid: m.cid, text: m.content }); setDraft(m.content); } : null}
             onDelete={m.mine && FS && FS.deleteOwnDM ? () => {
               setDmMenuFor(null);
               // v1 is "delete for you" (owner 2026-10-28): removed from this device now, and a best-effort NIP-09
@@ -3377,6 +3485,7 @@ function DMThread({ peer, open, onClose, ctx, docked }) {
                 safe now, but the member is told they went. Mirrors the group bubble's footer above; the two
                 should be read together and changed together. Owner's decision, 2026-08-26: "queue and retry,
                 but show it." */}
+            {m.edited && !m._pending && !m._failed ? <span style={{ fontSize: 11, color: 'var(--ink-3)', margin: '3px 4px 0' }}>edited</span> : null}
             {m.mine && (m._failed || m._pending) ? (m._failed ? (
               <span style={{ fontSize: 11, color: 'var(--clay-ink)', margin: '3px 4px 0', display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 {/* A message the relay REFUSED BY POLICY will never be accepted, so it says so — in the words
@@ -3412,6 +3521,7 @@ function DMThread({ peer, open, onClose, ctx, docked }) {
         ))}
       </div>
       {/* the message being answered, above the composer — the same affordance a group room shows */}
+      {dmEditing ? <ChatEditBar onCancel={() => { setDmEditing(null); setDraft(''); }} /> : null}
       {dmReply ? TrinityReplyKit.bar({ variant: 'dm', who: dmReply.mine ? 'yourself' : d.handle, text: dmReply.content, onCancel: () => setDmReply(null) }) : null}
       {allowDM ? (
         <div style={{ padding: '8px 12px 14px', borderTop: '1px solid var(--line)', background: 'var(--surface)' }}>

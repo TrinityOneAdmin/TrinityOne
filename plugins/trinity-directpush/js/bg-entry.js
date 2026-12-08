@@ -113,10 +113,15 @@ function parseBlocked(doc) {
 //   * ONE message arrives as a kind-4 (carrying ['cid', rumorId]) AND a 1059 (rumor id): they share sender:cid and count ONCE.
 //     A kind-4 without a cid keys on its own id (an old client's message has no twin).
 //   * `bl` null (blocklist doc unparseable) fails CLOSED: nothing counts. Same rule the kind-4 / group path always had.
+//   * AN EDIT OF A SENT DM IS NOT A NEW MESSAGE (owner 2026-12-08: an edit must not wake or ping). It rides the same two legs as a
+//     message, with `ed:<cid>` in the envelope. `edit` = { body(rumorContent) -> truthy when that envelope is an edit,
+//     k4: Set of kind-4 event ids already found (by the async pre-pass in __dpStart) to carry an edit }. A wrap whose rumor is
+//     an edit, and a kind-4 in that set, are dropped here — so neither leg counts, whichever of the two arrives. `edit` omitted =
+//     nothing is treated as an edit (the old behaviour).
 // Not done: delete tombstones. A message deleted before this run still wakes the phone (the foreground app drops it on open).
-function selectCountable(events, bl, unwrap, me) {
+function selectCountable(events, bl, unwrap, me, edit) {
   const out = []; const keys = new Set();
-  const stats = { droppedBlocked: 0, wrapsUndecryptable: 0, wrapsNotAMessage: 0, deduped: 0 };
+  const stats = { droppedBlocked: 0, wrapsUndecryptable: 0, wrapsNotAMessage: 0, deduped: 0, edits: 0 };
   const myHex = String(me || '').toLowerCase();
   for (const e of events || []) {
     if (bl === null) { stats.droppedBlocked++; continue; }
@@ -126,9 +131,11 @@ function selectCountable(events, bl, unwrap, me) {
       if (!u || !u.rumor || !u.seal) { stats.wrapsUndecryptable++; continue; }
       const r = u.rumor;
       if (r.kind !== 14 || String(r.pubkey || '').toLowerCase() === myHex) { stats.wrapsNotAMessage++; continue; }
+      if (edit && edit.body) { let isEd = false; try { isEd = !!edit.body(r.content); } catch (x) { isEd = false; } if (isEd) { stats.edits++; continue; } }   // an edit: never a notification
       cid = r.id;
       item = { id: e.id, kind: WRAP_KIND, pubkey: r.pubkey, created_at: r.created_at, tags: e.tags, cid };
     } else if (e.kind === DM_KIND) {
+      if (edit && edit.k4 && edit.k4.has(e.id)) { stats.edits++; continue; }   // the kind-4 leg of an edit
       cid = ((e.tags || []).find((t) => t[0] === 'cid') || [])[1] || e.id;
     }
     if (bl.has(String(item.pubkey || '').toLowerCase())) { stats.droppedBlocked++; continue; }
@@ -272,7 +279,10 @@ window.__dpStart = async function (mnemonic, opts) {
     // Drop anything authored by a blocked sender (DMs and group chat alike). The blocklist arrives in the same stream, in any
     // order, so it is applied AFTER collection. No doc at all = nobody blocked; a doc we cannot parse fails CLOSED (count nothing).
     const bl = parseBlocked(blockDoc);
-    const sel = selectCountable([...seen.values()], bl, (w) => F._unwrapDM(w), pub);
+    // An edit of a DM must not wake the phone: find the kind-4 legs that carry one (the wrap legs are recognised inside selectCountable).
+    const k4Edits = new Set();
+    for (const e of seen.values()) { if (e.kind === DM_KIND && e.pubkey !== pub) { try { if (F._dmEditOf && await F._dmEditOf(e)) k4Edits.add(e.id); } catch (x) {} } }
+    const sel = selectCountable([...seen.values()], bl, (w) => F._unwrapDM(w), pub, { body: (c) => { try { return !!F._dmUnwrap(c).edit; } catch (x) { return false; } }, k4: k4Edits });
     const evs = sel.evs; const droppedBlocked = sel.stats.droppedBlocked;
     const newer = evs.filter((e) => e.created_at > since);
     const authProblem = stats.closed.some((r) => /auth|restricted|blocked/i.test(r));

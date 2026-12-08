@@ -1067,6 +1067,23 @@ function _chatCardClean(x) {
 
 const NET = 'trinityone';                       // network-wide tag
 
+// ── EDITING A SENT MESSAGE ───────────────────────────────────────────────────────────────────────────────────────────
+// KIND_EDIT = 1971: the AUTHOR rewrites their own already-sent GROUP chat line, in place. A regular, stored kind outside
+// [0,1,4,5,7,1059,30078] and outside the [1,5] an older build subscribes to, so an old client never fetches it and keeps
+// showing the original (no second bubble). Tags: ['e', origId], ['t', NET], ['t', groupId], ['p', churchPub] (+ ['enc','1']
+// in a sealed room); content = the new text. Must equal KIND_EDIT in scripts/gateway.mjs and src/steward.src.js.
+// A DIRECT-MESSAGE edit is not a new kind: it is an ordinary DM whose v:1 envelope carries `ed:<origCid>` (see _dmWrap).
+//
+// THE READ SIDE IS TWO STEPS, written INLINE in subscribeThread (editFold / editFor) because tests lift that function alone
+// and a module-level helper would be a missing name there (the same rule as _decEvt); the renderer (chatFoldEdit /
+// chatApplyEditTo in app/screens-chat.jsx) and the steward console carry their own copies of the same two steps:
+//   fold   STASH the newest edit per origId. NO author test here: the edit may arrive BEFORE the message it edits, when the
+//          target's author is not yet known. The stash carries the edit's author.
+//   for    at APPLY time (the target is in hand) return the winning edit whose author IS the target's author; an edit by
+//          anybody else is the forgery and is ignored.
+// Newest wins; ties break on the larger event id, so any arrival order gives the same text.
+const KIND_EDIT = 1971;
+
 // ── scheduled release (steward drip): a doc with a future `publishAt` (unix sec) is withheld from
 // members until that time. The relay has no "publish later", so the gate is client-side: hide future
 // items, and arm a one-shot timer to re-emit the moment the soonest one becomes due (so an open app
@@ -4310,7 +4327,8 @@ function _failedFull() { return _failedCount() >= FAILED_MAX; }
 // relay holds for ever (e.g. a peer with no NIP-42 yet) would otherwise inflate it and slow every OTHER queued item.
 function _outboxMineCount() { let n = 0; for (const o of _outbox) if (_mine(o) && !o.wrap) n++; return n; }
 // What the member is told is waiting: one per message, so the wrap legs (copies of a message already counted) are left out.
-function _outboxMineMsgCount() { let n = 0; for (const o of _outbox) if (_mine(o) && !o.wrap) n++; return n; }
+// An EDIT (edit:true) is not a message waiting to send — it rewrites one already sent — so it is not counted here; _outboxFull still counts it toward the queue bound.
+function _outboxMineMsgCount() { let n = 0; for (const o of _outbox) if (_mine(o) && !o.wrap && !o.edit) n++; return n; }
 // THE CHURCH A QUEUED ITEM BELONGS TO, so its relays are worked out when it is SENT, not when it was queued
 // (stress batch 3, 1a/2a/3). A join or leave names it; a group post queued by this build carries `cp`; one queued
 // by an older build carries only its frozen `relays`, and its church is read back from the event's first `p` tag
@@ -6713,6 +6731,47 @@ window.Fellowship = {
     }
     return evt;
   },
+  // EDIT one of MY OWN already-sent group messages, in place (KIND_EDIT — see the EDITING block beside NET). Text only. It never
+  // creates a bubble: readers fold it onto the message named by ['e', origId], newest edit wins, and only if the edit's author
+  // is the message's author. Sealed under the room's CURRENT key exactly as publishMessage seals (so an edit in an encrypted
+  // room is ciphertext on the relay); refused, never sent in clear, when the room wants encryption and this phone has no key.
+  // opts.encrypted = what the screen knows (as publishMessage); opts.privateRoom = the room is invite-only/team: an UNSEALED
+  // private room is refused ('private-unencrypted'), because a relay older than the 2026-07-29 read-gate inversion would serve
+  // an unknown kind's plaintext to non-members (plan risk R2). Queued first (edit:true: never drawn as a pending bubble).
+  async editMessage(groupId, origId, newText, opts = {}) {
+    if (!sk) await window.Fellowship.ready;
+    const text = typeof newText === 'string' ? newText.trim() : '';
+    if (!groupId || !origId || !text) return { _refused: 'empty' };
+    const cp = window.Fellowship.churchPub;
+    const churchTag = cp ? [['p', cp]] : [];
+    const gkey = (_gkeys[_gkKey(cp, groupId)] || [])[0];
+    const wantsEnc = _wantsEncrypted(groupId, opts.encrypted);
+    if (wantsEnc && !gkey) return { _refused: 'nokey' };
+    if (opts.privateRoom && !gkey) return { _refused: 'private-unencrypted' };
+    if (cp && _leavingFor(cp)) return { _refused: 'leaving' };
+    if (_outboxFull()) return { _refused: 'queue-full' };
+    if (_failedFull()) return { _refused: 'failed-full' };
+    let body = text, encTag = [];
+    if (gkey) {
+      try { body = nip44e(text, gkey); encTag = [['enc', '1']]; }
+      catch (e) { if (wantsEnc || opts.privateRoom) return { _refused: 'sealfailed' }; }
+    }
+    const evt = finalizeEvent({
+      kind: KIND_EDIT, created_at: Math.floor(Date.now() / 1000),
+      tags: [['e', origId], ['t', NET], ['t', groupId], ...churchTag, ...encTag], content: body,
+    }, sk);
+    _outbox.push({ evt, groupId, cp: cp || '', edit: true, at: Math.floor(Date.now() / 1000), tries: 0, relays: [] });
+    _outboxSave();
+    try {
+      await _publishBounded(publishSetFor(cp), evt);
+      evt._delivered = true;
+      _outbox = _outbox.filter(o => o.evt.id !== evt.id); _outboxSave();
+    } catch (e) {
+      console.warn('[fellowship] edit publish failed — queued for retry', e);
+      evt._delivered = false;
+    }
+    return evt;
+  },
   // the queue, for the UI: pending messages for one group (oldest first), and a change subscription
   // Is this church's join announce still waiting to send? The pending screen used to say "has been sent" in
   // the past tense with the publish result discarded, which is the one claim it could not make.
@@ -6766,15 +6825,15 @@ window.Fellowship = {
     return true;
   },
   outboxFor(groupId) { return [
-    ..._outbox.filter(o => o.groupId === groupId && _mine(o)).map(o => ({ ...o.evt, _pending: true, _tries: o.tries || 0 })),
-    ..._outboxFailed.filter(o => o.groupId === groupId && _mine(o)).map(o => ({ ...o.evt, _failed: true, _reason: o.lastError || '' })),
-  ]; },
+    ..._outbox.filter(o => o.groupId === groupId && !o.edit && _mine(o)).map(o => ({ ...o.evt, _pending: true, _tries: o.tries || 0 })),
+    ..._outboxFailed.filter(o => o.groupId === groupId && !o.edit && _mine(o)).map(o => ({ ...o.evt, _failed: true, _reason: o.lastError || '' })),
+  ]; },   // an EDIT (edit:true) is never drawn as its own pending bubble: it rewrites an existing one
   // The DM thread's equivalent of outboxFor(groupId). A private conversation is keyed by the PEER, not by a
   // group id, so without this the queue exists and the member still stares at an empty thread — the same
   // silence with extra steps. Same shape as outboxFor so the screen can share one rendering path.
   outboxForPeer(peerPub) { const p = toPub(peerPub) || peerPub; return [
-    ..._outbox.filter(o => o.peer === p && !o.wrap && _mine(o)).map(o => ({ ...o.evt, _pending: true, _tries: o.tries || 0 })),
-    ..._outboxFailed.filter(o => o.peer === p && _mine(o)).map(o => ({ ...o.evt, _failed: true, _reason: o.lastError || '', _permanent: !!o.permanent })),
+    ..._outbox.filter(o => o.peer === p && !o.wrap && !o.edit && _mine(o)).map(o => ({ ...o.evt, _pending: true, _tries: o.tries || 0 })),
+    ..._outboxFailed.filter(o => o.peer === p && !o.edit && _mine(o)).map(o => ({ ...o.evt, _failed: true, _reason: o.lastError || '', _permanent: !!o.permanent })),
   ]; },
   dmPlaintextOf(id) { return _dmPlain.get(id) || ''; },
   outboxCount() { return _outboxMineMsgCount(); },   // this identity's (another's parked entries are not theirs to wait on)
@@ -6817,15 +6876,17 @@ window.Fellowship = {
     const cx = meta && meta.careOffer;   // care offer: self-contained here (no helper) so a test can lift this function alone
     const co = cx && cx.needId && /^\d{4}-\d{2}-\d{2}$/.test(String(cx.isoDate || '')) ? { n: String(cx.needId).slice(0, 64), d: String(cx.isoDate) } : null;
     const kx = meta && meta.card;
+    const ed = meta && meta.editOf ? String(meta.editOf).slice(0, 64) : '';   // an EDIT of the DM whose cid this is: `t` is the NEW text
     let cd = null;
     if (kx && typeof kx === 'object' && !Array.isArray(kx) && (kx.type === 'verse' || kx.type === 'commentary')) {
       cd = { type: kx.type };
       for (const [k, n] of [['ref', 120], ['text', 4000], ['version', 40], ['source', 120], ['credit', 1000]]) { const v = typeof kx[k] === 'string' ? kx[k].replace(/[\u200B\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g, '') : ''; if (v && v.length <= n) cd[k] = v; }   // bidi/zero-width stripped, as _chatCardClean
       if (!cd.text) cd = null;
     }
-    if (!hasR && !nr && !ev && !co && !cd) return text;
+    if (!hasR && !nr && !ev && !co && !cd && !ed) return text;
     try {
       const o = { v: 1, t: String(text) };
+      if (ed) o.ed = ed;
       if (hasR) o.r = String(replyTo.id).slice(0, 64);
       if (nr) o.nr = 1;
       if (ev) o.ev = ev;
@@ -6846,12 +6907,15 @@ window.Fellowship = {
           for (const [k, n] of [['ref', 120], ['text', 4000], ['version', 40], ['source', 120], ['credit', 1000]]) { const v = typeof kx[k] === 'string' ? kx[k].replace(/[\u200B\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g, '') : ''; if (v && v.length <= n) card[k] = v; }   // bidi/zero-width stripped, as _chatCardClean
           if (!card.text) card = null;
         }
-        return { text: o.t, replyTo: o.r || null, noReply: o.nr === 1, eventId: o.ev || null, careOffer: o.co && o.co.n && /^\d{4}-\d{2}-\d{2}$/.test(String(o.co.d || '')) ? { needId: String(o.co.n).slice(0, 64), isoDate: String(o.co.d) } : null, ...(card ? { card } : {}) };
+        return { text: o.t, replyTo: o.r || null, noReply: o.nr === 1, eventId: o.ev || null, careOffer: o.co && o.co.n && /^\d{4}-\d{2}-\d{2}$/.test(String(o.co.d || '')) ? { needId: String(o.co.n).slice(0, 64), isoDate: String(o.co.d) } : null, ...(card ? { card } : {}), ...(typeof o.ed === 'string' && o.ed ? { edit: o.ed.slice(0, 64) } : {}) };
       }
     } catch (e) {}
     return { text: body, replyTo: null, noReply: false, eventId: null, careOffer: null };
   },
   _unwrapDM(wrap) { return _unwrapDM(sk, wrap); },
+  // Is this kind-4 (from another member) an EDIT of an earlier DM? -> the cid it edits, else null. For the background notification reader, which
+  // must not wake the phone for an edit (owner 2026-12-08). Decrypts with this identity's key; never throws.
+  async _dmEditOf(e) { try { return window.Fellowship._dmUnwrap(await _dmDecrypt(sk, e.pubkey, e.content)).edit || null; } catch (err) { return null; } },
   async sendDM(peerPub, content, replyTo, meta) {
     if (!sk) await window.Fellowship.ready;
     if (_outboxFull()) return { _refused: 'queue-full' };   // see publishMessage: refuse the new one, never drop an old one
@@ -6878,7 +6942,7 @@ window.Fellowship = {
     // going to be written to a relay, and the plaintext never leaves memory. The sender can still read their
     // own pending message because the conversation key is symmetric, so a "waiting to send" bubble can show
     // the real words without ever persisting them.
-    _outbox.push({ evt, groupId: null, peer: peerPub, at: Math.floor(Date.now() / 1000), tries: 0, relays: dmSendRelays(peerPub) });
+    _outbox.push({ evt, groupId: null, peer: peerPub, ...(meta && meta.editOf ? { edit: true } : {}), at: Math.floor(Date.now() / 1000), tries: 0, relays: dmSendRelays(peerPub) });   // edit:true — an edit is never drawn as its own pending bubble
     // THE GIFT-WRAP LEGS ARE QUEUED WITH IT — built ONCE here (a retry republishes these exact events: a re-wrap would
     // be a new id and a new key, and break the sender's own dedup) and persisted in the same save as the kind-4, so a
     // message composed offline keeps all three legs across a restart. They are flagged `wrap` (not counted, not drawn,
@@ -6887,7 +6951,7 @@ window.Fellowship = {
     try {
       for (const r of (peerPub === pub ? [pub] : [peerPub, pub])) {
         const w = _nip59Wrap(_nip59Seal(rumor, sk, r), r);
-        _outbox.push({ evt: w, groupId: null, peer: peerPub, wrap: true, owner: pub, twin: evt.id, at: Math.floor(Date.now() / 1000), tries: 0, relays: dmSendRelays(peerPub) });
+        _outbox.push({ evt: w, groupId: null, peer: peerPub, wrap: true, ...(meta && meta.editOf ? { edit: true } : {}), owner: pub, twin: evt.id, at: Math.floor(Date.now() / 1000), tries: 0, relays: dmSendRelays(peerPub) });
       }
     } catch (e) { console.warn('[fellowship] gift-wrap build failed (kind-4 unaffected)', e); }
     _dmIdxNote(rumor.id, evt.id);
@@ -6927,6 +6991,18 @@ window.Fellowship = {
     Object.defineProperty(evt, '_wraps', { value: _outboxFlush(o => o.wrap && o.twin === evt.id).catch(() => {}), enumerable: false });
     return evt;
   },
+  // EDIT one of MY OWN already-sent DMs, in place. NOT a new transport: an ordinary DM through the UNCHANGED sendDM (so it
+  // double-sends a cleartext kind-4 + two NIP-17 wraps, dedups on its own new ['cid'], goes through the same safeguarding gates
+  // — a minor's edit can no more enter a gift-wrap than the original could — and survives offline in the same outbox), whose
+  // v:1 envelope carries `ed:<cid of the message edited>` and whose `t` is the NEW text. Readers fold it onto the original
+  // bubble instead of drawing one. msgId is whatever the screen holds (rumor id or kind-4 id), resolved through _dmIndex.
+  async editDM(peerPub, msgId, newText) {
+    const text = typeof newText === 'string' ? newText.trim() : '';
+    if (!peerPub || !msgId || !text) return { _refused: 'empty' };
+    const ix = _dmIndex.get(msgId) || null;
+    const cid = (ix && ix.cid) || msgId;
+    return window.Fellowship.sendDM(peerPub, text, null, { editOf: cid });
+  },
   // a 1:1 thread with one peer; onMsg({ id, mine, content, ts, pubkey, reactions, myReaction }).
   // kind-7 reactions on either side are folded in and re-emitted against their target message.
   subscribeThread(peerPub, onMsg) {
@@ -6940,14 +7016,40 @@ window.Fellowship = {
     // message is reachable by all of its ids, so a reaction lands on it whichever leg rendered it, and whichever
     // arrived first. Per reactor the NEWEST wins across ids (a retraction is a reaction with e = '').
     const keysOf = (m) => [m.id, m.cid, m.kind4Id, m.cid && k4ByCid.get(m.cid)].filter(Boolean);
-    const push = (m) => {
-      if (_dmDeletedHas(m.cid, m.id, m.kind4Id)) return;   // deleted here: neither leg may be drawn again (a reaction must not resurrect it)
+    // EDITS: stashed by the cid of the message they edit, WITHOUT an author test (the edit can arrive before its message);
+    // the forgery guard runs in push() below, once the message — and so its author — is in hand. See editFold / editFor in this function.
+    const edits = new Map();
+    const editFold = (origId, ed) => {   // STASH: newest per origId, no author test (see the EDITING block above KIND_EDIT's use)
+      if (!origId || !ed || typeof ed.text !== 'string' || !ed.author) return false;
+      const prev = edits.get(origId);
+      if (prev && (prev.ts > ed.ts || (prev.ts === ed.ts && prev.id >= ed.id))) return false;
+      edits.set(origId, { text: ed.text, ts: ed.ts, id: ed.id, author: ed.author });
+      return true;
+    };
+    const editFor = (keys, authorPub) => {   // APPLY: the forgery guard — only the message's own author may rewrite it
+      let best = null;
+      for (const k of keys) {
+        const ed = edits.get(k);
+        if (!ed || ed.author !== authorPub) continue;
+        if (!best || ed.ts > best.ts || (ed.ts === best.ts && ed.id > best.id)) best = ed;
+      }
+      return best;
+    };
+    const push = (m0) => {
+      if (_dmDeletedHas(m0.cid, m0.id, m0.kind4Id)) return;   // deleted here: neither leg may be drawn again (a reaction must not resurrect it, and nor may an edit)
+      // APPLY a stashed edit — EVERY message emission passes through here, so a message that arrives AFTER its edit still folds.
+      const ed = editFor(keysOf(m0), m0.pubkey);
+      const m = ed ? { ...m0, content: ed.text, edited: true } : m0;
       const per = new Map();
       for (const k of keysOf(m)) { const r = rx.get(k); if (r) for (const [who, v] of r) { const c = per.get(who); if (!c || v.t >= c.t) per.set(who, v); } }
       const reactions = [...per.values()].map(v => v.e).filter(Boolean); const mine = per.get(pub);
       try { onMsg({ ...m, reactions, myReaction: mine ? mine.e || '' : '' }); } catch (err) {}
     };
     const cids = new Set();          // sender:cid — the kind-4 and the 1059 of ONE message share it; render the first to arrive
+    const foldEdit = (origId, ed) => {   // an edit is never a bubble: stash it, then re-emit the message it names if that message is here
+      if (!origId || _dmDeletedHas(origId)) return;
+      if (editFold(origId, ed)) { const msg = alias.get(origId); if (msg) push(msg); }
+    };
     const foldRx = (tid, who, emoji, t) => {
       let m = rx.get(tid); if (!m) { m = new Map(); rx.set(tid, m); }
       const cur = m.get(who); if (!cur || t >= cur.t) m.set(who, { e: (emoji === '-' || emoji === '') ? '' : emoji, t });
@@ -6967,8 +7069,9 @@ window.Fellowship = {
       }
       if (_dmDeletedHas(r.id)) return;   // deleted here: the self-wrap persists on the relay and must not bring it back
       const mine = r.pubkey === pub;
-      if (!mine && window.Fellowship._dmSeen) window.Fellowship._dmSeen({ created_at: r.created_at });   // cursor advances on the REAL time, not the wrap's randomised one
       const un = window.Fellowship._dmUnwrap(r.content);
+      if (un.edit) { foldEdit(un.edit, { text: un.text, ts: r.created_at, id: r.id, author: r.pubkey }); return; }   // an edit: no bubble, and it does not count as something new to read
+      if (!mine && window.Fellowship._dmSeen) window.Fellowship._dmSeen({ created_at: r.created_at });   // cursor advances on the REAL time, not the wrap's randomised one
       const idx = _dmIdxNote(r.id, null);
       const m = { id: r.id, cid: r.id, kind4Id: idx.kind4Id || k4ByCid.get(r.id) || null, mine, content: un.text, replyTo: un.replyTo, noReply: !!un.noReply, eventId: un.eventId || null, careOffer: un.careOffer || null, card: un.card || null, ts: r.created_at, pubkey: r.pubkey };
       msgs.set(m.id, m); for (const x of keysOf(m)) alias.set(x, m); push(m);
@@ -6987,9 +7090,10 @@ window.Fellowship = {
         }
         cids.add(k);
       }
-      if (!mine && window.Fellowship._dmSeen) window.Fellowship._dmSeen(e);   // B6: an incoming DM the foreground app now holds advances the DM-seen marker
       let content = ''; try { content = await _dmDecrypt(sk, peerPub, e.content); } catch (err) { content = '🔒 (could not decrypt)'; }
       const un = window.Fellowship._dmUnwrap(content);
+      if (un.edit) { foldEdit(un.edit, { text: un.text, ts: e.created_at, id: cid || e.id, author: e.pubkey }); return; }   // an edit: no bubble (and no unread-marker advance)
+      if (!mine && window.Fellowship._dmSeen) window.Fellowship._dmSeen(e);   // B6: an incoming DM the foreground app now holds advances the DM-seen marker
       const m = { id: e.id, cid: cid || e.id, kind4Id: e.id, mine, content: un.text, replyTo: un.replyTo, noReply: !!un.noReply, eventId: un.eventId || null, careOffer: un.careOffer || null, card: un.card || null, ts: e.created_at, pubkey: e.pubkey };
       msgs.set(e.id, m); for (const x of keysOf(m)) alias.set(x, m); push(m);
     };
@@ -7054,6 +7158,8 @@ window.Fellowship = {
       if (!(r.pubkey === pub ? !!to : to === pub)) return;   // not between me and somebody
       if (!(await _wrapSenderAllowed(r.pubkey))) return;   // the sender is blocked (the relay could not tell): no inbox row, no cursor advance
       if (_dmDeletedHas(r.id)) return;   // deleted here: the self-wrap persists on the relay
+      let _un = null; try { _un = window.Fellowship._dmUnwrap(r.content); } catch (err) {}
+      if (_un && _un.edit) return;   // an EDIT is not a new conversation event: no inbox row, no preview, no lastTs bump (so no unread dot)
       if (r.pubkey !== pub && window.Fellowship._dmSeen) window.Fellowship._dmSeen({ created_at: r.created_at });
       const peer = r.pubkey === pub ? to : r.pubkey;
       const prev = byPeer.get(peer);
@@ -7070,7 +7176,8 @@ window.Fellowship = {
       if (_dmDeletedHas((e.tags.find(t => t[0] === 'cid') || [])[1], e.id)) return;   // deleted here
       const prev = byPeer.get(peer);
       if (prev && prev.lastTs >= e.created_at) return;
-      let preview = ''; try { preview = window.Fellowship._dmUnwrap(await _dmDecrypt(sk, peer, e.content)).text; } catch (err) { preview = '🔒'; }
+      let preview = '', _isEdit = false; try { const _un = window.Fellowship._dmUnwrap(await _dmDecrypt(sk, peer, e.content)); preview = _un.text; _isEdit = !!_un.edit; } catch (err) { preview = '🔒'; }
+      if (_isEdit) return;   // an EDIT is not a new conversation event: no inbox row, no preview, no lastTs bump (so no unread dot)
       byPeer.set(peer, { peer, lastTs: e.created_at, preview: (e.pubkey === pub ? 'You: ' : '') + preview });
       emit();
     };
@@ -7149,7 +7256,7 @@ window.Fellowship = {
 
   // live subscription to a group's messages; returns an unsubscribe fn
   subscribeGroup(groupId, onEvent) {
-    const sub = pool.subscribeMany(groupReadRelays(window.Fellowship.churchPub), [{ kinds: [1, 5], '#t': [groupId], limit: 200 }], {
+    const sub = pool.subscribeMany(groupReadRelays(window.Fellowship.churchPub), [{ kinds: [1, 5, KIND_EDIT], '#t': [groupId], limit: 200 }], {
       onevent(e) {
         // belt-and-suspenders: only deliver events actually tagged for this group
         if (!e.tags.some(t => t[0] === 't' && t[1] === groupId)) return;

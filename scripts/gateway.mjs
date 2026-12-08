@@ -4461,6 +4461,12 @@ const gidOf = (e) => { const t = (e.tags || []).find(t => t[0] === 't' && t[1] !
 // retracts more than a handful of messages in one event, and the cap is per EVENT, so a real bulk delete just
 // sends more of them.
 const MAX_DELETE_TAGS = 64;
+// KIND_EDIT (1971): the AUTHOR rewrites their own already-sent group chat line. A regular, stored kind outside
+// [0,1,4,5,7,1059,30078] and outside anything an older client subscribes to ([1,5]), so an old build never fetches it and
+// keeps showing the original. accept() runs it through the kind-1 group write gate AND refuses an edit whose ['e'] target is
+// held under a different author; canRead() runs it through the kind-1 group read gate (groupReadOk). Must equal KIND_EDIT in
+// src/fellowship.src.js and src/steward.src.js.
+const KIND_EDIT = 1971;
 function applyDeletions(evt) {
   let n = 0;
   for (const t of (evt.tags || [])) {
@@ -6367,7 +6373,16 @@ function accept(e, authed = null) {
     if (store.countDocsByAuthor(e.pubkey, MEMBER_DOC_CAP_STEMS) >= MEMBER_DOC_CAP) { _lastRefusalDocCap = true; return false; }
     return true;
   }
-  if (k === 1) {   // chat
+  if (k === 1 || k === KIND_EDIT) {   // chat (and an author's edit of a chat line — same write gate)
+    if (k === KIND_EDIT) {
+      // AUTHORSHIP, like applyDeletion's: an edit names its target in ['e']. Exactly one target, and if this relay holds
+      // that row it must be the editor's own. (A target this relay has not seen is let through on the group gate below;
+      // the client re-checks author==target author at apply time, so a forged edit still cannot rewrite anyone.)
+      const _et = (e.tags || []).filter(t => t[0] === 'e' && t[1]);
+      if (_et.length !== 1) return false;
+      const _ta = store.authorOf(_et[0][1]);
+      if (_ta && _ta !== e.pubkey) return false;
+    }
     const g = gidOf(e);
     if (g === 'net-announce') return false;   // N5a: the legacy CLEARTEXT network broadcast is retired at the door for EVERY author (network content is sealed netann now)
     // R-7: refuse new posts into a deleted group. The dialog says "won't be shown", and without this the
@@ -7476,7 +7491,7 @@ function canRead(e, authed) {
   // explicit rule there and reaches its `return isMember` tail, so refusing unknown kinds on WRITE would stop
   // members deleting their own messages. Storing a kind nobody serves costs a little disk and leaks nothing;
   // the per-church ephemeral budget bounds it.
-  if (e.kind !== 1) return !!authed && authed === e.pubkey;   // default-deny — but your own events stay yours
+  if (e.kind !== 1 && e.kind !== KIND_EDIT) return !!authed && authed === e.pubkey;   // default-deny (KIND_EDIT reads exactly like a chat line, through groupReadOk below) — but your own events stay yours
   const g = gidOf(e);
   // N5a: THE LEGACY CLEARTEXT 'net-announce' BROADCAST IS RETIRED. It was a plaintext kind-1 a network key posted into a room no church
   // defined, and the unknown-group branch below served it to ANY member of ANY church on the box. Nothing is served now, to anybody
