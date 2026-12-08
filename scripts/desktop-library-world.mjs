@@ -11,11 +11,11 @@ export const vid = (n, extra = {}) => ({ id: 'abcdefghi' + String(n).padStart(2,
   published: new Date(Date.UTC(2026, 0, n)).toISOString(), thumb: 'https://i.ytimg.com/vi/abcdefghi' + String(n).padStart(2, '0') + '/hqdefault.jpg', ...extra });
 
 // opts: { gw, width, feed ({channel,videos} | null = no channel), sermons ([]), keep (extra page script run before the Library opens) }
-export async function bootLibrary({ gw, width = 1440, feed = null, sermons = [], pre = '' }) {
+export async function bootLibrary({ gw, width = 1440, feed = null, sermons = [], pre = '', wav = false, csp = null }) {
   const seed = await churchSeed(null);
   const key = Object.keys(seed).find(k => k === 'trinityone.followedChurches');
   if (feed) seed[key][0].channel = 'https://www.youtube.com/@desktoplib';
-  const a = await openApp({ port: gw.port, width, seed, path: '/index.html?tab=today' });
+  const a = await openApp({ port: gw.port, width, seed, path: '/index.html?tab=today', csp });
   await a.waitFor(`document.querySelector('[data-tour="tab-library"]')`, 'the sidebar');
   await a.send('Network.enable');
   await a.send('Network.setBlockedURLs', { urls: BLOCKED });
@@ -24,10 +24,21 @@ export async function bootLibrary({ gw, width = 1440, feed = null, sermons = [],
     const f = window.fetch; window.__feedCalls = 0;
     window.fetch = function (u, o) { if (String(u).includes('/feed?url=')) { window.__feedCalls++; return Promise.resolve(new Response(JSON.stringify(window.__feed), { headers: { 'content-type': 'application/json' } })); } return f.apply(this, arguments); };
     Fellowship.gatewayBase = () => location.origin;
-    Fellowship.subscribeSermons = (npub, cb) => { window.__sermonCb = cb; setTimeout(() => cb(window.__sermons), 0); return () => { if (window.__sermonCb === cb) window.__sermonCb = null; }; };
+    // several screens subscribe (Today's pinned sermon too): keep them all, and let a test deliver a new list to every one of them
+    window.__sermonCbs = new Set(); window.__sermonEmit = (l) => { window.__sermons = l; [...window.__sermonCbs].forEach(c => c(l)); };
+    Fellowship.subscribeSermons = (npub, cb) => { window.__sermonCbs.add(cb); setTimeout(() => cb(window.__sermons), 0); return () => { window.__sermonCbs.delete(cb); }; };
     // own-video playback seam: record what the overlay asks for; the download never completes (a pending promise), so nothing leaves the page
     window.__fetchCalls = [];
-    Fellowship.fetchSermon = (spec, opts) => { window.__fetchCalls.push({ sha256: spec.sha256, hosts: spec.hosts, mime: spec.mime, enc: !!spec.enc }); return new Promise(() => {}); };
+    // with wav:true an AUDIO sermon resolves to a real, decodable 30 s WAV blob (the engine plays it for real); a video stays pending
+    const mkWav = () => { const n = 8000 * 30, b = new ArrayBuffer(44 + n), v = new DataView(b), w = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+      w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 8000, true);
+      v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true);
+      for (let i = 0; i < n; i++) v.setUint8(44 + i, 128 + Math.round(20 * Math.sin(i / 8))); return URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); };
+    const WAV = ${wav ? 'true' : 'false'}; let wavUrl = null;
+    Fellowship.fetchSermon = (spec, opts) => { window.__fetchCalls.push({ sha256: spec.sha256, hosts: spec.hosts, mime: spec.mime, enc: !!spec.enc });
+      if (WAV && String(spec.mime || '').startsWith('audio')) return Promise.resolve(wavUrl || (wavUrl = mkWav())); return new Promise(() => {}); };
+    // the audio engine's latest state, for the tests that must first PROVE audio is playing
+    window.__aud = null; TrinityAudio.subscribe(s => { window.__aud = s; });
     // an external open (a "Watch on ..." button, a Rumble row) is recorded, never performed
     // every <img> the app ever adds, by its src attribute (a blocked image errors and the poster falls back, so the element is gone by the time a test looks)
     window.__imgs = []; new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType !== 1) return; [n, ...(n.querySelectorAll ? n.querySelectorAll('img') : [])].forEach(e => { if (e.tagName === 'IMG') window.__imgs.push(e.getAttribute('src')); }); }))).observe(document, { subtree: true, childList: true });

@@ -231,7 +231,11 @@ export async function startGateway() {
 }
 // `override`: { '/app/screens-read.jsx': '<source text>' } answers those requests from the given text instead of the gateway (used to run the app
 // with the BASE commit's copy of a screen: the phone guard)
-export async function openApp({ port, width = 1440, height = 900, seed = {}, path = '/index.html', mobile = false, override = null }) {
+// `csp` (optional, default off: every other caller is byte-unchanged): { get, head } each { status?, csp? } rewrites the response to the app PAGE (/index.html),
+// separately for the document GET and for a HEAD of it. `csp: string` sets the Content-Security-Policy header, `csp: null` strips it, no `csp` key leaves it;
+// `status` forces the status code. The real answer is fetched from the gateway by this process and handed to the page, so the page's CSP is the served one
+// except for what the test changed (used to prove the frame-refused fallback of the desktop Watch & Listen column).
+export async function openApp({ port, width = 1440, height = 900, seed = {}, path = '/index.html', mobile = false, override = null, csp = null }) {
   const cdp = await freePort(), prof = mkdtempSync(join(tmpdir(), 'trin-dsa-'));
   const chr = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${cdp}`, '--no-sandbox', '--disable-gpu',
     '--host-resolver-rules=MAP app.trinityone.church 127.0.0.1:9, MAP *.ts.net 127.0.0.1:9, MAP trinityone.church 127.0.0.1:9',
@@ -244,6 +248,19 @@ export async function openApp({ port, width = 1440, height = 900, seed = {}, pat
   let id = 0; const pend = new Map();
   ws.on('message', d => {
     const m = JSON.parse(d); if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); }
+    if (m.method === 'Fetch.requestPaused' && csp && new URL(m.params.request.url).pathname === '/index.html') {
+      (async () => {
+        const req = m.params.request, spec = req.method === 'HEAD' ? csp.head : csp.get;
+        if (!spec) { ws.send(JSON.stringify({ id: ++id, method: 'Fetch.continueRequest', params: { requestId: m.params.requestId } })); return; }
+        const r = await fetch(req.url, { method: req.method === 'HEAD' ? 'HEAD' : 'GET' });
+        const drop = new Set(['content-encoding', 'content-length', 'transfer-encoding', ...('csp' in spec ? ['content-security-policy'] : [])]);
+        const headers = [...r.headers].filter(([k]) => !drop.has(k.toLowerCase())).map(([name, value]) => ({ name, value }));
+        if (spec.csp) headers.push({ name: 'Content-Security-Policy', value: spec.csp });
+        const body = req.method === 'HEAD' ? '' : Buffer.from(await r.arrayBuffer()).toString('base64');
+        ws.send(JSON.stringify({ id: ++id, method: 'Fetch.fulfillRequest', params: { requestId: m.params.requestId, responseCode: spec.status || r.status, responseHeaders: headers, body } }));
+      })();
+      return;
+    }
     if (m.method === 'Fetch.requestPaused' && override) {
       const u = new URL(m.params.request.url); const body = override[u.pathname];
       if (body != null) ws.send(JSON.stringify({ id: ++id, method: 'Fetch.fulfillRequest', params: { requestId: m.params.requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'text/javascript' }, { name: 'cache-control', value: 'no-store' }], body: Buffer.from(body).toString('base64') } }));
@@ -252,7 +269,7 @@ export async function openApp({ port, width = 1440, height = 900, seed = {}, pat
   });
   const send = (method, params = {}) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
   await send('Page.enable'); await send('Runtime.enable');
-  if (override) await send('Fetch.enable', { patterns: Object.keys(override).map(p => ({ urlPattern: '*' + p + '*' })) });
+  { const patterns = [...(override ? Object.keys(override).map(p => ({ urlPattern: '*' + p + '*' })) : []), ...(csp ? [{ urlPattern: '*/index.html*' }] : [])]; if (patterns.length) await send('Fetch.enable', { patterns }); }
   const setSize = (w, h = height) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile });
   await setSize(width);
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => { try { ${Object.entries(seed).map(([k, v]) => `if (localStorage.getItem(${JSON.stringify(k)}) === null) localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(JSON.stringify(v))});`).join('')} } catch (e) {} })()` });
