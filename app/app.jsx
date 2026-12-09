@@ -270,6 +270,18 @@ function resolveStartLoc(saved, books, maxChapter, fallback) {
   const verse = Number(s.verse);
   return Number.isInteger(verse) && verse >= 1 ? { book, chap, verse } : { book, chap };
 }
+// WHEN THE ACTIVE TRANSLATION CHANGES, where should the reader open? If the book you're on exists in the target
+// translation, return null — carry the current passage so comparing translations stays on the same verse. If it
+// does NOT (a story collection, whose reserved book is >= 1001; or a partial / NT-only translation that lacks this
+// book), return where you last left off in the target (its per-version saved loc), validated + clamped to that
+// translation by resolveStartLoc, else a safe fallback (its default location if that book exists there, else its
+// first book). Pure + lifted for the keep-reading-spot test.
+function locOnVersionSwitch(loc, vbooks, savedLoc, maxChapter, defaultLoc) {
+  if (!vbooks || !vbooks.length) return null;
+  if (loc && vbooks.indexOf(loc.book) >= 0) return null;
+  const fb = (defaultLoc && vbooks.indexOf(defaultLoc.book) >= 0) ? defaultLoc : { book: vbooks[0], chap: 1 };
+  return resolveStartLoc(savedLoc, () => vbooks, maxChapter, fb);
+}
 // perf #10: merge a delivered kind-0 church profile into the church list, returning the SAME array reference when
 // nothing actually changed. The old callbacks did `cs.map(...)` unconditionally → a fresh array on every profile
 // re-delivery (incl. per-relay + reconnect), which re-ran the ~9 church-doc subscription effects keyed on `churches`
@@ -2601,8 +2613,12 @@ function App() {
     // (screens-read.jsx) set loc themselves AFTER this, so a story-ref jump into a real Bible still wins.
     setVersion: (v) => {
       Bible.setActive(v);
-      const picked = Bible.versions().find(x => x.abbr === v);
-      if (picked && picked.kind === 'story') { const bk = (Bible.books(v) || [])[0]; if (bk && (!loc || loc.book !== bk)) setLoc({ book: bk, chap: 1 }); }
+      // Keep your place when the book you're on isn't in the translation you switch to (a kids story collection, or
+      // a partial / NT-only translation): reopen THIS translation's own last spot. A null means the book exists in
+      // both, so carry the current passage (BSB John 3 -> KJV John 3). gotoRef / the "Back to story" pill set loc
+      // AFTER this, so a story-ref jump or return-to-story still wins.
+      const next = locOnVersionSwitch(loc, Bible.books(v) || [], lsGet(READ_LOC_KEY(v), null), (b) => Bible.maxChapter(b), Bible.defaultLoc && Bible.defaultLoc());
+      if (next) setLoc(next);
     },
     gotoRef: (book, chap, verse) => { setPlanRead(null); setLoc({ book, chap, verse }); setReadView('bible'); setTab('read'); },
     // A PASSAGE BOOKMARK (Library, Study panel): the range travels IN the location, like a plan day ("John 3:16-21"),

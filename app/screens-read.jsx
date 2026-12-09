@@ -2158,7 +2158,7 @@ function ReadScreen({ ctx }) {
     const real = last ? lastRealRef.current : (vers.find(v => v.kind !== 'story') || {}).abbr;
     if (!real) { ctx.toast('Add a Bible translation to open references'); return; }
     setStoryReturn({ story: version, book: loc.book, chap: loc.chap, name: collName || version });
-    ctx.setVersion(real);                       // switch active to the real Bible (does not move loc for a Bible)
+    ctx.setVersion(real);                       // switch active to the real Bible; gotoRef below runs after and sets the verse, so it wins
     ctx.gotoRef(t.book, t.chap, t.verse);       // then land on the verse
   };
   // the "Back to <collection>" pill: return to the story we left
