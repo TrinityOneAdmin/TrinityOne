@@ -814,6 +814,28 @@ window.safeImgUrl = function (v) {
     return { kind: "story", abbr: addSource(applyMeta(coll, meta)), book };
   }
 
+  // A JSON "study notes" commentary that may carry a per-entry IMAGE (e.g. a map or a diagram). It rides the
+  // existing commentary machinery (addCommentary / getComment / getCommentary / the Study panel) exactly like a
+  // MySword .cmt, but adds the same safe-image contract stories use: the image is a STRUCTURED field, validated
+  // by _safeImg at read time (in getCommentary) and rendered by a CONTROLLED <img> — NEVER injected into the
+  // sanitized `html`. sanitizeHtml still DROPs every <img> from the prose. Authoring JSON:
+  //   { id, kind:"study-notes", name, license, entries:[ { book, chap, v, vTo?, html?, image?:{src,alt} } ] }
+  function loadStudyNotes(parsed, meta){
+    const entries = Array.isArray(parsed.entries) ? parsed.entries : [];
+    const byBC = {};
+    for(const e of entries){ const b = Number(e && e.book), c = Number(e && e.chap); if(!b || !c) continue; (byBC[b + ":" + c] || (byBC[b + ":" + c] = [])).push(e); }
+    const cmt = {
+      abbr: String(parsed.id || parsed.abbr || "Notes"),
+      name: String(parsed.name || "Study Notes"),
+      kind: "comment",
+      license: String(parsed.license || ""),
+      // rows carry the RAW image; getCommentary validates it through _safeImg before the panel ever sees it.
+      getComment: (b, c) => (byBC[b + ":" + c] || []).map(e => ({ v: Number(e.v) || 0, vTo: Number(e.vTo || e.v) || 0, html: String(e.html || ""), image: (e.image && typeof e.image === "object") ? e.image : null })),
+    };
+    addCommentary(applyMeta(cmt, meta));
+    return { kind: "comment", abbr: cmt.abbr };
+  }
+
   // Returns {kind:'bible', abbr} or {kind:'dict'}.
   //
   // `preFiles` (optional): the entries of a zip, ALREADY extracted. A file a member handed us is extracted by
@@ -863,6 +885,9 @@ window.safeImgUrl = function (v) {
       // translation loader, leaving the crossref/worddef/original/dict branches below untouched.
       if(parsed && (parsed.kind === "story-collection" || (parsed.meta && parsed.meta.kind === "story-collection")) && Array.isArray(parsed.stories))
         return loadStoryCollection(parsed, meta);
+      // a study-notes commentary (file import): { kind:"study-notes", entries:[...] } — may carry per-entry maps.
+      if(parsed && (parsed.kind === "study-notes" || (parsed.meta && parsed.meta.kind === "study-notes")) && Array.isArray(parsed.entries))
+        return loadStudyNotes(parsed, meta);
       if(parsed && parsed.meta && parsed.meta.kind === "crossref" && parsed.refs && typeof parsed.refs === "object" && !Array.isArray(parsed.refs))
         return { kind: "crossref", abbr: loadCrossrefsJSON(parsed, (parsed.meta && parsed.meta.abbr) || (meta && meta.abbr)) };
     }
@@ -1638,6 +1663,10 @@ window.safeImgUrl = function (v) {
         const abbr = String(parsed.id || (parsed.meta && parsed.meta.abbr) || "STORY");
         return { kind: "story", abbr, name: String(parsed.name || (parsed.meta && parsed.meta.name) || abbr), ext: ".json", parsed };
       }
+      if(parsed && (parsed.kind === "study-notes" || (parsed.meta && parsed.meta.kind === "study-notes")) && Array.isArray(parsed.entries) && parsed.entries.length){
+        const abbr = String(parsed.id || (parsed.meta && parsed.meta.abbr) || "NOTES");
+        return { kind: "comment", abbr, name: String(parsed.name || (parsed.meta && parsed.meta.name) || abbr), ext: ".json", parsed };
+      }
       if(parsed && parsed.meta && parsed.meta.kind === "crossref" && parsed.refs && typeof parsed.refs === "object" && !Array.isArray(parsed.refs)){
         const abbr = String(parsed.meta.abbr || "TSK");
         return { kind: "crossref", abbr, name: String(parsed.meta.name || abbr), ext: ".json", parsed };
@@ -2042,7 +2071,7 @@ window.safeImgUrl = function (v) {
     // `license` rides along with the block, not fetched separately by the panel: the notice has to appear
     // WHEREVER these words appear, and one object per source is the only shape in which the panel cannot
     // draw a module's words without its credit beside them.
-    for(const abbr in commentaries){ const s = commentaries[abbr]; let rows = []; try { rows = s.getComment(b, c); } catch(e){} if(rows && rows.length) out.push({ abbr, name: s.name, kind: "module", license: s.license || "", imported: typeof urlOf !== "undefined" && String(urlOf["commentaries|" + abbr] || "").indexOf("imported/") === 0, rows }); }
+    for(const abbr in commentaries){ const s = commentaries[abbr]; let rows = []; try { rows = s.getComment(b, c); } catch(e){} if(rows && rows.length){ rows = rows.map(r => (r && r.image) ? Object.assign({}, r, { image: _safeImg(r.image, 2000000) }) : r); out.push({ abbr, name: s.name, kind: "module", license: s.license || "", imported: typeof urlOf !== "undefined" && String(urlOf["commentaries|" + abbr] || "").indexOf("imported/") === 0, rows }); } }
     const s = src(version);
     if(s && s.footnotes){ let fn = []; try { fn = s.footnotes(b, c); } catch(e){} if(fn.length) out.push({ abbr: s.abbr, name: s.name + " — footnotes", kind: "footnotes", rows: fn.map(f => ({ v: f.v, vTo: f.v, html: f.notes.map(t => "<p>" + t + "</p>").join("") })) }); }
     return out;
@@ -2112,15 +2141,24 @@ window.safeImgUrl = function (v) {
   // cap bounds bytes/base64 for a hostile import; it does NOT by itself stop a raster decode-bomb (a small image
   // decoding to a huge bitmap) — that residual is import-only + availability-only and accepted for now. The
   // reader renders the result through a CONTROLLED React <img> (never dangerouslySetInnerHTML). data: => no fetch.
-  function storyImage(version, chap){
-    const s = src(version);
-    if(!s || s.kind !== "story" || typeof s.storyImage !== "function") return null;
-    const raw = s.storyImage(chap);
+  // Shared safe-image validator for every STRUCTURED illustration field (story heroes, study-note maps, …). The
+  // image is NEVER injected into sanitized html — this validates the data: URI the engine hands a CONTROLLED
+  // React <img>. Accept ONLY a data:image/<raster> URI: window.safeImgUrl gives the data:-only guarantee (no
+  // remote fetch => no beacon, the exact thing sanitizeHtml defends), and we narrow to a raster subtype — an
+  // <img>-loaded svg is inert, but raster-only is defence-in-depth should the src ever be reused in an HTML/CSS
+  // sink. The length cap bounds bytes for a hostile import; it does NOT by itself stop a raster decode-bomb
+  // (small image, huge bitmap) — that residual is import-only + availability-only and accepted. Returns {src,alt} or null.
+  function _safeImg(raw, maxLen){
     if(!raw || typeof raw !== "object") return null;
     const safe = (typeof window.safeImgUrl === "function") ? window.safeImgUrl(String(raw.src || "")) : "";
     if(!safe || !/^data:image\/(png|jpe?g|webp|gif);/i.test(safe)) return null;  // raster data: only
-    if(safe.length > 900000) return null;                                        // ~900KB cap (bytes, not decode)
+    if(safe.length > (maxLen || 2000000)) return null;                           // bytes cap (not a decode-bomb guard)
     return { src: safe, alt: String(raw.alt || "") };
+  }
+  function storyImage(version, chap){
+    const s = src(version);
+    if(!s || s.kind !== "story" || typeof s.storyImage !== "function") return null;
+    return _safeImg(s.storyImage(chap), 2000000);
   }
 
   // ── full-text search over the active module ──

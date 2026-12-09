@@ -1858,6 +1858,12 @@ function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, read
                   {ctx && ctx.openShareSheet ? <button type="button" aria-label="Share this commentary" title="Share this commentary" onClick={() => ctx.openShareSheet({ type: 'commentary', ref: label + (b.v ? ':' + b.v + (b.vTo && b.vTo > b.v ? '-' + b.vTo : '') : ''), source: srcBlk.name || srcBlk.abbr || '', text: commentaryPlainText(window.sanitizeHtml(b.html)), license: srcBlk.license || '', credit: commentaryInAppCredit(srcBlk.abbr, srcBlk.license, srcBlk.imported), warnLicence: commentaryLicenceWarns(srcBlk.license, srcBlk.imported) })} style={{ width: 44, height: 44, margin: '-11px -12px -11px 0', position: 'relative', zIndex: 1, border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0 }}><Icon name="share" size={16} /></button> : null}
                   </div>)}
                   <div className="commentary-body" style={{ fontFamily: 'var(--font-read)', fontSize: 16, lineHeight: 1.6, color: 'var(--ink)' }} onClick={(e) => { const el = e.target && e.target.closest && e.target.closest('[data-ref]'); if (el) { e.preventDefault(); e.stopPropagation(); setXrefPreview(el.getAttribute('data-ref')); } }} dangerouslySetInnerHTML={{ __html: linkifyCommentaryRefs(window.sanitizeHtml(b.html), loc.book, loc.chap) }} />
+                  {/* Optional study-note illustration (e.g. a map). getCommentary has already validated b.image to a
+                      data:image/<raster> URI via _safeImg; rendered as a CONTROLLED <img>, never dangerouslySetInnerHTML. */}
+                  {b.image && b.image.src ? (
+                    <img src={window.safeImgUrl ? window.safeImgUrl(b.image.src) : b.image.src} alt={b.image.alt || ''} loading="lazy"
+                      style={{ display: 'block', width: '100%', maxWidth: 620, height: 'auto', margin: '10px auto 0', borderRadius: 10, boxShadow: 'var(--shadow)' }} />
+                  ) : null}
                 </div>
               ))}
               {srcBlk.license ? (

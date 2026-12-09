@@ -21,7 +21,7 @@ const coll = {
     { title: 'Good raster', body: ['p'], image: { src: PNG_1x1, alt: 'a lamb' } },     // 1: valid
     { title: 'Remote beacon', body: ['p'], image: { src: 'http://evil.example/x.png', alt: 'x' } }, // 2: must reject
     { title: 'SVG script', body: ['p'], image: { src: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=', alt: 'x' } }, // 3: reject
-    { title: 'Oversize', body: ['p'], image: { src: 'data:image/png;base64,' + 'A'.repeat(900001), alt: 'x' } }, // 4: reject
+    { title: 'Oversize', body: ['p'], image: { src: 'data:image/png;base64,' + 'A'.repeat(2000001), alt: 'x' } }, // 4: reject
     { title: 'No picture', body: ['p'] },                                                // 5: no image field
   ],
 };
