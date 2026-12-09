@@ -1186,7 +1186,7 @@ function MirrorBrowser({ mirror, ctx, kids = [] }) {
   const query = q.trim().toLowerCase();
 
   const curLang = mirror.languages.find(l => l.code === lang);
-  const kidsMode = lang === KIDS && kids.length > 0;   // Children's Bibles come from OUR catalog, not the ebible mirror
+  const kidsMode = lang === KIDS && kids.length > 0 && !query;   // Children's Bibles come from OUR catalog, not the ebible mirror. Gated on !query so a SEARCH shows ebible results WITH the ebible disclosure, never under the kids note.
 
   let items;
   if (query) {
@@ -1297,7 +1297,7 @@ function ModuleStore({ open, onClose, ctx, initialView, category }) {
             install-from-a-file moved to the floating + button below (owner 2026-12-09). */}
       </div>
 
-      <div className="no-scrollbar" style={{ flex: 1, overflowY: 'auto', padding: '14px 18px 30px' }}>
+      <div className="no-scrollbar" style={{ flex: 1, overflowY: 'auto', padding: '14px 18px 90px' }}>
         {view === 'featured' ? (
           !cat ? <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}><Spinner size={26} /></div>
           // THE DEVOTIONAL IMPORT ROW IS HIDDEN HERE, not edited out of catalog.json (older apps read that file too):
@@ -1327,7 +1327,7 @@ function ModuleStore({ open, onClose, ctx, initialView, category }) {
           accessible name keeps the Bible/module wording the old inline line carried. */}
       <button type="button" onClick={() => window.Bible.pickFile()} data-install-from-file
         aria-label={(category === 'bibles' || (!category && view === 'language')) ? 'Install a Bible from a file' : 'Install a module from a file'}
-        style={{ position: 'absolute', right: 'calc(env(safe-area-inset-right, 0px) + 18px)', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 18px)',
+        style={{ position: 'absolute', right: 'max(calc(env(safe-area-inset-right, 0px) + 18px), calc((100% - 860px) / 2 + 18px))', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 18px)',
           width: 56, height: 56, borderRadius: 28, border: 'none', cursor: 'pointer', zIndex: 5,
           background: 'var(--clay)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center',
           boxShadow: '0 6px 20px rgba(0,0,0,.28)' }}>

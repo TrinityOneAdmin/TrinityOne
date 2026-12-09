@@ -66,10 +66,16 @@ test('the Bibles filter is a dropdown: Children\'s Bibles first, kids rows + Tri
     if (!sel) { out.body = document.body.innerText.slice(0, 400); return JSON.stringify(out); }
     const opts = [...sel.options];
     out.first = opts[0].textContent.trim(); out.firstValue = opts[0].value; out.optCount = opts.length;
-    const pick = async (v) => { sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true })); await wait(900); };
+    const pick = async (v) => { const sx = document.querySelector('select[data-bibles-filter]'); if (!sx) return; sx.value = v; sx.dispatchEvent(new Event('change', { bubbles: true })); await wait(900); };
     out.beforeText = document.body.innerText;
     await pick('__kids__');
     out.kidsText = document.body.innerText;
+    // MEDIUM (privacy): a search while Children's Bibles is picked must restore the ebible disclosure, not keep the kids/TrinityOne note over ebible results
+    const sbox = document.querySelector('input[placeholder="Search all translations & languages"]');
+    out.hadSearch = !!sbox;
+    if (sbox) { const setV = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set; setV.call(sbox, 'psalm'); sbox.dispatchEvent(new Event('input', { bubbles: true })); await wait(900); }
+    out.kidsSearchText = document.body.innerText;
+    if (sbox) { const setV = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set; setV.call(sbox, ''); sbox.dispatchEvent(new Event('input', { bubbles: true })); await wait(700); }
     const lang = opts.find(o => o.value !== '__kids__');
     out.lang = lang ? lang.value : null;
     const eng = opts.find(o => o.value === 'eng');
@@ -84,5 +90,8 @@ test('the Bibles filter is a dropdown: Children\'s Bibles first, kids rows + Tri
   assert.ok(r.kidsText.includes('Kids Bible'), 'no kids collection rows after choosing Children\'s Bibles');
   assert.ok(r.kidsText.includes('TrinityOne'), 'the note does not mention TrinityOne in kids mode');
   assert.ok(!r.kidsText.includes('ebible.org'), 'the ebible.org note is still shown in kids mode');
+  assert.equal(r.hadSearch, true, 'the search box was not present in kids mode');
+  assert.ok(r.kidsSearchText.includes('ebible.org'), 'searching in kids mode suppressed the ebible.org disclosure (privacy regression)');
+  assert.ok(!r.kidsSearchText.includes('downloaded from TrinityOne'), 'searching in kids mode kept the kids/TrinityOne note over ebible results');
   assert.ok(r.langText.includes('ebible.org'), 'the ebible.org note did not return after picking a language');
 });
