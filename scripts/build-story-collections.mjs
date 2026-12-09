@@ -41,7 +41,7 @@ async function heroImage(seg, baseUrl) {
   const file = join(imgDir, basename(src));
   if (!(await fetchImg(baseUrl + src, file))) return null;
   let buf;
-  try { buf = await sharp(file).resize({ width: 520, withoutEnlargement: true }).grayscale().webp({ quality: 68 }).toBuffer(); }
+  try { buf = await sharp(file).resize({ width: 400, withoutEnlargement: true }).grayscale().webp({ quality: 52 }).toBuffer(); }
   catch (e) { return null; }
   return { src: 'data:image/webp;base64,' + buf.toString('base64'), alt: tidy(decode(alt)) };
 }
