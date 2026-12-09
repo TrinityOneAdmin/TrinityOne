@@ -97,6 +97,36 @@
      "lang": "English",
      "license": "Public domain (Project Gutenberg)",
      "desc": "Child’s Story of the Bible by Mary A. Lathbury — 82 short stories retold simply."
+    },
+    {
+     "id": "kids-pollard",
+     "name": "Kids Bible — Young Folks' (Pollard)",
+     "kind": "story-collection",
+     "format": "JSON",
+     "url": "modules/kids-pollard.json",
+     "lang": "English",
+     "license": "Public domain (Project Gutenberg)",
+     "desc": "The Bible Story for Young Folks by Josephine Pollard (1889) — 40 illustrated stories."
+    },
+    {
+     "id": "kids-wonder-book",
+     "name": "Kids Bible — Wonder Book (Marshall)",
+     "kind": "story-collection",
+     "format": "JSON",
+     "url": "modules/kids-wonder-book.json",
+     "lang": "English",
+     "license": "Public domain (Project Gutenberg)",
+     "desc": "The Wonder Book of Bible Stories, edited by Logan Marshall (1904) — 39 stories, mostly illustrated."
+    },
+    {
+     "id": "kids-mother-stories",
+     "name": "Kids Bible — Mother Stories",
+     "kind": "story-collection",
+     "format": "JSON",
+     "url": "modules/kids-mother-stories.json",
+     "lang": "English",
+     "license": "Public domain (Project Gutenberg)",
+     "desc": "Mother Stories from the Old Testament and the New, Henry Altemus Co. (c.1900) — 86 illustrated stories."
     }
    ]
   },
@@ -268,6 +298,19 @@
      "license": "Marginal notes of the 1599 Geneva Bible, modern spelling (Ikram Hawramani ebook) — public domain",
      "sha256": "bdd609907d47b1a10d3b98670d55fa0a48a75611e8fb23590ad9b47d03a57a29",
      "desc": "The Reformation study notes that shaped English Bible reading — marginal commentary on all 66 books, in modern spelling."
+    },
+    {
+     "id": "study-maps",
+     "name": "Bible Maps",
+     "abbr": "MAPS",
+     "kind": "study-notes",
+     "category": "commentaries",
+     "url": "modules/study-maps.json",
+     "format": "JSON",
+     "size": "2.0 MB",
+     "sha256": "26516d61fc2bc61969b4e9a094d2d61fddaa44381bf8f948b3791d47cd422a3f",
+     "license": "Maps: The Holy Land in Geography and in History (T. MacCoun), 1899 — public domain (Wikimedia Commons)",
+     "desc": "Twelve colour maps — the Exodus, the tribal allotments, David & Solomon’s kingdom, the divided kingdom, the empires of the exile, the Holy Land in Christ’s time, and Paul’s journeys — each keyed to its passage and shown in the Study panel."
     },
     {
      "id": "import-cmt",

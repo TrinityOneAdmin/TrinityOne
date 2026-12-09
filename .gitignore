@@ -144,3 +144,6 @@ scripts/.sim-*.json
 # oversight — nothing imports them, but they are referenced by name in commit messages and docs.
 scripts/console-shots.probe.mjs
 .og-tmp-*.png
+
+# story-collection image build scratch (raw downloads — never publish)
+.story-raw*/

@@ -808,9 +808,32 @@ window.safeImgUrl = function (v) {
       // per-chapter story title, and the cross-references kept for a LATER tap-navigation chunk (not wired now)
       storyTitle: (c) => { const st = stories[c - 1]; return (st && st.title) ? String(st.title) : ("Story " + c); },
       storyRefs:  (c) => { const st = stories[c - 1]; return (st && Array.isArray(st.refs)) ? st.refs : []; },
+      storyImage: (c) => { const st = stories[c - 1]; return (st && st.image && typeof st.image === "object") ? st.image : null; },
       storyBook: book
     };
     return { kind: "story", abbr: addSource(applyMeta(coll, meta)), book };
+  }
+
+  // A JSON "study notes" commentary that may carry a per-entry IMAGE (e.g. a map or a diagram). It rides the
+  // existing commentary machinery (addCommentary / getComment / getCommentary / the Study panel) exactly like a
+  // MySword .cmt, but adds the same safe-image contract stories use: the image is a STRUCTURED field, validated
+  // by _safeImg at read time (in getCommentary) and rendered by a CONTROLLED <img> — NEVER injected into the
+  // sanitized `html`. sanitizeHtml still DROPs every <img> from the prose. Authoring JSON:
+  //   { id, kind:"study-notes", name, license, entries:[ { book, chap, v, vTo?, html?, image?:{src,alt} } ] }
+  function loadStudyNotes(parsed, meta){
+    const entries = Array.isArray(parsed.entries) ? parsed.entries : [];
+    const byBC = {};
+    for(const e of entries){ const b = Number(e && e.book), c = Number(e && e.chap); if(!b || !c) continue; (byBC[b + ":" + c] || (byBC[b + ":" + c] = [])).push(e); }
+    const cmt = {
+      abbr: String(parsed.id || parsed.abbr || "Notes"),
+      name: String(parsed.name || "Study Notes"),
+      kind: "comment",
+      license: String(parsed.license || ""),
+      // rows carry the RAW image; getCommentary validates it through _safeImg before the panel ever sees it.
+      getComment: (b, c) => (byBC[b + ":" + c] || []).map(e => ({ v: Number(e.v) || 0, vTo: Number(e.vTo || e.v) || 0, html: String(e.html || ""), image: (e.image && typeof e.image === "object") ? e.image : null })),
+    };
+    addCommentary(applyMeta(cmt, meta));
+    return { kind: "comment", abbr: cmt.abbr };
   }
 
   // Returns {kind:'bible', abbr} or {kind:'dict'}.
@@ -862,6 +885,9 @@ window.safeImgUrl = function (v) {
       // translation loader, leaving the crossref/worddef/original/dict branches below untouched.
       if(parsed && (parsed.kind === "story-collection" || (parsed.meta && parsed.meta.kind === "story-collection")) && Array.isArray(parsed.stories))
         return loadStoryCollection(parsed, meta);
+      // a study-notes commentary (file import): { kind:"study-notes", entries:[...] } — may carry per-entry maps.
+      if(parsed && (parsed.kind === "study-notes" || (parsed.meta && parsed.meta.kind === "study-notes")) && Array.isArray(parsed.entries))
+        return loadStudyNotes(parsed, meta);
       if(parsed && parsed.meta && parsed.meta.kind === "crossref" && parsed.refs && typeof parsed.refs === "object" && !Array.isArray(parsed.refs))
         return { kind: "crossref", abbr: loadCrossrefsJSON(parsed, (parsed.meta && parsed.meta.abbr) || (meta && meta.abbr)) };
     }
@@ -1176,7 +1202,7 @@ window.safeImgUrl = function (v) {
   }
   // Only a Bible that came from a record can be brought back first, so only its url is kept; nothing is saved without one.
   function _saveTranslation(abbr){ try{ const url = urlOf[urlKey("bibles", abbr)]; if(url) localStorage.setItem(TRANSLATION_KEY, JSON.stringify({ url })); }catch(e){} }
-  function catOf(item){ return item.category || (item.kind === "crossref" ? "crossrefs" : (item.kind === "dict" || item.kind === "worddef" || item.kind === "original") ? "dictionaries" : item.kind === "comment" ? "commentaries" : item.kind === "devotional" ? "devotionals" : "bibles"); }
+  function catOf(item){ return item.category || (item.kind === "crossref" ? "crossrefs" : (item.kind === "dict" || item.kind === "worddef" || item.kind === "original") ? "dictionaries" : (item.kind === "comment" || item.kind === "study-notes") ? "commentaries" : item.kind === "devotional" ? "devotionals" : "bibles"); }
   // A RECORD MUST NAME THE MODULE THE ENGINE REGISTERED, NOT THE ONE THE CATALOGUE ASKED FOR.
   // addSource/addCommentary/addDict have always deduped a colliding name (NT -> NT2), and the record kept
   // the catalogue's regardless, so two modules sharing one catalogue abbr produced two records saying the
@@ -1287,6 +1313,11 @@ window.safeImgUrl = function (v) {
           // would see the old number as "taken" and MOVE the collection to a new book, orphaning every loc and
           // bookmark stored against it. A first install has no record, so both are undefined and it allocates.
           ? loadStoryCollection(parsed, { abbr: item.abbr, name: item.name, category: "bibles", storyBook: item.storyBook || (getInstalled()[item.url] || {}).storyBook })
+          // A study-notes JSON (kind:"study-notes") is a COMMENTARY that may carry maps/images: register it through
+          // loadStudyNotes, NOT loadDictJSON. Without this case the else-fallback below parses it as a dictionary.
+          // loadStudyNotes returns {kind:"comment",abbr} with no book, so line ~1340's _noteStoryBook never fires.
+          : (item.kind === "study-notes")
+          ? loadStudyNotes(parsed, { abbr: item.abbr, name: item.name, category: "commentaries" })
           : (item.kind === "crossref")
           ? { kind: "crossref", abbr: loadCrossrefsJSON(parsed, item.abbr) }
           : (item.kind === "worddef")
@@ -1414,6 +1445,10 @@ window.safeImgUrl = function (v) {
           // re-registers via addSource into versions()/the reader. Without this case a catalogue-installed story
           // (format:"JSON") fell through to loadDictJSON on every boot and reloaded as a junk dictionary entry.
           else if(isStory){ const _sres = loadStoryCollection(JSON.parse(new TextDecoder().decode(raw)), { abbr: meta.abbr, name: meta.name, category: "bibles", storyBook: meta.storyBook }); noteLoadedFrom(u, _sres.abbr, "bibles"); _noteStoryBook(u, _sres.book); }
+          // A study-notes commentary (may carry maps) re-registers via loadStudyNotes on every boot, filed under
+          // "commentaries". Without this case it fell to loadDictJSON below and reloaded as a junk dictionary each
+          // launch — the identical bug the story-collection case above was added to fix.
+          else if(meta.kind === "study-notes"){ const _nres = loadStudyNotes(JSON.parse(new TextDecoder().decode(raw)), { abbr: meta.abbr, name: meta.name, category: "commentaries" }); noteLoadedFrom(u, _nres.abbr, "commentaries"); }
           else _pendingDicts.push({ abbr: meta.abbr, url: u, run: () => noteLoadedFrom(u,
             isXr ? loadCrossrefsJSON(JSON.parse(new TextDecoder().decode(raw)), meta.abbr)
                  : loadDictJSON(JSON.parse(new TextDecoder().decode(raw)), meta.abbr),
@@ -1636,6 +1671,10 @@ window.safeImgUrl = function (v) {
       if(parsed && (parsed.kind === "story-collection" || (parsed.meta && parsed.meta.kind === "story-collection")) && Array.isArray(parsed.stories) && parsed.stories.length){
         const abbr = String(parsed.id || (parsed.meta && parsed.meta.abbr) || "STORY");
         return { kind: "story", abbr, name: String(parsed.name || (parsed.meta && parsed.meta.name) || abbr), ext: ".json", parsed };
+      }
+      if(parsed && (parsed.kind === "study-notes" || (parsed.meta && parsed.meta.kind === "study-notes")) && Array.isArray(parsed.entries) && parsed.entries.length){
+        const abbr = String(parsed.id || (parsed.meta && parsed.meta.abbr) || "NOTES");
+        return { kind: "comment", abbr, name: String(parsed.name || (parsed.meta && parsed.meta.name) || abbr), ext: ".json", parsed };
       }
       if(parsed && parsed.meta && parsed.meta.kind === "crossref" && parsed.refs && typeof parsed.refs === "object" && !Array.isArray(parsed.refs)){
         const abbr = String(parsed.meta.abbr || "TSK");
@@ -2041,7 +2080,7 @@ window.safeImgUrl = function (v) {
     // `license` rides along with the block, not fetched separately by the panel: the notice has to appear
     // WHEREVER these words appear, and one object per source is the only shape in which the panel cannot
     // draw a module's words without its credit beside them.
-    for(const abbr in commentaries){ const s = commentaries[abbr]; let rows = []; try { rows = s.getComment(b, c); } catch(e){} if(rows && rows.length) out.push({ abbr, name: s.name, kind: "module", license: s.license || "", imported: typeof urlOf !== "undefined" && String(urlOf["commentaries|" + abbr] || "").indexOf("imported/") === 0, rows }); }
+    for(const abbr in commentaries){ const s = commentaries[abbr]; let rows = []; try { rows = s.getComment(b, c); } catch(e){} if(rows && rows.length){ rows = rows.map(r => (r && r.image) ? Object.assign({}, r, { image: _safeImg(r.image, 2000000) }) : r); out.push({ abbr, name: s.name, kind: "module", license: s.license || "", imported: typeof urlOf !== "undefined" && String(urlOf["commentaries|" + abbr] || "").indexOf("imported/") === 0, rows }); } }
     const s = src(version);
     if(s && s.footnotes){ let fn = []; try { fn = s.footnotes(b, c); } catch(e){} if(fn.length) out.push({ abbr: s.abbr, name: s.name + " — footnotes", kind: "footnotes", rows: fn.map(f => ({ v: f.v, vTo: f.v, html: f.notes.map(t => "<p>" + t + "</p>").join("") })) }); }
     return out;
@@ -2101,6 +2140,34 @@ window.safeImgUrl = function (v) {
     const s = src(version);
     if(!s || s.kind !== "story" || typeof s.storyTitle !== "function") return "";
     return String(s.storyTitle(chap) || "");
+  }
+  // The optional PD illustration for a story. Returns { src, alt } or null. This is the ONLY path images reach
+  // the reader, and it is NOT the untrusted-HTML path: sanitizeHtml still DROPs every <img> from verse/commentary
+  // prose. VALIDATION LIVES HERE (not just the generator) so a FILE-IMPORTED collection — which never runs
+  // build-story-collections.mjs — is guarded too: accept ONLY a data:image/<raster> URI (safeImgUrl gives the
+  // data:-only guarantee; we then narrow to a raster subtype, since an <img src=data:image/svg+xml> is inert but
+  // raster-only is defence-in-depth should the src ever be reused in an HTML/CSS sink), under a length cap. The
+  // cap bounds bytes/base64 for a hostile import; it does NOT by itself stop a raster decode-bomb (a small image
+  // decoding to a huge bitmap) — that residual is import-only + availability-only and accepted for now. The
+  // reader renders the result through a CONTROLLED React <img> (never dangerouslySetInnerHTML). data: => no fetch.
+  // Shared safe-image validator for every STRUCTURED illustration field (story heroes, study-note maps, …). The
+  // image is NEVER injected into sanitized html — this validates the data: URI the engine hands a CONTROLLED
+  // React <img>. Accept ONLY a data:image/<raster> URI: window.safeImgUrl gives the data:-only guarantee (no
+  // remote fetch => no beacon, the exact thing sanitizeHtml defends), and we narrow to a raster subtype — an
+  // <img>-loaded svg is inert, but raster-only is defence-in-depth should the src ever be reused in an HTML/CSS
+  // sink. The length cap bounds bytes for a hostile import; it does NOT by itself stop a raster decode-bomb
+  // (small image, huge bitmap) — that residual is import-only + availability-only and accepted. Returns {src,alt} or null.
+  function _safeImg(raw, maxLen){
+    if(!raw || typeof raw !== "object") return null;
+    const safe = (typeof window.safeImgUrl === "function") ? window.safeImgUrl(String(raw.src || "")) : "";
+    if(!safe || !/^data:image\/(png|jpe?g|webp|gif);/i.test(safe)) return null;  // raster data: only
+    if(safe.length > (maxLen || 2000000)) return null;                           // bytes cap (not a decode-bomb guard)
+    return { src: safe, alt: String(raw.alt || "") };
+  }
+  function storyImage(version, chap){
+    const s = src(version);
+    if(!s || s.kind !== "story" || typeof s.storyImage !== "function") return null;
+    return _safeImg(s.storyImage(chap), 2000000);
   }
 
   // ── full-text search over the active module ──
@@ -2287,7 +2354,7 @@ window.safeImgUrl = function (v) {
     // a record written by an older build can carry a name no loaded module has.
     get activeUrl(){ return (active && urlOf[urlKey("bibles", active)]) || null; },
     setActive(v){ if(modules[v]){ active = v; _saveTranslation(v); notify(); } },   // a member's pick: the only writer of active that saves it
-    versions, books, maxChapter, getVerses, firstChapter, passageFor, getCommentary, commentaryList, getCrossRefs, crossrefLicense, crossrefList, getOriginal, originalList, hasOriginal, getDefinition, defineText, worddefsLicense, worddefsState, retryWorddefs, bookMeta, defaultLoc, step, refLabel, refKey, storyRefs, storyTitle, search, searchDict,
+    versions, books, maxChapter, getVerses, firstChapter, passageFor, getCommentary, commentaryList, getCrossRefs, crossrefLicense, crossrefList, getOriginal, originalList, hasOriginal, getDefinition, defineText, worddefsLicense, worddefsState, retryWorddefs, bookMeta, defaultLoc, step, refLabel, refKey, storyRefs, storyTitle, storyImage, search, searchDict,
     _error: null
   };
 

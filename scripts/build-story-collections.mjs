@@ -2,8 +2,9 @@
 // Usage: node scripts/build-story-collections.mjs [rawDir]
 // rawDir must hold sk.txt (PG #23580 plain text) and lb.htm (PG #25309 HTML). Downloads them if absent.
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const raw = process.argv[2] || join(root, '.story-raw');
@@ -17,6 +18,32 @@ for (const [f, u] of Object.entries(SRC)) {
     const r = await fetch(u); if (!r.ok) throw new Error(u + ' ' + r.status);
     writeFileSync(join(raw, f), Buffer.from(await r.arrayBuffer()));
   }
+}
+
+// ── illustrations ──────────────────────────────────────────────────────────────────────────────
+// PD scans from the PG HTML editions. We do NOT relax engine.js sanitizeHtml (it still DROPs <img>):
+// each hero illustration becomes a SELF-CONTAINED data: URI on the story object. At runtime the engine's
+// storyImage() accessor re-validates it (data:image/<raster> only + a length cap) and the reader renders
+// it through a CONTROLLED React <img> — never dangerouslySetInnerHTML. data: => no network => no beacon.
+const imgDir = join(raw, 'img'); mkdirSync(imgDir, { recursive: true });
+async function fetchImg(url, file) {
+  if (existsSync(file)) return true;
+  const r = await fetch(url); if (!r.ok) return false;
+  writeFileSync(file, Buffer.from(await r.arrayBuffer())); return true;
+}
+// First <IMG src="images/..."> inside a story segment -> downscaled grayscale webp data: URI + alt text.
+// Grayscale ~520px (the scans are ~600px line engravings) keeps each hero ~60-70KB. RASTER ONLY.
+async function heroImage(seg, baseUrl) {
+  const m = seg.match(/<IMG\b[^>]*\bSRC="([^"]+)"[^>]*>/i);
+  if (!m) return null;
+  const src = m[1]; if (!/\.(jpe?g|png|gif)$/i.test(src)) return null;   // raster only; never svg
+  const alt = (seg.match(/<IMG\b[^>]*\bALT="([^"]*)"/i) || [, ''])[1];
+  const file = join(imgDir, basename(src));
+  if (!(await fetchImg(baseUrl + src, file))) return null;
+  let buf;
+  try { buf = await sharp(file).resize({ width: 480, withoutEnlargement: true }).grayscale().webp({ quality: 62 }).toBuffer(); }
+  catch (e) { return null; }
+  return { src: 'data:image/webp;base64,' + buf.toString('base64'), alt: tidy(decode(alt)) };
 }
 
 function stripBoiler(t) {
@@ -86,29 +113,32 @@ function shermanKent() {
 }
 
 // ---------- Lathbury: HTML; <A NAME="chapNNNN"> anchors, titles from the TOC links ----------
-function lathbury() {
+async function lathbury() {
   const h = stripBoiler(readFileSync(join(raw, 'lb.htm'), 'latin1'));
   const titles = {};
   for (const m of h.matchAll(/<A HREF="#(chap\d+)">([\s\S]*?)<\/A>/gi)) titles[m[1]] = tidy(decode(m[2].replace(/<[^>]+>/g, '')));
   const anchors = [...h.matchAll(/<A NAME="(chap\d+)"><\/A>/gi)];
   const stories = [];
-  anchors.forEach((a, i) => {
-    const id = a[1];
-    if (!titles[id] || /^AN AFTERWORD/i.test(titles[id])) return; // afterword is a note, not a story
+  for (let i = 0; i < anchors.length; i++) {
+    const a = anchors[i], id = a[1];
+    if (!titles[id] || /^AN AFTERWORD/i.test(titles[id])) continue; // afterword is a note, not a story
     const seg = h.slice(a.index + a[0].length, i + 1 < anchors.length ? anchors[i + 1].index : h.length);
     const body = [];
     for (const m of seg.matchAll(/<P[^>]*>([\s\S]*?)<\/P>/gi)) {
       const p = tidy(decode(m[1].replace(/<BR[^>]*>/gi, ' ').replace(/<[^>]+>/g, '')));
       if (p) body.push(p);
     }
-    stories.push({ title: titles[id], refs: [], body });
-  });
+    const story = { title: titles[id], refs: [], body };
+    const img = await heroImage(seg, 'https://www.gutenberg.org/files/25309/25309-h/'); // PD illustration, if any
+    if (img) story.image = img;
+    stories.push(story);
+  }
   return stories;
 }
 
 const mods = [
   { id: 'kids-sherman-kent', name: 'Kids Bible — Sherman & Kent', author: 'Henry A. Sherman & Charles Foster Kent', year: '1922', stories: shermanKent() },
-  { id: 'kids-lathbury', name: 'Kids Bible — Lathbury', author: 'Mary A. Lathbury', year: '1898', stories: lathbury() },
+  { id: 'kids-lathbury', name: 'Kids Bible — Lathbury', author: 'Mary A. Lathbury', year: '1898', stories: await lathbury() },
 ];
 for (const m of mods) {
   const out = { id: m.id, kind: 'story-collection', name: m.name, author: m.author, year: m.year, source: 'Project Gutenberg', verse: false, stories: m.stories };
