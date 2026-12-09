@@ -97,6 +97,36 @@
      "lang": "English",
      "license": "Public domain (Project Gutenberg)",
      "desc": "Child’s Story of the Bible by Mary A. Lathbury — 82 short stories retold simply."
+    },
+    {
+     "id": "kids-pollard",
+     "name": "Kids Bible — Young Folks' (Pollard)",
+     "kind": "story-collection",
+     "format": "JSON",
+     "url": "modules/kids-pollard.json",
+     "lang": "English",
+     "license": "Public domain (Project Gutenberg)",
+     "desc": "The Bible Story for Young Folks by Josephine Pollard (1889) — 40 illustrated stories."
+    },
+    {
+     "id": "kids-wonder-book",
+     "name": "Kids Bible — Wonder Book (Marshall)",
+     "kind": "story-collection",
+     "format": "JSON",
+     "url": "modules/kids-wonder-book.json",
+     "lang": "English",
+     "license": "Public domain (Project Gutenberg)",
+     "desc": "The Wonder Book of Bible Stories, edited by Logan Marshall (1904) — 39 stories, mostly illustrated."
+    },
+    {
+     "id": "kids-mother-stories",
+     "name": "Kids Bible — Mother Stories",
+     "kind": "story-collection",
+     "format": "JSON",
+     "url": "modules/kids-mother-stories.json",
+     "lang": "English",
+     "license": "Public domain (Project Gutenberg)",
+     "desc": "Mother Stories from the Old Testament and the New, Henry Altemus Co. (c.1900) — 86 illustrated stories."
     }
    ]
   },
