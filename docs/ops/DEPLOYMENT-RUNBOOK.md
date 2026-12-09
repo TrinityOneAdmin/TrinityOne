@@ -70,6 +70,10 @@ node --test scripts/vendor-freshness.test.mjs      # expect 1 pass / 0 fail
 scripts/release.sh --no-gw --skip-tests            # TRAPS 4 + 5
 ```
 
+**Splash PNGs:** if you (re)generate them with `npx @capacitor/assets generate --android`, they come out
+16-bit and ~5.9 MB. `scripts/sync-web.sh` (run by the APK build) already runs `node scripts/optimize-splash.mjs`
+after `cap sync`, which re-encodes them 8-bit (~0.3 MB, same dimensions); run it by hand if you build another way.
+
 `release.sh` then: bumps `sw.js` `trinity-shell-vNN` (+commits), bumps `versionCode` (+ writes & commits
 `apk-latest.json`), builds **3 RELEASE-signed APKs** (member/steward/finance), signs `apk-manifest.json`
 (R-9), copies APKs+manifest into `relay/apks/`, builds `pages-dist/` and `wrangler pages deploy … --branch

@@ -108,6 +108,9 @@ if [ -d "$ROOT/android" ]; then
     ln -s ../../native/trinity-media-session "$ROOT/node_modules/@trinityone/media-session"
   fi
   npx cap sync android
+  # The generated splash PNGs (gitignored, from `@capacitor/assets generate`) are 16-bit and ~5.9 MB in total;
+  # re-encoded 8-bit they are ~0.3 MB. Idempotent, and never fatal to the build.
+  node scripts/optimize-splash.mjs || echo "  (warning: optimize-splash failed — splash PNGs left as generated)"
   # WebView debugging is now controlled by the Gradle BUILD VARIANT, not by the Capacitor config.
   # MainActivity overrides setWebContentsDebuggingEnabled() at runtime using BuildConfig.WEB_DEBUG:
   #   assembleDebug   → WEB_DEBUG=true  (dev builds, CDP diagnosis via USB)
