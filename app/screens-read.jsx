@@ -6,7 +6,8 @@ const { useState: useS, useEffect: useE, useRef: useR } = React;
 // gives real extra detail on a phone); tapping the backdrop, the ✕, or Escape closes. src is already a validated
 // data: URI (storyImage / getCommentary ran _safeImg); re-guarded here through window.safeImgUrl as belt-and-braces.
 function ImageLightbox({ src, alt, onClose }) {
-  const [zoom, setZoom] = React.useState(false);
+  const [t, setT] = React.useState({ s: 1, x: 0, y: 0 });   // transform: scale + pan
+  const g = React.useRef({ pts: new Map(), d0: 0, s0: 1, moved: false });
   React.useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
@@ -14,14 +15,50 @@ function ImageLightbox({ src, alt, onClose }) {
   }, [onClose]);
   const safe = (window.safeImgUrl ? window.safeImgUrl(String(src || '')) : src) || '';
   if (!safe) return null;
+  const clamp = (o) => {
+    const s = Math.max(1, Math.min(6, o.s));
+    if (s === 1) return { s: 1, x: 0, y: 0 };               // at rest the image is centred, never panned
+    const mx = (s - 1) * (window.innerWidth || 360) * 0.6, my = (s - 1) * (window.innerHeight || 640) * 0.6;
+    return { s, x: Math.max(-mx, Math.min(mx, o.x)), y: Math.max(-my, Math.min(my, o.y)) };
+  };
+  const down = (e) => {
+    g.current.pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); g.current.moved = false;
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
+    if (g.current.pts.size === 2) {
+      const [a, b] = [...g.current.pts.values()];
+      g.current.d0 = Math.hypot(a.x - b.x, a.y - b.y) || 1; g.current.s0 = t.s;
+    }
+  };
+  const move = (e) => {
+    const p = g.current.pts.get(e.pointerId); if (!p) return;
+    const px = e.clientX, py = e.clientY;
+    if (g.current.pts.size >= 2) {                           // pinch → zoom
+      g.current.pts.set(e.pointerId, { x: px, y: py });
+      const [a, b] = [...g.current.pts.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      g.current.moved = true;
+      setT((o) => clamp({ ...o, s: g.current.s0 * (d / g.current.d0) }));
+    } else if (t.s > 1) {                                    // one finger while zoomed → pan
+      const dx = px - p.x, dy = py - p.y;
+      g.current.pts.set(e.pointerId, { x: px, y: py });
+      if (Math.abs(dx) + Math.abs(dy) > 2) g.current.moved = true;
+      setT((o) => clamp({ ...o, x: o.x + dx, y: o.y + dy }));
+    } else { g.current.pts.set(e.pointerId, { x: px, y: py }); }
+  };
+  const up = (e) => {
+    const wasMoved = g.current.moved;
+    g.current.pts.delete(e.pointerId);
+    if (!wasMoved && g.current.pts.size === 0) setT((o) => (o.s > 1 ? { s: 1, x: 0, y: 0 } : { s: 2.5, x: 0, y: 0 }));
+  };
+  const zoomed = t.s > 1;
   return (
-    <div onClick={onClose} role="dialog" aria-modal="true" aria-label={alt || 'Illustration'}
-      style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(12,9,6,.93)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'auto', padding: 12, WebkitOverflowScrolling: 'touch', animation: 'trinityFade .2s ease both' }}>
-      <img src={safe} alt={alt || ''} onClick={(e) => { e.stopPropagation(); setZoom(z => !z); }}
-        style={zoom
-          ? { maxWidth: 'none', width: 'auto', height: 'auto', margin: 'auto', cursor: 'zoom-out', borderRadius: 6 }
-          : { maxWidth: '96vw', maxHeight: '90vh', width: 'auto', height: 'auto', objectFit: 'contain', cursor: 'zoom-in', borderRadius: 6, boxShadow: '0 8px 40px rgba(0,0,0,.5)' }} />
-      {alt ? <div onClick={(e) => e.stopPropagation()} style={{ position: 'fixed', left: 0, right: 0, bottom: 0, padding: '10px 16px calc(env(safe-area-inset-bottom,0px) + 12px)', background: 'linear-gradient(transparent, rgba(0,0,0,.55))', color: 'rgba(255,255,255,.92)', font: '13px/1.4 var(--font-ui)', textAlign: 'center' }}>{alt}</div> : null}
+    <div onClick={() => { if (!zoomed) onClose(); }} role="dialog" aria-modal="true" aria-label={alt || 'Illustration'}
+      style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(12,9,6,.93)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', padding: 12, animation: 'trinityFade .2s ease both' }}>
+      <img src={safe} alt={alt || ''} draggable={false}
+        onClick={(e) => e.stopPropagation()} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+        style={{ maxWidth: '96vw', maxHeight: '90vh', width: 'auto', height: 'auto', objectFit: 'contain', borderRadius: 6, boxShadow: '0 8px 40px rgba(0,0,0,.5)', touchAction: 'none', userSelect: 'none', cursor: zoomed ? 'zoom-out' : 'zoom-in', transform: `translate(${t.x}px, ${t.y}px) scale(${t.s})`, transformOrigin: 'center center', transition: g.current.pts.size ? 'none' : 'transform .18s ease' }} />
+      {/* Caption shows only at rest — once zoomed/panned it would float over the image and hide it. */}
+      {alt && !zoomed ? <div onClick={(e) => e.stopPropagation()} style={{ position: 'fixed', left: 0, right: 0, bottom: 0, padding: '10px 16px calc(env(safe-area-inset-bottom,0px) + 12px)', background: 'linear-gradient(transparent, rgba(0,0,0,.55))', color: 'rgba(255,255,255,.92)', font: '13px/1.4 var(--font-ui)', textAlign: 'center', pointerEvents: 'none' }}>{alt}</div> : null}
       <button type="button" aria-label="Close" onClick={onClose}
         style={{ position: 'fixed', top: 'calc(env(safe-area-inset-top,0px) + 10px)', right: 14, width: 44, height: 44, borderRadius: 22, border: 'none', background: 'rgba(0,0,0,.45)', color: '#fff', fontSize: 20, lineHeight: 1, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 61 }}>✕</button>
     </div>
@@ -2395,7 +2432,7 @@ function ReadScreen({ ctx }) {
             {isStory ? (() => {
               const im = (typeof Bible.storyImage === 'function') ? Bible.storyImage(version, loc.chap) : null;
               return (im && im.src) ? (
-                <img src={im.src} alt={im.alt || ''} loading="lazy"
+                <img src={window.safeImgUrl ? window.safeImgUrl(im.src) : im.src} alt={im.alt || ''} loading="lazy"
                   onClick={() => setStoryZoom({ src: im.src, alt: im.alt || '' })} title="Tap to enlarge"
                   style={{ display: 'block', width: 'min(320px, 82%)', height: 'auto', margin: '16px auto 0', borderRadius: 10, boxShadow: 'var(--shadow)', cursor: 'zoom-in' }} />
               ) : null;
