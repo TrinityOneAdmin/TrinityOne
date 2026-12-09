@@ -450,6 +450,10 @@ const ICON_LABELS = {
   // every-icon-button-has-a-name.test.mjs now fails when a sixth appears.
   bookmark: 'Bookmark', compare: 'Compare translations', headphones: 'Listen', shield: 'Who can see this room',
   sliders: 'Reading settings',
+  // Added 2026-12-09: the study-panel toggle (speech-bubble) and the overflow menu (kebab). Both pass a
+  // `title` at every call site today, but every-icon-button-has-a-name renders IconBtn titleless, so the
+  // map must still name them, or TalkBack announces a bare "button".
+  comment: 'Study notes', dots: 'More options',
 };
 // A BACK ARROW SAYS "Back". Sim round 2026-10-02 #53 (Grace): "unlabelled back arrows" - a bare chevron on a
 // 40px square, on every full-screen surface, with the word only for a screen reader. A person who has not met

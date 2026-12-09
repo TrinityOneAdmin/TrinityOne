@@ -299,11 +299,11 @@ function svStripChurch(ctx, pendingList, next) {
   if (pendingList && pendingList.length) {
     const names = [];
     pendingList.forEach(r => { const n = svChurchLabel(ctx, r); if (n && names.indexOf(n) < 0) names.push(n); });
-    if (names.length > 1) return ' \u00b7 ' + names.length + ' churches';
-    return names.length ? ' \u00b7 ' + names[0] : '';
+    if (names.length > 1) return ' · ' + names.length + ' churches';
+    return names.length ? ' · ' + names[0] : '';
   }
   const n = next ? svChurchLabel(ctx, next) : '';
-  return n ? ' \u00b7 ' + n : '';
+  return n ? ' · ' + n : '';
 }
 
 // ── respond to a "can you serve?" request ──

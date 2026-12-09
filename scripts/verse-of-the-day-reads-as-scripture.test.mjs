@@ -133,7 +133,7 @@ function today(Bible, ref = 'Isaiah 40:8') {
 
 // The verse card is the tappable block (it opens the verse in the Bible); its scripture is the paragraph in quotes.
 function verseCard(tree) {
-  const cards = find(tree, n => typeof (n.props || {}).onClick === 'function' && texts(n).some(t => /Verse of the day/i.test(t)) && texts(n).some(t => t === '“'));
+  const cards = find(tree, n => typeof (n.props || {}).onClick === 'function' && texts(n).some(t => /Verse of the day/i.test(t)) && (n.props || {})['data-votd-card'] === '1');
   assert.equal(cards.length >= 1, true, 'the Verse of the Day card is not on the screen (is it minimised?) — nothing below can be true');
   return cards[cards.length - 1];
 }

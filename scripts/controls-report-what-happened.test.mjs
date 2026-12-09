@@ -117,7 +117,7 @@ test('every moderation control goes through it', () => {
 // Anchor on the CALL, then take the whole statement around it — never on the guard itself, or a sabotage
 // of the guard would show up as "re-anchor this test" instead of "no reminder was ever scheduled".
 const REMINDER_EFFECT = (() => {
-  const at = APP.indexOf('TrinityReminders.sync(servConfirmed)');
+  const at = APP.indexOf('TrinityReminders.sync(servConfirmed');
   assert.notEqual(at, -1,
     'nothing anywhere in app.jsx calls the serving-reminder scheduler — re-anchor this test only after ' +
     'checking that reminders are still scheduled somewhere');
@@ -141,7 +141,7 @@ function reminderEffect({ reminders, slots = [SLOT] }) {
   const scope = {
     useAE: (fn, deps) => { seen.deps = deps; fn(); },
     window: { TrinityReminders: reminders },
-    servConfirmed: slots,
+    servConfirmed: slots, _remChurch: null,   // added 2026-12-09: effect now tags each slot's churchName when set
     servReqs: ['req'], servReplies: {}, churchRotas: ['rota'], churchServices: ['svc'],
     churchRosters: ['roster'], churchTeams: ['team'],
     console,
