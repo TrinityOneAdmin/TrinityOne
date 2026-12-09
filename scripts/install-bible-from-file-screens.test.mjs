@@ -54,12 +54,13 @@ function store({ category = null, view = 'featured' } = {}) {
 }
 const pressable = (tree, label) => find(tree, n => n.type === 'button' && rtexts(n).join(' ').includes(label));
 
-// The owner chose option A (2026-11-17): the big card above the tabs is replaced by ONE quiet line under them, on every category and tab.
-const LINK = { bibles: 'Have a Bible file? Install it', dictionaries: 'Have a file? Install it', commentaries: 'Have a file? Install it', none: 'Have a file? Install it' };
-const linkOf = (tree) => pressable(tree, 'Install it');
-const wordsOf = (btn) => find(btn, n => n.type === 'span').map(n => rtexts(n).join('')).join('').trim();   // the words, not the icon's drawing
+// Owner 2026-12-09: the quiet "Have a … file? Install it" line (option A, 2026-11-17) became ONE floating + button
+// (data-install-from-file), shown on every category and tab. It is icon-only; its accessible name keeps the old wording split.
+const LINK = { bibles: 'Install a Bible from a file', dictionaries: 'Install a module from a file', commentaries: 'Install a module from a file', none: 'Install a module from a file' };
+const linkOf = (tree) => find(tree, n => n.type === 'button' && (n.props || {})['data-install-from-file'] !== undefined);
+const wordsOf = (btn) => btn.props['aria-label'];   // an icon-only button: its name is the aria-label
 
-test('S1 — the quiet "Have a … file? Install it" line is on every category and every tab with the right words, and pressing it opens the file picker', async () => {
+test('S1 — the floating + "Install a … from a file" button is on every category and every tab with the right words, and pressing it opens the file picker', async () => {
   for (const category of [null, 'bibles', 'dictionaries', 'commentaries']) {
     for (const view of (category === 'bibles' || category === null) ? ['featured', 'language', 'installed'] : ['featured', 'installed']) {
       const s = store({ category, view });
@@ -76,18 +77,18 @@ test('S1 — the quiet "Have a … file? Install it" line is on every category a
   }
 });
 
-test('S1b — it is a real button, 44 px to tap, sits UNDER the tabs, and the old big card is gone', async () => {
+test('S1b — it is a real button, at least 44 px to tap, floats after the tabs, and the old big card and inline line are gone', async () => {
   const tree = await store({ category: 'bibles' }).draw();
   const all = rtexts(tree).join(' | ');
-  assert.doesNotMatch(all, /Install a Bible from a file|Got one over Signal/, 'the old big card is still on the page');
+  assert.doesNotMatch(all, /Got one over Signal|Install it/, 'the old big card or the old inline line is still on the page');
   const btn = linkOf(tree)[0];
-  assert.equal(btn.type, 'button', 'the link is not a real button');
-  assert.ok(parseInt(btn.props.style.minHeight, 10) >= 44, 'tap height under 44: ' + btn.props.style.minHeight);
-  assert.ok(!/\d/.test(String(btn.props.style.width || '')) || /%/.test(String(btn.props.style.width)), 'a fixed width could overflow a 320 px phone');
-  // order in the drawn page: the tab buttons first, then the link
+  assert.equal(btn.type, 'button', 'the control is not a real button');
+  assert.ok(parseInt(btn.props.style.width, 10) >= 44 && parseInt(btn.props.style.height, 10) >= 44, 'tap size under 44: ' + btn.props.style.width + ' x ' + btn.props.style.height);
+  assert.equal(btn.props.style.position, 'absolute', 'the control is not floating');
+  // order in the drawn page: the tab buttons first, then the floating button (last in the overlay)
   const order = find(tree, n => n.type === 'button').map(n => (n.props['data-install-from-file'] !== undefined ? wordsOf(n) : rtexts(n).join('').trim()));
-  const iTab = order.findIndex(t => /Featured$/.test(t)), iLink = order.indexOf('Have a Bible file? Install it');
-  assert.ok(iTab >= 0 && iLink > iTab, 'the link is not under the tabs: ' + order.slice(0, 8));
+  const iTab = order.findIndex(t => /Featured$/.test(t)), iLink = order.indexOf('Install a Bible from a file');
+  assert.ok(iTab >= 0 && iLink > iTab, 'the button is not after the tabs: ' + order.slice(0, 8));
   // the segmented tabs still work and the link is on every one of them (checked in S1)
   assert.ok(order.some(t => /All bibles$/.test(t)) && order.some(t => /Installed$/.test(t)));
 });
@@ -550,14 +551,14 @@ test('S25 — --clay-text FOLLOWS A CHURCH BRAND when there is one (its hue), an
   assert.equal(darkNone.value, '#e68a66', 'dark clay text is no longer the accent itself');
 });
 
-test('S26 — the line\'s text has no trailing or leading whitespace (a JSX comment must not leave spaces in the button text)', async () => {
+test('S26 — the floating button\'s accessible name has no stray whitespace and it draws no words of its own (icon only)', async () => {
   for (const category of ['bibles', 'dictionaries', null]) {
     const tree = await store({ category, view: 'language' }).draw();
     const btn = linkOf(tree)[0];
-    const span = find(btn, n => n.type === 'span')[0];
-    const raw = rtexts(span).join('');
-    assert.equal(raw, raw.trim(), `${category}: the words carry stray whitespace: ${JSON.stringify(raw)}`);
-    assert.equal(span.kids.length, 1, `${category}: the span holds more than the words (${span.kids.length} children)`);
+    const name = wordsOf(btn);
+    assert.equal(name, name.trim(), `${category}: the name carries stray whitespace: ${JSON.stringify(name)}`);
+    assert.ok(name.length > 0, `${category}: the icon-only button has no accessible name`);
+    assert.equal(find(btn, n => n.type === 'span').length, 0, `${category}: the button draws visible words (it should be icon only)`);
   }
 });
 

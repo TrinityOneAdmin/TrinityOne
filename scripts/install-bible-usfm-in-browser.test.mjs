@@ -63,7 +63,7 @@ async function installViaLibrary(name, bytes, readerNeedle) {
     const events = []; const off = window.Bible.onFileInstall(e => events.push(e));
     const tab = await clickText(/^Library$/); await wait(600);
     const store = await clickText(/^Bibles/); await wait(900);
-    const btn = [...document.querySelectorAll('button')].find(x => /Have a Bible file\\? Install it/.test(x.textContent));
+    const btn = document.querySelector('button[data-install-from-file][aria-label="Install a Bible from a file"]');   // the floating + (owner 2026-12-09), which replaced the inline "Have a Bible file? Install it" line
     if (btn) btn.click();
     const input = [...document.querySelectorAll('input[type=file]')].pop();
     const dt = new DataTransfer(); dt.items.add(new File([Uint8Array.from(atob('${b64}'), c => c.charCodeAt(0))], ${JSON.stringify(name)}));
@@ -137,7 +137,7 @@ test('a single-book USFM file installed from the Library reads, and reads again 
 // Round-2 device testing: "the reader returns to BSB after every restart". Everything below goes through the READER'S OWN
 // controls — the translation pill in its header, the Translations sheet's row, the footer's next-chapter button — and
 // reads back what the reader header and page show after a REAL reload. Nothing here calls Bible.setActive.
-const HEADER = `[...document.querySelectorAll('div')].map(d => [...d.children].filter(c => c.tagName === 'BUTTON' && c.style.borderRadius === '12px')).find(bs => bs.length >= 3 && /^[A-Za-z0-9+]{2,8}$/.test(bs[2].innerText.trim()) && /^\\d+$/.test(bs[1].innerText.trim()))`;
+const HEADER = `(() => { const v = document.querySelector('button[data-tour="version"]'); const pill = v && v.previousElementSibling; const bb = pill ? [...pill.querySelectorAll('button')] : []; return bb.length === 2 && /^[A-Za-z0-9+]{2,8}$/.test(v.innerText.trim()) && /^\\d+$/.test(bb[1].innerText.trim()) ? [bb[0], bb[1], v] : undefined; })()`;   // book+chapter are ONE pill (two buttons in a span) beside the version chip, since the 2026-12 reader toolbar
 async function openRead() {
   await ev(`(async () => { const wait = (ms) => new Promise(r => setTimeout(r, ms));
     for (let i = 0; i < 40; i++) { const el = [...document.querySelectorAll('button, [role=button], div')].reverse().find(x => /^Read$/.test((x.textContent || '').trim())); if (el) { el.click(); break; } await wait(250); }
@@ -176,7 +176,7 @@ test('the translation picked in the reader\'s own sheet is the one the reader op
   h = await header();
   // turn one page with the footer, so the place saved under this translation is not where it opened
   const before = h.book + ' ' + h.chap;
-  const pressed = await ev(`(() => { const bs = [...document.querySelectorAll('button')].filter(b => b.style.borderRadius === '15px'); if (bs.length !== 2) return null; const b = /^End$/.test(bs[1].innerText.trim()) ? bs[0] : bs[1]; b.click(); return b.innerText.trim(); })()`);   // 3 John is the last book: then the previous one
+  const pressed = await ev(`(() => { const bs = [...document.querySelectorAll('[data-reader-pager] button')]; if (bs.length !== 2) return null; const b = bs[1].disabled ? bs[0] : bs[1]; if (b.disabled) return null; b.click(); return b.getAttribute('aria-label'); })()`);   // the computer layout's floating chapter pager (it replaced the footer nav); the last chapter has no next: then the previous one
   assert.ok(pressed, 'no footer prev/next pair'); await sleep(800);
   h = await header(); const place = h.book + ' ' + h.chap;
   assert.notEqual(place, before, 'the footer button did not turn the page: before ' + before + ', pressed ' + JSON.stringify(pressed) + ', after ' + place + ' / ' + (await ev('document.body.innerText')).slice(0, 300).replace(/\s+/g, ' '));
