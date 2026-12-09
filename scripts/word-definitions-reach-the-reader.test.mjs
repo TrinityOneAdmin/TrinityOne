@@ -296,7 +296,7 @@ test('POINT OF USE: a closed sheet looks nothing up (the card must not download 
 function liftEngineRefs() {
   const a = ENGINE.indexOf('  const BOOK_NAMES = [');
   const b = ENGINE.indexOf('  const USFM_BOOK = {');
-  const c = ENGINE.indexOf('  function refLabel(loc, v)');
+  const c = ENGINE.indexOf('  function refLabel(loc, v');
   const d = ENGINE.indexOf('\n', ENGINE.indexOf('  function refKey(loc, v)'));
   assert.ok(a > 0 && b > a && c > b && d > c, 're-anchor: engine.js reference helpers moved');
   return new Function(ENGINE.slice(a, b) + ENGINE.slice(c, d) + '\nreturn { bookName, parseRef, refLabel, refKey };')();
