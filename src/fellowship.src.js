@@ -7149,6 +7149,23 @@ window.Fellowship = {
   subscribeDMs(onConvos) {
     if (!pub) { onConvos([]); return () => {}; }
     const byPeer = new Map();
+    // An edit REFRESHES the preview of the message it names and nothing else — never lastTs, so the row does not
+    // reorder and the unread dot (keyed off the "You:" prefix + lastTs in app.jsx) does not light. Forgery guard as
+    // subscribeThread.editFor: only the message's OWN author may rewrite it, so a peer cannot rewrite your "You:" preview.
+    const dmEdit = new Map();   // target cid -> { text, ts, author }; newest ts wins
+    const stashEdit = (cid, text, ts, author) => {
+      if (!cid || _dmDeletedHas(cid)) return;
+      const prev = dmEdit.get(cid);
+      if (prev && prev.ts >= ts) return;
+      dmEdit.set(cid, { text, ts, author });
+    };
+    const applyEditToPreview = (peer) => {
+      const row = byPeer.get(peer); if (!row || !row.cid) return false;
+      const ed = dmEdit.get(row.cid); if (!ed || ed.author !== row.author) return false;   // self-only: a forged edit is ignored
+      const np = (row.author === pub ? 'You: ' : '') + ed.text;
+      if (row.preview === np) return false;
+      row.preview = np; return true;
+    };
     const emit = _coalesce(() => onConvos([...byPeer.values()].sort((a, b) => (b.lastTs || 0) - (a.lastTs || 0))));
     const handleWrap = async (e) => {
       const u = window.Fellowship._unwrapDM ? window.Fellowship._unwrapDM(e) : null;
@@ -7159,13 +7176,19 @@ window.Fellowship = {
       if (!(await _wrapSenderAllowed(r.pubkey))) return;   // the sender is blocked (the relay could not tell): no inbox row, no cursor advance
       if (_dmDeletedHas(r.id)) return;   // deleted here: the self-wrap persists on the relay
       let _un = null; try { _un = window.Fellowship._dmUnwrap(r.content); } catch (err) {}
-      if (_un && _un.edit) return;   // an EDIT is not a new conversation event: no inbox row, no preview, no lastTs bump (so no unread dot)
+      if (_un && _un.edit) {   // an EDIT: never a new row or lastTs bump; only REFRESH the preview if it names this peer's latest message (self-only)
+        stashEdit(_un.edit, _un.text, r.created_at, r.pubkey);
+        const ep = r.pubkey === pub ? to : r.pubkey;
+        if (applyEditToPreview(ep)) emit();
+        return;
+      }
       if (r.pubkey !== pub && window.Fellowship._dmSeen) window.Fellowship._dmSeen({ created_at: r.created_at });
       const peer = r.pubkey === pub ? to : r.pubkey;
       const prev = byPeer.get(peer);
       if (prev && prev.lastTs >= r.created_at) return;
       let preview = ''; try { preview = window.Fellowship._dmUnwrap(r.content).text; } catch (err) { preview = '🔒'; }
-      byPeer.set(peer, { peer, lastTs: r.created_at, preview: (r.pubkey === pub ? 'You: ' : '') + preview });
+      byPeer.set(peer, { peer, lastTs: r.created_at, preview: (r.pubkey === pub ? 'You: ' : '') + preview, author: r.pubkey, cid: r.id });
+      applyEditToPreview(peer);   // an edit that arrived before its message
       emit();
     };
     const handle = async (e) => {
@@ -7176,9 +7199,15 @@ window.Fellowship = {
       if (_dmDeletedHas((e.tags.find(t => t[0] === 'cid') || [])[1], e.id)) return;   // deleted here
       const prev = byPeer.get(peer);
       if (prev && prev.lastTs >= e.created_at) return;
-      let preview = '', _isEdit = false; try { const _un = window.Fellowship._dmUnwrap(await _dmDecrypt(sk, peer, e.content)); preview = _un.text; _isEdit = !!_un.edit; } catch (err) { preview = '🔒'; }
-      if (_isEdit) return;   // an EDIT is not a new conversation event: no inbox row, no preview, no lastTs bump (so no unread dot)
-      byPeer.set(peer, { peer, lastTs: e.created_at, preview: (e.pubkey === pub ? 'You: ' : '') + preview });
+      let preview = '', _isEdit = false, _editTgt = null; try { const _un = window.Fellowship._dmUnwrap(await _dmDecrypt(sk, peer, e.content)); preview = _un.text; _isEdit = !!_un.edit; _editTgt = _un.edit || null; } catch (err) { preview = '🔒'; }
+      if (_isEdit) {   // an EDIT: never a new row or lastTs bump; only REFRESH the preview if it names this peer's latest message (self-only)
+        stashEdit(_editTgt, preview, e.created_at, e.pubkey);
+        if (applyEditToPreview(peer)) emit();
+        return;
+      }
+      const cid = (e.tags.find(t => t[0] === 'cid') || [])[1];
+      byPeer.set(peer, { peer, lastTs: e.created_at, preview: (e.pubkey === pub ? 'You: ' : '') + preview, author: e.pubkey, cid });
+      applyEditToPreview(peer);   // an edit that arrived before its message
       emit();
     };
     const sub = pool.subscribeMany(dmReadRelays(), [

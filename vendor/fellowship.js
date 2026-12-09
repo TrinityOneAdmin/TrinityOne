@@ -13281,6 +13281,23 @@
         };
       }
       const byPeer = /* @__PURE__ */ new Map();
+      const dmEdit = /* @__PURE__ */ new Map();
+      const stashEdit = (cid, text, ts, author) => {
+        if (!cid || _dmDeletedHas(cid)) return;
+        const prev = dmEdit.get(cid);
+        if (prev && prev.ts >= ts) return;
+        dmEdit.set(cid, { text, ts, author });
+      };
+      const applyEditToPreview = (peer) => {
+        const row = byPeer.get(peer);
+        if (!row || !row.cid) return false;
+        const ed = dmEdit.get(row.cid);
+        if (!ed || ed.author !== row.author) return false;
+        const np = (row.author === pub ? "You: " : "") + ed.text;
+        if (row.preview === np) return false;
+        row.preview = np;
+        return true;
+      };
       const emit = _coalesce(() => onConvos([...byPeer.values()].sort((a, b) => (b.lastTs || 0) - (a.lastTs || 0))));
       const handleWrap = async (e) => {
         const u = window.Fellowship._unwrapDM ? window.Fellowship._unwrapDM(e) : null;
@@ -13295,7 +13312,12 @@
           _un = window.Fellowship._dmUnwrap(r.content);
         } catch (err) {
         }
-        if (_un && _un.edit) return;
+        if (_un && _un.edit) {
+          stashEdit(_un.edit, _un.text, r.created_at, r.pubkey);
+          const ep = r.pubkey === pub ? to : r.pubkey;
+          if (applyEditToPreview(ep)) emit();
+          return;
+        }
         if (r.pubkey !== pub && window.Fellowship._dmSeen) window.Fellowship._dmSeen({ created_at: r.created_at });
         const peer = r.pubkey === pub ? to : r.pubkey;
         const prev = byPeer.get(peer);
@@ -13306,7 +13328,8 @@
         } catch (err) {
           preview = "\u{1F512}";
         }
-        byPeer.set(peer, { peer, lastTs: r.created_at, preview: (r.pubkey === pub ? "You: " : "") + preview });
+        byPeer.set(peer, { peer, lastTs: r.created_at, preview: (r.pubkey === pub ? "You: " : "") + preview, author: r.pubkey, cid: r.id });
+        applyEditToPreview(peer);
         emit();
       };
       const handle = async (e) => {
@@ -13317,16 +13340,23 @@
         if (_dmDeletedHas((e.tags.find((t) => t[0] === "cid") || [])[1], e.id)) return;
         const prev = byPeer.get(peer);
         if (prev && prev.lastTs >= e.created_at) return;
-        let preview = "", _isEdit = false;
+        let preview = "", _isEdit = false, _editTgt = null;
         try {
           const _un = window.Fellowship._dmUnwrap(await _dmDecrypt(sk, peer, e.content));
           preview = _un.text;
           _isEdit = !!_un.edit;
+          _editTgt = _un.edit || null;
         } catch (err) {
           preview = "\u{1F512}";
         }
-        if (_isEdit) return;
-        byPeer.set(peer, { peer, lastTs: e.created_at, preview: (e.pubkey === pub ? "You: " : "") + preview });
+        if (_isEdit) {
+          stashEdit(_editTgt, preview, e.created_at, e.pubkey);
+          if (applyEditToPreview(peer)) emit();
+          return;
+        }
+        const cid = (e.tags.find((t) => t[0] === "cid") || [])[1];
+        byPeer.set(peer, { peer, lastTs: e.created_at, preview: (e.pubkey === pub ? "You: " : "") + preview, author: e.pubkey, cid });
+        applyEditToPreview(peer);
         emit();
       };
       const sub = pool.subscribeMany(dmReadRelays(), [
