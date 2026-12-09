@@ -60,14 +60,5 @@ test('one Bible, compare on, 900 to 1100 wide: the bar never overflows, nothing 
   } finally { a.close(); }
 });
 
-// ROUND 5 (b): the phone is unchanged: ONE Bible, compare on, there is no second chip (it appears once a second version exists).
-test('PHONE (390): one Bible, compare on, there is NO second-version chip', { skip, timeout: 300000 }, async () => {
-  const a = await openApp({ port: gw.port, width: 390, height: 800, seed: SEED, path: '/index.html?tab=read', mobile: true });
-  try {
-    await a.waitFor(`document.querySelector('#rv-1')`, 'the phone reader', 150000); await sleep(1500);
-    assert.equal(await a.ev(`Bible.versions().length`), 1, 'this test needs exactly one Bible');
-    await a.ev(`document.querySelector('[aria-label="Compare translations"]').click()`); await sleep(900);
-    assert.equal(await a.ev(`!!document.querySelector('[aria-label="Compare translations"]')`), true, 'no compare control on the phone toolbar: the test is not exercising compare');
-    assert.equal(await a.ev(`!document.querySelector('[data-tour="compare-version"]')`), true, 'the phone got a second-version chip with one Bible installed');
-  } finally { a.close(); }
-});
+// (ROUND 5 (b), 'PHONE (390): NO second-version chip with one Bible', asserted the old phone behaviour and was removed 2026-12-09:
+// the phone now shows the chip too, proved by the-phone-compare-offers-the-second-version.test.mjs.)

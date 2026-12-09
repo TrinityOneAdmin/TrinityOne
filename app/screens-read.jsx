@@ -1904,8 +1904,8 @@ function ReadScreen({ ctx }) {
   const [moreAnchor, setMoreAnchor] = useS(null);   // the More button's rect while its menu is open
   const _plansOn = !(ctx.church && ctx.church.features && ctx.church.features.resources === false);
   // ONE decision for "the compare-version chip exists", used by the one-row ladder, the measure row and the toolbar, so the three cannot disagree. On a desktop it
-  // exists whenever compare is on, even with one Bible installed (its sheet is where a second one is added); the phone waits for a second version.
-  const _hasCmp = !!compare && (Bible.versions().length > 1 || !!ctx.desktop);
+  // exists whenever compare is on, even with one Bible installed (its sheet is where a second one is added), on the phone as on a computer.
+  const _hasCmp = !!compare;
   const _all = ['search', 'compare', 'sliders', 'listen', 'tabs'];
   const barPlan = (ctx.desktop && colW != null && M) ? readerBarPlan(colW, M, { cmp: _hasCmp, listen: true, plans: _plansOn, study: !!ctx.setStudyPanelOff })
     : { mode: (!!ctx.desktop && (colW == null || colW >= ONE_ROW_MIN)) ? 'one' : 'two', shown: _all, more: false };
@@ -2050,7 +2050,7 @@ function ReadScreen({ ctx }) {
   const verses = React.useMemo(() => Bible.getVerses(loc.book, loc.chap, version), [loc.book, loc.chap, version]);
   const vlist = Bible.versions();
   // 2026-12-08: on a desktop the compare-version chip is shown even with ONE Bible installed (cmpAbbr is then the same version), so the member can still
-  // open its sheet and add a translation. The phone keeps hiding it until a second version exists.
+  // open its sheet and add a translation. 2026-12-09: the phone does the same.
   const cmpAbbr = compare === true ? ((vlist.find(v => v.abbr !== version) || {}).abbr || version) : compare;
   const cmpVerses = React.useMemo(() => cmpAbbr ? Bible.getVerses(loc.book, loc.chap, cmpAbbr) : [], [loc.book, loc.chap, cmpAbbr]);
   const cmpIdx = React.useMemo(() => { const m = {}; cmpVerses.forEach(v => { const ids = String(v.v).split('-'); ids.forEach(id => { m[id] = v; }); }); return m; }, [cmpVerses]);
