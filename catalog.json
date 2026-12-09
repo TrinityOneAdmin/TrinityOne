@@ -300,6 +300,19 @@
      "desc": "The Reformation study notes that shaped English Bible reading — marginal commentary on all 66 books, in modern spelling."
     },
     {
+     "id": "study-maps",
+     "name": "Bible Maps",
+     "abbr": "MAPS",
+     "kind": "study-notes",
+     "category": "commentaries",
+     "url": "modules/study-maps.json",
+     "format": "JSON",
+     "size": "2.0 MB",
+     "sha256": "26516d61fc2bc61969b4e9a094d2d61fddaa44381bf8f948b3791d47cd422a3f",
+     "license": "Maps: The Holy Land in Geography and in History (T. MacCoun), 1899 — public domain (Wikimedia Commons)",
+     "desc": "Twelve colour maps — the Exodus, the tribal allotments, David & Solomon’s kingdom, the divided kingdom, the empires of the exile, the Holy Land in Christ’s time, and Paul’s journeys — each keyed to its passage and shown in the Study panel."
+    },
+    {
      "id": "import-cmt",
      "name": "Import a commentary…",
      "kind": "import",

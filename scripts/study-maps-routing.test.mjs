@@ -18,7 +18,8 @@
 // IndexedDB/localStorage; a reboot is a fresh engine over the SAME stored state. No app/*.jsx text match.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { phone, readyPhone, enc, sha } from './install-bible-harness.mjs';
+import { readFileSync } from 'node:fs';
+import { phone, readyPhone, enc, sha, ROOT } from './install-bible-harness.mjs';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
 const ACTS = 44;
@@ -27,7 +28,7 @@ const mapsBytes = () => enc(JSON.stringify({
   entries: [{ book: ACTS, chap: 13, v: 1, vTo: 3, html: 'Paul and Barnabas are set apart at Antioch.', image: { src: PNG, alt: 'a map' } }],
 }));
 const URL_ = 'modules/study-maps.json';
-const mapBlock = (B) => (B.getCommentary(ACTS, 13) || []).find(x => x.name === 'Bible Maps');
+const mapBlock = (B) => (B.getCommentary(ACTS, 13) || []).find(x => x.name && x.name.startsWith('Bible Maps'));
 const item = async (bytes) => ({ url: URL_, id: 'study-maps', abbr: 'MAPS', name: 'Bible Maps', kind: 'study-notes', format: 'JSON', sha256: await sha(bytes) });
 
 test('M1 (E1/E2) — a hosted study-notes map module installs via installModule as a COMMENTARY, not a dict/Bible', async () => {
@@ -37,8 +38,8 @@ test('M1 (E1/E2) — a hosted study-notes map module installs via installModule 
   const b = mapBlock(p.Bible);
   assert.ok(b, 'maps module absent from getCommentary — it did not install through the commentary path');
   assert.ok(b.rows[0].image && b.rows[0].image.src === PNG, 'the validated map image did not reach the Study-panel data');
-  assert.ok(p.Bible.commentaryList().some(c => c.name === 'Bible Maps'), 'not listed as a commentary (catOf/E2)');
-  assert.ok(!p.Bible.versions().some(v => v.name === 'Bible Maps'), 'wrongly registered as a Bible version');
+  assert.ok(p.Bible.commentaryList().some(c => c.name && c.name.startsWith('Bible Maps')), 'not listed as a commentary (catOf/E2)');
+  assert.ok(!p.Bible.versions().some(v => v.name && v.name.startsWith('Bible Maps')), 'wrongly registered as a Bible version');
 });
 
 test('M2 (E4) — the map module survives a reboot: restoreInstalled re-files it as a commentary, maps intact', async () => {
@@ -52,7 +53,7 @@ test('M2 (E4) — the map module survives a reboot: restoreInstalled re-files it
   const b = mapBlock(p2.Bible);
   assert.ok(b, 'after reboot the maps vanished from the Study panel (reloaded as a non-commentary)');
   assert.ok(b.rows[0].image && b.rows[0].image.src === PNG, 'after reboot the map image is gone');
-  assert.ok(p2.Bible.commentaryList().some(c => c.name === 'Bible Maps'), 'after reboot it is no longer a commentary');
+  assert.ok(p2.Bible.commentaryList().some(c => c.name && c.name.startsWith('Bible Maps')), 'after reboot it is no longer a commentary');
 });
 
 test('M3 — a tampered hosted module (sha mismatch) is refused, so no mis-pinned map reaches the panel', async () => {
@@ -61,4 +62,27 @@ test('M3 — a tampered hosted module (sha mismatch) is refused, so no mis-pinne
   const bad = await item(bytes); bad.sha256 = '0'.repeat(64);
   await assert.rejects(() => p.Bible.installModule(bad), 'a wrong pin must throw');
   assert.ok(!mapBlock(p.Bible), 'a refused module must not appear in the Study panel');
+});
+
+test('M4 — the SHIPPED modules/study-maps.json: every map reaches the Study panel on its chapter, validated', async () => {
+  // Drives the real file on disk through the real engine. Each entry's map must arrive as a validated data:
+  // image on its own book+chapter, and all under one MacCoun credit. Deleting a map, or breaking its data URI,
+  // turns this red — the point-of-use gate the device proof cannot automate for the <img> render itself.
+  const mod = JSON.parse(readFileSync(ROOT + 'modules/study-maps.json', 'utf8'));
+  assert.equal(mod.kind, 'study-notes'); assert.ok(mod.entries.length >= 12, 'expected >=12 maps');
+  assert.ok(/MacCoun/.test(mod.license), 'single MacCoun credit line present');
+  const p = await readyPhone();
+  const r = await p.Bible.installFromBytes(Buffer.from(JSON.stringify(mod), 'utf8'), 'study-maps.json');
+  assert.equal(r.ok, true); assert.equal(r.kind, 'comment', 'ships as a commentary');
+  let shown = 0;
+  for (const e of mod.entries) {
+    const blk = (p.Bible.getCommentary(e.book, e.chap) || []).find(x => x.name && x.name.startsWith('Bible Maps'));
+    assert.ok(blk, `no Bible Maps block on book ${e.book} ch ${e.chap}`);
+    const row = blk.rows.find(rr => rr.image && rr.image.src);
+    assert.ok(row, `the map image did not validate on book ${e.book} ch ${e.chap}`);
+    assert.match(row.image.src, /^data:image\/webp;/, 'map is a webp data: URI');
+    assert.ok(row.image.alt && row.image.alt.length > 3, 'map has descriptive alt');
+    shown++;
+  }
+  assert.ok(shown >= 12, `only ${shown} maps reached the panel`);
 });

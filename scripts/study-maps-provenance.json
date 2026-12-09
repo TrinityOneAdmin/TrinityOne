@@ -1,0 +1,115 @@
+{
+  "work": "The Holy Land in Geography and in History (T. MacCoun), 1899",
+  "license": "Maps: The Holy Land in Geography and in History (T. MacCoun), 1899 — public domain (Wikimedia Commons)",
+  "count": 12,
+  "maps": [
+    {
+      "subject": "The Exodus route out of Egypt",
+      "book": 2,
+      "chap": 12,
+      "source_url": "https://commons.wikimedia.org/wiki/File:MACCOUN(1899)%20p047%20ABOUT%201440%20B.C.%20-%20LOWER%20EGYPT.jpg",
+      "work": "The Holy Land in Geography and in History (T. MacCoun), 1899",
+      "pd_basis": "First published 1899, US public domain by date; scan via Wikimedia Commons (Commons licence tag: Public domain)",
+      "bytes": 166287
+    },
+    {
+      "subject": "Canaan divided among the tribes of Israel",
+      "book": 6,
+      "chap": 13,
+      "source_url": "https://commons.wikimedia.org/wiki/File:MACCOUN(1899)%20p079%20SECOND%20DIVISION%20BY%20JOSHUA.jpg",
+      "work": "The Holy Land in Geography and in History (T. MacCoun), 1899",
+      "pd_basis": "First published 1899, US public domain by date; scan via Wikimedia Commons (Commons licence tag: Public domain)",
+      "bytes": 173279
+    },
+    {
+      "subject": "The kingdom of David and Solomon",
+      "book": 11,
+      "chap": 4,
+      "source_url": "https://commons.wikimedia.org/wiki/File:MACCOUN(1899)%20p095%20ABOUT%20975%20TO%20930%20B.C.%20-%20KINGDOM%20OF%20DAVID%20AND%20SOLOMON.jpg",
+      "work": "The Holy Land in Geography and in History (T. MacCoun), 1899",
+      "pd_basis": "First published 1899, US public domain by date; scan via Wikimedia Commons (Commons licence tag: Public domain)",
+      "bytes": 104183
+    },
+    {
+      "subject": "The divided kingdom: Israel and Judah",
+      "book": 11,
+      "chap": 12,
+      "source_url": "https://commons.wikimedia.org/wiki/File:MACCOUN(1899)%20p101%20ABOUT%20930%20B.C.%20-%20THE%20DIVISION%20OF%20SOLOMON%27S%20KINGDOM.jpg",
+      "work": "The Holy Land in Geography and in History (T. MacCoun), 1899",
+      "pd_basis": "First published 1899, US public domain by date; scan via Wikimedia Commons (Commons licence tag: Public domain)",
+      "bytes": 131339
+    },
+    {
+      "subject": "The Assyrian conquest and the exile of Israel, 722 BC",
+      "book": 12,
+      "chap": 17,
+      "source_url": "https://commons.wikimedia.org/wiki/File:MACCOUN(1899)%20p121%20722%20B.C.%20FALL%20OF%20ISRAEL%20-%20TAKEN%20CAPATIVE%20BY%20SARGON.jpg",
+      "work": "The Holy Land in Geography and in History (T. MacCoun), 1899",
+      "pd_basis": "First published 1899, US public domain by date; scan via Wikimedia Commons (Commons licence tag: Public domain)",
+      "bytes": 98807
+    },
+    {
+      "subject": "Assyrian, Babylonian and Persian empires",
+      "book": 15,
+      "chap": 1,
+      "source_url": "https://commons.wikimedia.org/wiki/File:MACCOUN(1899)%20p113%20MESOPOTAMEAN%20EMPIRES.jpg",
+      "work": "The Holy Land in Geography and in History (T. MacCoun), 1899",
+      "pd_basis": "First published 1899, US public domain by date; scan via Wikimedia Commons (Commons licence tag: Public domain)",
+      "bytes": 124791
+    },
+    {
+      "subject": "The Holy Land in the time of Christ",
+      "book": 42,
+      "chap": 2,
+      "source_url": "https://commons.wikimedia.org/wiki/File:MACCOUN(1899)%20p175%207%20A.D.-%2037%20A.D.%20PALESTINE%20-%20THE%20TIME%20OF%20THE%20CHRIST.jpg",
+      "work": "The Holy Land in Geography and in History (T. MacCoun), 1899",
+      "pd_basis": "First published 1899, US public domain by date; scan via Wikimedia Commons (Commons licence tag: Public domain)",
+      "bytes": 189555
+    },
+    {
+      "subject": "The Sea of Galilee, scene of Christ's teaching",
+      "book": 41,
+      "chap": 1,
+      "source_url": "https://commons.wikimedia.org/wiki/File:MACCOUN(1899)%20p177%20SCENE%20OF%20CHRIST%27S%20TEACHINGS.jpg",
+      "work": "The Holy Land in Geography and in History (T. MacCoun), 1899",
+      "pd_basis": "First published 1899, US public domain by date; scan via Wikimedia Commons (Commons licence tag: Public domain)",
+      "bytes": 260087
+    },
+    {
+      "subject": "Plan of Jerusalem in the time of Herod",
+      "book": 43,
+      "chap": 2,
+      "source_url": "https://commons.wikimedia.org/wiki/File:MACCOUN(1899)%20p179%20JERUSALEM,%20TIME%20OF%20HEROD.jpg",
+      "work": "The Holy Land in Geography and in History (T. MacCoun), 1899",
+      "pd_basis": "First published 1899, US public domain by date; scan via Wikimedia Commons (Commons licence tag: Public domain)",
+      "bytes": 335719
+    },
+    {
+      "subject": "Paul's first and second missionary journeys",
+      "book": 44,
+      "chap": 13,
+      "source_url": "https://commons.wikimedia.org/wiki/File:MACCOUN(1899)%20p225%20PAUL%27S%201ST%20AND%202D%20TOURS.jpg",
+      "work": "The Holy Land in Geography and in History (T. MacCoun), 1899",
+      "pd_basis": "First published 1899, US public domain by date; scan via Wikimedia Commons (Commons licence tag: Public domain)",
+      "bytes": 118103
+    },
+    {
+      "subject": "Paul's third journey and voyage to Rome",
+      "book": 44,
+      "chap": 27,
+      "source_url": "https://commons.wikimedia.org/wiki/File:MACCOUN(1899)%20p227%20PAULS%203D%20TOUR%20AND%20VOYAGE%20TO%20ROME.jpg",
+      "work": "The Holy Land in Geography and in History (T. MacCoun), 1899",
+      "pd_basis": "First published 1899, US public domain by date; scan via Wikimedia Commons (Commons licence tag: Public domain)",
+      "bytes": 73235
+    },
+    {
+      "subject": "Rome in the East: the Roman world of the New Testament",
+      "book": 44,
+      "chap": 1,
+      "source_url": "https://commons.wikimedia.org/wiki/File:MACCOUN(1899)%20p151%20ROME%20IN%20THE%20EAST.jpg",
+      "work": "The Holy Land in Geography and in History (T. MacCoun), 1899",
+      "pd_basis": "First published 1899, US public domain by date; scan via Wikimedia Commons (Commons licence tag: Public domain)",
+      "bytes": 276775
+    }
+  ]
+}
