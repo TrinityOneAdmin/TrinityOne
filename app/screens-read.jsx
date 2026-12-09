@@ -1,6 +1,33 @@
 // screens-read.jsx — the Bible reader, wired to the live module engine (window.Bible)
 const { useState: useS, useEffect: useE, useRef: useR } = React;
 
+// Tap-to-enlarge lightbox for a reader illustration (story hero / study-note map). Full-screen overlay: the image
+// fits the screen by default; tapping the IMAGE toggles actual-size (the overlay scrolls/pans, so a 1100px map
+// gives real extra detail on a phone); tapping the backdrop, the ✕, or Escape closes. src is already a validated
+// data: URI (storyImage / getCommentary ran _safeImg); re-guarded here through window.safeImgUrl as belt-and-braces.
+function ImageLightbox({ src, alt, onClose }) {
+  const [zoom, setZoom] = React.useState(false);
+  React.useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const safe = (window.safeImgUrl ? window.safeImgUrl(String(src || '')) : src) || '';
+  if (!safe) return null;
+  return (
+    <div onClick={onClose} role="dialog" aria-modal="true" aria-label={alt || 'Illustration'}
+      style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(12,9,6,.93)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'auto', padding: 12, WebkitOverflowScrolling: 'touch', animation: 'trinityFade .2s ease both' }}>
+      <img src={safe} alt={alt || ''} onClick={(e) => { e.stopPropagation(); setZoom(z => !z); }}
+        style={zoom
+          ? { maxWidth: 'none', width: 'auto', height: 'auto', margin: 'auto', cursor: 'zoom-out', borderRadius: 6 }
+          : { maxWidth: '96vw', maxHeight: '90vh', width: 'auto', height: 'auto', objectFit: 'contain', cursor: 'zoom-in', borderRadius: 6, boxShadow: '0 8px 40px rgba(0,0,0,.5)' }} />
+      {alt ? <div onClick={(e) => e.stopPropagation()} style={{ position: 'fixed', left: 0, right: 0, bottom: 0, padding: '10px 16px calc(env(safe-area-inset-bottom,0px) + 12px)', background: 'linear-gradient(transparent, rgba(0,0,0,.55))', color: 'rgba(255,255,255,.92)', font: '13px/1.4 var(--font-ui)', textAlign: 'center' }}>{alt}</div> : null}
+      <button type="button" aria-label="Close" onClick={onClose}
+        style={{ position: 'fixed', top: 'calc(env(safe-area-inset-top,0px) + 10px)', right: 14, width: 44, height: 44, borderRadius: 22, border: 'none', background: 'rgba(0,0,0,.45)', color: '#fff', fontSize: 20, lineHeight: 1, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 61 }}>✕</button>
+    </div>
+  );
+}
+
 const HL_COLORS = [
   { id: 'yellow', v: 'var(--hl-yellow)' },
   { id: 'green', v: 'var(--hl-green)' },
@@ -1464,6 +1491,7 @@ function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, read
   const [comm, setComm] = useS([]);              // commentary content for this chapter (from getCommentary)
   const [xrefs, setXrefs] = useS({});            // this chapter's cross-references: { verse: [displayRef, …] }
   const [xrefPreview, setXrefPreview] = useS(null);   // a cross-reference being previewed before jumping to it
+  const [zoomImg, setZoomImg] = useS(null);           // a study-note illustration (map) being viewed enlarged
   const [xrefOpen, setXrefOpen] = useS({});           // verse -> show all its cross-refs (past the first 4)
   // The cross-reference SOURCE picker (mirrors the commentary picker). 'all' is the merge; any other value is
   // a source abbr. Persisted in localStorage; resolved against the live crossrefList() on every read, so a
@@ -1862,7 +1890,8 @@ function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, read
                       data:image/<raster> URI via _safeImg; rendered as a CONTROLLED <img>, never dangerouslySetInnerHTML. */}
                   {b.image && b.image.src ? (
                     <img src={window.safeImgUrl ? window.safeImgUrl(b.image.src) : b.image.src} alt={b.image.alt || ''} loading="lazy"
-                      style={{ display: 'block', width: '100%', maxWidth: 620, height: 'auto', margin: '10px auto 0', borderRadius: 10, boxShadow: 'var(--shadow)' }} />
+                      onClick={() => setZoomImg({ src: b.image.src, alt: b.image.alt || '' })} title="Tap to enlarge"
+                      style={{ display: 'block', width: '100%', maxWidth: 620, height: 'auto', margin: '10px auto 0', borderRadius: 10, boxShadow: 'var(--shadow)', cursor: 'zoom-in' }} />
                   ) : null}
                 </div>
               ))}
@@ -1884,6 +1913,7 @@ function CommentaryPanel({ loc, label, open, onClose, ctx, docked, syncRef, read
           )}
         </div>
       </div>
+      {zoomImg ? <ImageLightbox src={zoomImg.src} alt={zoomImg.alt} onClose={() => setZoomImg(null)} /> : null}
       <XrefPreviewSheet refStr={xrefPreview} open={!!xrefPreview} version={ctx.version}
         onClose={() => setXrefPreview(null)}
         onGo={(t) => { setXrefPreview(null); onClose(); ctx.gotoRef(t.book, t.chap, t.verse); }}
@@ -1920,6 +1950,7 @@ function ReadScreen({ ctx }) {
   const H = oneRow ? 54 : 122;
   const [cmpSide, setCmpSide] = useS(null);
   const [scale, setScale] = useS(() => lsGet('trinityone.readerScale', 1.08));
+  const [storyZoom, setStoryZoom] = useS(null);   // a story illustration being viewed enlarged (tap to enlarge)
   const [serif, setSerif] = useS(() => lsGet('trinityone.readerSerif', true));
   const [showStrongs, setShowStrongs] = useS(() => lsGet('trinityone.readerStrongs', true));
   const [sel, setSel] = useS([]);   // selected verse numbers — multi-select to copy/share a passage together
@@ -2365,9 +2396,11 @@ function ReadScreen({ ctx }) {
               const im = (typeof Bible.storyImage === 'function') ? Bible.storyImage(version, loc.chap) : null;
               return (im && im.src) ? (
                 <img src={im.src} alt={im.alt || ''} loading="lazy"
-                  style={{ display: 'block', width: 'min(320px, 82%)', height: 'auto', margin: '16px auto 0', borderRadius: 10, boxShadow: 'var(--shadow)' }} />
+                  onClick={() => setStoryZoom({ src: im.src, alt: im.alt || '' })} title="Tap to enlarge"
+                  style={{ display: 'block', width: 'min(320px, 82%)', height: 'auto', margin: '16px auto 0', borderRadius: 10, boxShadow: 'var(--shadow)', cursor: 'zoom-in' }} />
               ) : null;
             })() : null}
+            {storyZoom ? <ImageLightbox src={storyZoom.src} alt={storyZoom.alt} onClose={() => setStoryZoom(null)} /> : null}
           </div>
 
           {verses.length === 0 ? (() => {
