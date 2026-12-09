@@ -1179,29 +1179,40 @@ function InstalledBrowser({ ctx, category, force }) {
 }
 
 // "Browse by language" tier — the deep eBible.org mirror (1,290 translations)
-function MirrorBrowser({ mirror, ctx }) {
+function MirrorBrowser({ mirror, ctx, kids = [] }) {
+  const KIDS = '__kids__';
   const [lang, setLang] = React.useState('eng');
   const [q, setQ] = React.useState('');
   const query = q.trim().toLowerCase();
 
-  // top languages as quick chips; the rest are reachable via search
-  const topLangs = mirror.languages.slice(0, 12);
   const curLang = mirror.languages.find(l => l.code === lang);
+  const kidsMode = lang === KIDS && kids.length > 0 && !query;   // Children's Bibles come from OUR catalog, not the ebible mirror. Gated on !query so a SEARCH shows ebible results WITH the ebible disclosure, never under the kids note.
 
   let items;
   if (query) {
     items = mirror.items.filter(i =>
       i.name.toLowerCase().includes(query) || i.abbr.toLowerCase().includes(query) ||
       i.langName.toLowerCase().includes(query)).slice(0, 80);
+  } else if (kidsMode) {
+    items = kids;
   } else {
     items = mirror.items.filter(i => i.lang === lang);
   }
 
   return (
     <React.Fragment>
-      <div style={{ fontSize: 12.5, color: 'var(--ink-3)', margin: '2px 0 12px', display: 'flex', alignItems: 'center', gap: 7 }}>
+      <div style={{ fontSize: 12.5, color: 'var(--ink-3)', margin: '2px 0 8px', display: 'flex', alignItems: 'center', gap: 7 }}>
         <Icon name="library" size={15} color="var(--ink-3)" />
-        {mirror.items.length.toLocaleString()} translations · {mirror.languages.length.toLocaleString()} languages · downloads in the app
+        {kidsMode
+          ? `${kids.length} children's ${kids.length === 1 ? 'bible' : 'bibles'} · retold stories for young readers`
+          : `${mirror.items.length.toLocaleString()} translations · ${mirror.languages.length.toLocaleString()} languages · downloads in the app`}
+      </div>
+
+      {/* source / privacy note — swaps for Children's Bibles (our own catalog, not ebible.org) */}
+      <div style={{ fontSize: 11.5, color: 'var(--ink-3)', lineHeight: 1.45, margin: '0 0 12px' }}>
+        {kidsMode
+          ? "Public-domain children's Bibles, downloaded from TrinityOne."
+          : "Downloads from ebible.org. They can see which translation you install."}
       </div>
 
       {/* search */}
@@ -1214,22 +1225,28 @@ function MirrorBrowser({ mirror, ctx }) {
         {q && <button onClick={() => setQ('')} style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', display: 'flex' }}><Icon name="x" size={16} /></button>}
       </div>
 
-      {/* language chips (hidden while searching) */}
+      {/* bibles filter: a dropdown — Children's Bibles (our catalog) first, then every mirror language (hidden while searching) */}
       {!query && (
-        <div className="no-scrollbar" style={{ display: 'flex', gap: 7, overflowX: 'auto', margin: '0 -18px 14px', padding: '0 18px' }}>
-          {topLangs.map(l => (
-            <Chip key={l.code} active={l.code === lang} onClick={() => setLang(l.code)}>{l.name} · {l.count}</Chip>
-          ))}
-          {curLang && !topLangs.some(l => l.code === lang) && <Chip active onClick={() => {}}>{curLang.name} · {curLang.count}</Chip>}
+        <div style={{ margin: '0 0 14px' }}>
+          <select value={lang} onChange={e => setLang(e.target.value)} aria-label="Filter bibles" data-bibles-filter
+            style={{ width: '100%', height: 44, padding: '0 12px', borderRadius: 13, cursor: 'pointer',
+              background: 'var(--surface-2)', border: '1px solid var(--line)', color: 'var(--ink)',
+              fontFamily: 'var(--font-ui)', fontSize: 14, fontWeight: 600 }}>
+            {kids.length ? <option value={KIDS}>Children's Bibles · {kids.length}</option> : null}
+            {mirror.languages.map(l => <option key={l.code} value={l.code}>{l.name} · {l.count}</option>)}
+          </select>
         </div>
       )}
 
       <div style={{ fontSize: 12, color: 'var(--ink-3)', fontWeight: 600, margin: '0 0 4px' }}>
         {query ? `${items.length}${items.length === 80 ? '+' : ''} match${items.length === 1 ? '' : 'es'}`
+               : kidsMode ? `Children's Bibles · ${items.length}`
                : `${curLang ? curLang.name : ''} · ${items.length} translation${items.length === 1 ? '' : 's'}`}
       </div>
-      <div>{items.map(item => <StoreRow key={item.id} item={{ ...item, lang: item.langName, size: item.scope }} catIcon="book" ctx={ctx} />)}</div>
-      {!items.length && <div style={{ padding: 24, textAlign: 'center', color: 'var(--ink-3)', fontSize: 13.5 }}>No translations found.</div>}
+      <div>{items.map(item => kidsMode
+        ? <StoreRow key={item.id} item={item} catIcon="book" ctx={ctx} />
+        : <StoreRow key={item.id} item={{ ...item, lang: item.langName, size: item.scope }} catIcon="book" ctx={ctx} />)}</div>
+      {!items.length && <div style={{ padding: 24, textAlign: 'center', color: 'var(--ink-3)', fontSize: 13.5 }}>{kidsMode ? "No children's bibles available." : 'No translations found.'}</div>}
     </React.Fragment>
   );
 }
@@ -1245,6 +1262,12 @@ function ModuleStore({ open, onClose, ctx, initialView, category }) {
   React.useEffect(() => { if (open) setView(initialView || 'featured'); }, [open, initialView]);
   React.useEffect(() => { if (open && !cat) window.Bible.getCatalog().then(setCat); }, [open]);
   React.useEffect(() => { if (open && view === 'language' && !mirror) window.Bible.getMirror().then(setMirror); }, [open, view]);
+  // children's bibles come from our OWN catalog (story-collection kind) — surfaced at the top of the All-bibles dropdown
+  const kidsItems = React.useMemo(() => {
+    const out = [];
+    if (cat) (cat.categories || []).forEach(c => (c.items || []).forEach(it => { if (it && it.kind === 'story-collection') out.push(it); }));
+    return out;
+  }, [cat]);
 
   return (
     <Overlay open={open} onClose={onClose}>
@@ -1270,22 +1293,11 @@ function ModuleStore({ open, onClose, ctx, initialView, category }) {
             );
           })}
         </div>
-        {view === 'language' && <div style={{ fontSize: 11.5, color: 'var(--ink-3)', lineHeight: 1.45, padding: '6px 18px 0' }}>Downloads from ebible.org. They can see which translation you install.</div>}
-        {/* INSTALL FROM A FILE: one quiet line under the tabs, on every category and every tab (owner chose option A, 2026-11-17; it was a
-            big card above the tabs). The member got a file over Signal, Quick Share, Bluetooth or a cable and has to be able to find where
-            it goes. Bible.pickFile opens the browser's picker; the answer comes back on the install sheet (app/install-bible.jsx).
-            A real button: 44px tall to tap, the words are its accessible name, the icon is decoration. */}
-        <button onClick={() => window.Bible.pickFile()} data-install-from-file style={{
-          display: 'flex', alignItems: 'center', gap: 7, minHeight: 44, boxSizing: 'border-box', maxWidth: 'calc(100% - 36px)', margin: '0 18px', padding: '0 2px',
-          border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left',
-          fontFamily: 'var(--font-ui)', fontSize: 13, fontWeight: 600, color: 'var(--clay-text, var(--clay))' }}>
-          <Icon name="file" size={16} stroke={2} />
-          {/* the All-bibles tab (no category) shows only Bibles, so it gets the Bible wording */}
-          <span>{(category === 'bibles' || (!category && view === 'language')) ? 'Have a Bible file? Install it' : 'Have a file? Install it'}</span>
-        </button>
+        {/* source/privacy note (ebible vs TrinityOne) now lives in MirrorBrowser so it reflects the chosen filter;
+            install-from-a-file moved to the floating + button below (owner 2026-12-09). */}
       </div>
 
-      <div className="no-scrollbar" style={{ flex: 1, overflowY: 'auto', padding: '14px 18px 30px' }}>
+      <div className="no-scrollbar" style={{ flex: 1, overflowY: 'auto', padding: '14px 18px 90px' }}>
         {view === 'featured' ? (
           !cat ? <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}><Spinner size={26} /></div>
           // THE DEVOTIONAL IMPORT ROW IS HIDDEN HERE, not edited out of catalog.json (older apps read that file too):
@@ -1306,9 +1318,21 @@ function ModuleStore({ open, onClose, ctx, initialView, category }) {
           <InstalledBrowser ctx={ctx} category={category} force={force} />
         ) : (
           !mirror ? <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}><Spinner size={26} /></div>
-          : <MirrorBrowser mirror={mirror} ctx={ctx} />
+          : <MirrorBrowser mirror={mirror} ctx={ctx} kids={kidsItems} />
         )}
       </div>
+
+      {/* INSTALL FROM A FILE — floating + (owner 2026-12-09; was an inline line under the tabs). Shows on every tab.
+          Bible.pickFile opens the picker; the answer returns on the install sheet (app/install-bible.jsx). The
+          accessible name keeps the Bible/module wording the old inline line carried. */}
+      <button type="button" onClick={() => window.Bible.pickFile()} data-install-from-file
+        aria-label={(category === 'bibles' || (!category && view === 'language')) ? 'Install a Bible from a file' : 'Install a module from a file'}
+        style={{ position: 'absolute', right: 'max(calc(env(safe-area-inset-right, 0px) + 18px), calc((100% - 860px) / 2 + 18px))', bottom: 'calc(env(safe-area-inset-bottom, 0px) + 18px)',
+          width: 56, height: 56, borderRadius: 28, border: 'none', cursor: 'pointer', zIndex: 5,
+          background: 'var(--clay)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center',
+          boxShadow: '0 6px 20px rgba(0,0,0,.28)' }}>
+        <Icon name="plus" size={26} stroke={2.4} color="#fff" />
+      </button>
     </Overlay>
   );
 }
