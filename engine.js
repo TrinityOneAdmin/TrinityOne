@@ -1202,7 +1202,7 @@ window.safeImgUrl = function (v) {
   }
   // Only a Bible that came from a record can be brought back first, so only its url is kept; nothing is saved without one.
   function _saveTranslation(abbr){ try{ const url = urlOf[urlKey("bibles", abbr)]; if(url) localStorage.setItem(TRANSLATION_KEY, JSON.stringify({ url })); }catch(e){} }
-  function catOf(item){ return item.category || (item.kind === "crossref" ? "crossrefs" : (item.kind === "dict" || item.kind === "worddef" || item.kind === "original") ? "dictionaries" : item.kind === "comment" ? "commentaries" : item.kind === "devotional" ? "devotionals" : "bibles"); }
+  function catOf(item){ return item.category || (item.kind === "crossref" ? "crossrefs" : (item.kind === "dict" || item.kind === "worddef" || item.kind === "original") ? "dictionaries" : (item.kind === "comment" || item.kind === "study-notes") ? "commentaries" : item.kind === "devotional" ? "devotionals" : "bibles"); }
   // A RECORD MUST NAME THE MODULE THE ENGINE REGISTERED, NOT THE ONE THE CATALOGUE ASKED FOR.
   // addSource/addCommentary/addDict have always deduped a colliding name (NT -> NT2), and the record kept
   // the catalogue's regardless, so two modules sharing one catalogue abbr produced two records saying the
@@ -1313,6 +1313,11 @@ window.safeImgUrl = function (v) {
           // would see the old number as "taken" and MOVE the collection to a new book, orphaning every loc and
           // bookmark stored against it. A first install has no record, so both are undefined and it allocates.
           ? loadStoryCollection(parsed, { abbr: item.abbr, name: item.name, category: "bibles", storyBook: item.storyBook || (getInstalled()[item.url] || {}).storyBook })
+          // A study-notes JSON (kind:"study-notes") is a COMMENTARY that may carry maps/images: register it through
+          // loadStudyNotes, NOT loadDictJSON. Without this case the else-fallback below parses it as a dictionary.
+          // loadStudyNotes returns {kind:"comment",abbr} with no book, so line ~1340's _noteStoryBook never fires.
+          : (item.kind === "study-notes")
+          ? loadStudyNotes(parsed, { abbr: item.abbr, name: item.name, category: "commentaries" })
           : (item.kind === "crossref")
           ? { kind: "crossref", abbr: loadCrossrefsJSON(parsed, item.abbr) }
           : (item.kind === "worddef")
@@ -1440,6 +1445,10 @@ window.safeImgUrl = function (v) {
           // re-registers via addSource into versions()/the reader. Without this case a catalogue-installed story
           // (format:"JSON") fell through to loadDictJSON on every boot and reloaded as a junk dictionary entry.
           else if(isStory){ const _sres = loadStoryCollection(JSON.parse(new TextDecoder().decode(raw)), { abbr: meta.abbr, name: meta.name, category: "bibles", storyBook: meta.storyBook }); noteLoadedFrom(u, _sres.abbr, "bibles"); _noteStoryBook(u, _sres.book); }
+          // A study-notes commentary (may carry maps) re-registers via loadStudyNotes on every boot, filed under
+          // "commentaries". Without this case it fell to loadDictJSON below and reloaded as a junk dictionary each
+          // launch — the identical bug the story-collection case above was added to fix.
+          else if(meta.kind === "study-notes"){ const _nres = loadStudyNotes(JSON.parse(new TextDecoder().decode(raw)), { abbr: meta.abbr, name: meta.name, category: "commentaries" }); noteLoadedFrom(u, _nres.abbr, "commentaries"); }
           else _pendingDicts.push({ abbr: meta.abbr, url: u, run: () => noteLoadedFrom(u,
             isXr ? loadCrossrefsJSON(JSON.parse(new TextDecoder().decode(raw)), meta.abbr)
                  : loadDictJSON(JSON.parse(new TextDecoder().decode(raw)), meta.abbr),
