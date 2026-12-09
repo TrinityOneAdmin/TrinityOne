@@ -2424,7 +2424,7 @@ function ReadScreen({ ctx }) {
         {/* desktop: the text is ONE centred column (compare: wider, two columns). The column is capped HERE, not by a wrapper in app.jsx, so the
             toolbar can span the whole reading area. 724 = the 760 the wrapper used to be, less the scroller's 18px each side: same text width as before. */}
         <div data-reader-column="" style={{ animation: 'trinityFade .4s ease both', ...(ctx.desktop ? { maxWidth: compare ? 1080 : 724, margin: '0 auto' } : null) }}>
-          <div style={{ textAlign: 'center', marginBottom: ctx.desktop ? 11 : (isStory ? 12 : 22) }}>
+          <div style={{ textAlign: 'center', marginTop: ctx.desktop ? 14 : 0, marginBottom: ctx.desktop ? 11 : (isStory ? 12 : 22) }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--clay)', letterSpacing: '1.5px', textTransform: 'uppercase' }}>{bname}</div>
             <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 27, fontWeight: 700, margin: '6px 0 0', letterSpacing: '-.4px' }}>{isStory ? (Bible.storyTitle(version, loc.chap) || ('Story ' + loc.chap)) : ('Chapter ' + loc.chap)}</h1>
             <div style={{ width: 40, height: 3, borderRadius: 2, background: 'var(--clay)', margin: ctx.desktop ? '7px auto 0' : '14px auto 0', opacity: .5 }} />

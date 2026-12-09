@@ -48,7 +48,8 @@ test('at 1440 every toolbar control shares one top; the chapter title sits just 
       return { tops, barBottom: T.bb.bottom, titleTop: title.top, titleBottom: title.bottom, gapBelow, nBars: document.querySelectorAll('[data-read-toolbar]').length }; })())`));
     assert.equal(m.nBars, 1, 'there is more than one toolbar row');
     assert.ok(Math.max(...m.tops) - Math.min(...m.tops) <= 4, `toolbar controls do not share a row: tops ${m.tops}`);
-    assert.ok(m.titleTop - m.barBottom <= 24 && m.titleTop - m.barBottom >= -2, `the chapter title is ${m.titleTop - m.barBottom}px under the toolbar`);
+    // owner 2026-12-09: the book name above the title was crowding the toolbar line, so it now sits a little lower: at least 10px clear, still close.
+    assert.ok(m.titleTop - m.barBottom <= 24 && m.titleTop - m.barBottom >= 10, `the chapter title is ${m.titleTop - m.barBottom}px under the toolbar`);
     assert.ok(m.gapBelow <= 12, `the chapter title block keeps ${m.gapBelow}px below it; the phone keeps 22`);
   } finally { a.close(); }
 });
