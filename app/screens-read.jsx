@@ -51,9 +51,9 @@ function ImageLightbox({ src, alt, onClose }) {
     if (!wasMoved && g.current.pts.size === 0) setT((o) => (o.s > 1 ? { s: 1, x: 0, y: 0 } : { s: 2.5, x: 0, y: 0 }));
   };
   const zoomed = t.s > 1;
-  return (
+  return ReactDOM.createPortal(
     <div onClick={() => { if (!zoomed) onClose(); }} role="dialog" aria-modal="true" aria-label={alt || 'Illustration'}
-      style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(12,9,6,.93)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', padding: 12, animation: 'trinityFade .2s ease both' }}>
+      style={{ position: 'fixed', inset: 0, zIndex: 60, background: 'rgba(12,9,6,.93)', display: 'flex', alignItems: 'safe center', justifyContent: 'safe center', overflow: 'hidden', padding: 12, animation: 'trinityFade .2s ease both' }}>
       <img src={safe} alt={alt || ''} draggable={false}
         onClick={(e) => e.stopPropagation()} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         style={{ maxWidth: '96vw', maxHeight: '90vh', width: 'auto', height: 'auto', objectFit: 'contain', borderRadius: 6, boxShadow: '0 8px 40px rgba(0,0,0,.5)', touchAction: 'none', userSelect: 'none', cursor: zoomed ? 'zoom-out' : 'zoom-in', transform: `translate(${t.x}px, ${t.y}px) scale(${t.s})`, transformOrigin: 'center center', transition: g.current.pts.size ? 'none' : 'transform .18s ease' }} />
@@ -61,7 +61,8 @@ function ImageLightbox({ src, alt, onClose }) {
       {alt && !zoomed ? <div onClick={(e) => e.stopPropagation()} style={{ position: 'fixed', left: 0, right: 0, bottom: 0, padding: '10px 16px calc(env(safe-area-inset-bottom,0px) + 12px)', background: 'linear-gradient(transparent, rgba(0,0,0,.55))', color: 'rgba(255,255,255,.92)', font: '13px/1.4 var(--font-ui)', textAlign: 'center', pointerEvents: 'none' }}>{alt}</div> : null}
       <button type="button" aria-label="Close" onClick={onClose}
         style={{ position: 'fixed', top: 'calc(env(safe-area-inset-top,0px) + 10px)', right: 14, width: 44, height: 44, borderRadius: 22, border: 'none', background: 'rgba(0,0,0,.45)', color: '#fff', fontSize: 20, lineHeight: 1, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 61 }}>✕</button>
-    </div>
+    </div>,
+    document.body
   );
 }
 
