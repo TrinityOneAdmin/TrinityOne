@@ -213,7 +213,7 @@ function VerseRow({ n, html, hl, note, bookmarked, bmIcon, selected, reading, on
 // ── header ──
 const ONE_ROW_MIN = 680;   // reader column width (px) assumed to fit the one-row toolbar until the real width has been MEASURED for the book/version on screen (see ReadScreen: `need`)
 function ReadHeader({ ctx, loc, version, isStory, storyTitle, onBook, onChapter, onVersion, onSettings, compare, onCompare, cmpAbbr, onCompareVersion, onListen, narrating, canListen, oneRow, desktopBar }) {
-  if (ctx.desktop && desktopBar) return <ReadHeaderDesktop ctx={ctx} loc={loc} version={version} bookNum={desktopBar.bookNum} onBook={onBook} onChapter={onChapter} onVersion={onVersion} onSettings={onSettings} compare={compare} onCompare={onCompare} cmpAbbr={cmpAbbr} onCompareVersion={onCompareVersion} onListen={onListen} narrating={narrating} canListen={canListen} plan={desktopBar.plan} abbr={desktopBar.abbr} onMore={desktopBar.onMore} moreOpen={desktopBar.moreOpen} />;
+  if (ctx.desktop && desktopBar) return <ReadHeaderDesktop ctx={ctx} loc={loc} version={version} isStory={isStory} storyTitle={storyTitle} bookNum={desktopBar.bookNum} onBook={onBook} onChapter={onChapter} onVersion={onVersion} onSettings={onSettings} compare={compare} onCompare={onCompare} cmpAbbr={cmpAbbr} onCompareVersion={onCompareVersion} onListen={onListen} narrating={narrating} canListen={canListen} plan={desktopBar.plan} abbr={desktopBar.abbr} onMore={desktopBar.onMore} moreOpen={desktopBar.moreOpen} />;
   const d = !!ctx.desktop && oneRow !== false;   // computer: ONE row (the same elements, moved, never a second toolbar)
   const sq = { width: 36, height: 36 };
   const on = { width: 36, height: 36, background: 'var(--clay)', color: 'var(--on-clay)', borderColor: 'var(--clay)' };
@@ -340,7 +340,17 @@ function readerBarParts(o) {
       display: 'flex', alignItems: 'center', gap: 4, border: '1px solid var(--line)', cursor: 'pointer', background: 'var(--surface)', flexShrink: 0,
       borderRadius: 12, padding: o.tight ? '9px 9px' : '9px 12px', fontWeight: 700, fontSize: 13, color, boxShadow: 'var(--shadow)', whiteSpace: 'nowrap',
     }}><span>{text}</span>{chev(color, 13)}</button>);
-  const pill = (
+  // A STORY COLLECTION is one book named like its version -> a single story-title button (tap -> the story list),
+  // never Book|Chapter. Mirrors the phone header's storyBtn so the desktop toolbar shows e.g. "Noah's Ark", not
+  // "<Collection> | 3". isStory/storyTitle are threaded from ReadHeader -> ReadHeaderDesktop.
+  const storyPill = (
+    <span data-m={m ? 'pill' : undefined} style={{ display: 'flex', alignItems: 'stretch', flexShrink: 0, background: 'var(--surface)', boxShadow: 'var(--shadow)', borderRadius: 12 }}>
+      <button type="button" tabIndex={m ? -1 : undefined} onClick={m ? undefined : (ev) => o.onChapter(ev.currentTarget.getBoundingClientRect())}
+        style={{ display: 'flex', alignItems: 'center', gap: 5, border: 'none', cursor: 'pointer', background: 'transparent', flexShrink: 0, borderRadius: 12, padding: '9px 13px', ...txt }}>
+        <span>{o.storyTitle}</span>{chev('var(--ink-3)')}
+      </button>
+    </span>);
+  const pill = o.isStory ? storyPill : (
     <span data-m={m ? 'pill' : undefined} style={{ display: 'flex', alignItems: 'stretch', flexShrink: 0, background: 'var(--surface)', boxShadow: 'var(--shadow)', borderRadius: 12 }}>
       <button type="button" tabIndex={m ? -1 : undefined} onClick={m ? undefined : o.onBook} title={!m && o.abbr ? o.bookFull : undefined} aria-label={!m && o.abbr ? o.bookFull : undefined}
         style={{ display: 'flex', alignItems: 'center', gap: 5, border: 'none', cursor: 'pointer', background: 'transparent', flexShrink: 0, borderRadius: '12px 0 0 12px', padding: '9px 10px 9px 13px', ...txt }}>
@@ -354,13 +364,13 @@ function readerBarParts(o) {
   return { pill, ver: chip('version', 'var(--clay)', o.version, o.onVersion), cmp: o.cmpAbbr ? chip('compare-version', 'var(--sage)', o.cmpAbbr, o.onCompareVersion) : null };
 }
 // the live toolbar. `plan` = readerBarPlan's answer (mode, which ladder items are in the bar, whether More exists); `abbr` = readerRow2Plan's.
-function ReadHeaderDesktop({ ctx, loc, version, bookNum, onBook, onChapter, onVersion, onSettings, compare, onCompare, cmpAbbr, onCompareVersion, onListen, narrating, canListen, plan, abbr, onMore, moreOpen }) {
+function ReadHeaderDesktop({ ctx, loc, version, isStory, storyTitle, bookNum, onBook, onChapter, onVersion, onSettings, compare, onCompare, cmpAbbr, onCompareVersion, onListen, narrating, canListen, plan, abbr, onMore, moreOpen }) {
   const sq = { width: 36, height: 36 };
   const on = { width: 36, height: 36, background: 'var(--clay)', color: 'var(--on-clay)', borderColor: 'var(--clay)' };
   const one = plan.mode === 'one';
   const inBar = (k) => !one || plan.shown.indexOf(k) >= 0;
   const studyOff = !!ctx.studyPanelOff;
-  const parts = readerBarParts({ bookFull: loc.book, bookShort: readerShortBookName(bookNum, loc.book), abbr: !one && abbr, tight: !one && abbr, ch: loc.ch, version, cmpAbbr,
+  const parts = readerBarParts({ isStory, storyTitle, bookFull: loc.book, bookShort: readerShortBookName(bookNum, loc.book), abbr: !one && abbr, tight: !one && abbr, ch: loc.ch, version, cmpAbbr,
     onBook, onChapter, onVersion, onCompareVersion });
   const tabs = <ReadPlansTabs ctx={ctx} compact={one} />;
   const search = <IconBtn name="search" size={18} onClick={() => ctx.openSearch()} style={sq} />;
@@ -397,8 +407,8 @@ function ReadHeaderDesktop({ ctx, loc, version, bookNum, onBook, onChapter, onVe
 // The measure row: inert, hidden clones of the toolbar's pieces at their natural width, in a 0x0 clipped box that is a SIBLING of the bar (never inside
 // [data-read-bar], so it cannot add to the bar's scrollWidth or match a `[data-read-bar] button` query). The tabs clone is plain spans (no onClick at
 // all: a hidden real ReadPlansTabs would still answer .click()). The icon clone is a real IconBtn with its aria-label and title removed.
-function ReadMeasureRow({ innerRef, ctx, loc, version, cmpAbbr }) {
-  const parts = readerBarParts({ measure: true, bookFull: loc.book, bookShort: loc.book, ch: loc.ch, version, cmpAbbr, abbr: false });
+function ReadMeasureRow({ innerRef, ctx, loc, version, cmpAbbr, isStory, storyTitle }) {
+  const parts = readerBarParts({ measure: true, isStory, storyTitle, bookFull: loc.book, bookShort: loc.book, ch: loc.ch, version, cmpAbbr, abbr: false });
   const resourcesOn = !(ctx.church && ctx.church.features && ctx.church.features.resources === false);
   const tab = (ic, label) => <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, padding: '4px 12px', borderRadius: 10, fontFamily: 'var(--font-ui)', fontWeight: 700, fontSize: 13.5 }}><Icon name={ic} size={16} stroke={1.8} />{label}</span>;
   return (
@@ -2416,7 +2426,7 @@ function ReadScreen({ ctx }) {
         onSettings={() => setSheet('settings')} compare={!!compare} onCompare={() => { setCompare(c => c ? false : true); setCmpSide(null); }}
         cmpAbbr={_hasCmp ? cmpAbbr : null} onCompareVersion={() => setSheet('cmpVersion')}
         onListen={listenChapter} narrating={audioOnThis && audio.playing} canListen={true} />
-      {ctx.desktop ? <ReadMeasureRow innerRef={measRef} ctx={ctx} loc={{ book: bname, ch: loc.chap }} version={version} cmpAbbr={_hasCmp ? cmpAbbr : null} /> : null}
+      {ctx.desktop ? <ReadMeasureRow innerRef={measRef} ctx={ctx} loc={{ book: bname, ch: loc.chap }} version={version} cmpAbbr={_hasCmp ? cmpAbbr : null} isStory={isStory} storyTitle={isStory ? (Bible.storyTitle(version, loc.chap) || ('Story ' + loc.chap)) : null} /> : null}
 
       <div ref={scrollRef} className="no-scrollbar" tabIndex={ctx.desktop ? -1 : undefined} onScroll={onReaderScroll}
         onTouchStart={onSwipeStart} onTouchMove={onSwipeMove} onTouchEnd={onSwipeEnd} onTouchCancel={() => { swipe.current = null; }}
