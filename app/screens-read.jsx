@@ -2353,6 +2353,15 @@ function ReadScreen({ ctx }) {
             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--clay)', letterSpacing: '1.5px', textTransform: 'uppercase' }}>{bname}</div>
             <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 27, fontWeight: 700, margin: '6px 0 0', letterSpacing: '-.4px' }}>{isStory ? (Bible.storyTitle(version, loc.chap) || ('Story ' + loc.chap)) : ('Chapter ' + loc.chap)}</h1>
             <div style={{ width: 40, height: 3, borderRadius: 2, background: 'var(--clay)', margin: ctx.desktop ? '7px auto 0' : '14px auto 0', opacity: .5 }} />
+            {/* Optional PD story illustration. Bible.storyImage validates to a data:image/<raster> URI (no remote
+                fetch, no beacon) — rendered here as a CONTROLLED element, never via dangerouslySetInnerHTML. */}
+            {isStory ? (() => {
+              const im = (typeof Bible.storyImage === 'function') ? Bible.storyImage(version, loc.chap) : null;
+              return (im && im.src) ? (
+                <img src={im.src} alt={im.alt || ''} loading="lazy"
+                  style={{ display: 'block', width: 'min(320px, 82%)', height: 'auto', margin: '16px auto 0', borderRadius: 10, boxShadow: 'var(--shadow)' }} />
+              ) : null;
+            })() : null}
           </div>
 
           {verses.length === 0 ? (() => {

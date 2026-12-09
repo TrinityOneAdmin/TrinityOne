@@ -808,6 +808,7 @@ window.safeImgUrl = function (v) {
       // per-chapter story title, and the cross-references kept for a LATER tap-navigation chunk (not wired now)
       storyTitle: (c) => { const st = stories[c - 1]; return (st && st.title) ? String(st.title) : ("Story " + c); },
       storyRefs:  (c) => { const st = stories[c - 1]; return (st && Array.isArray(st.refs)) ? st.refs : []; },
+      storyImage: (c) => { const st = stories[c - 1]; return (st && st.image && typeof st.image === "object") ? st.image : null; },
       storyBook: book
     };
     return { kind: "story", abbr: addSource(applyMeta(coll, meta)), book };
@@ -2102,6 +2103,25 @@ window.safeImgUrl = function (v) {
     if(!s || s.kind !== "story" || typeof s.storyTitle !== "function") return "";
     return String(s.storyTitle(chap) || "");
   }
+  // The optional PD illustration for a story. Returns { src, alt } or null. This is the ONLY path images reach
+  // the reader, and it is NOT the untrusted-HTML path: sanitizeHtml still DROPs every <img> from verse/commentary
+  // prose. VALIDATION LIVES HERE (not just the generator) so a FILE-IMPORTED collection — which never runs
+  // build-story-collections.mjs — is guarded too: accept ONLY a data:image/<raster> URI (safeImgUrl gives the
+  // data:-only guarantee; we then narrow to a raster subtype, since an <img src=data:image/svg+xml> is inert but
+  // raster-only is defence-in-depth should the src ever be reused in an HTML/CSS sink), under a length cap. The
+  // cap bounds bytes/base64 for a hostile import; it does NOT by itself stop a raster decode-bomb (a small image
+  // decoding to a huge bitmap) — that residual is import-only + availability-only and accepted for now. The
+  // reader renders the result through a CONTROLLED React <img> (never dangerouslySetInnerHTML). data: => no fetch.
+  function storyImage(version, chap){
+    const s = src(version);
+    if(!s || s.kind !== "story" || typeof s.storyImage !== "function") return null;
+    const raw = s.storyImage(chap);
+    if(!raw || typeof raw !== "object") return null;
+    const safe = (typeof window.safeImgUrl === "function") ? window.safeImgUrl(String(raw.src || "")) : "";
+    if(!safe || !/^data:image\/(png|jpe?g|webp|gif);/i.test(safe)) return null;  // raster data: only
+    if(safe.length > 900000) return null;                                        // ~900KB cap (bytes, not decode)
+    return { src: safe, alt: String(raw.alt || "") };
+  }
 
   // ── full-text search over the active module ──
   // bookFilter (optional): null/undefined = all books (default, fully backward compatible); a single book
@@ -2287,7 +2307,7 @@ window.safeImgUrl = function (v) {
     // a record written by an older build can carry a name no loaded module has.
     get activeUrl(){ return (active && urlOf[urlKey("bibles", active)]) || null; },
     setActive(v){ if(modules[v]){ active = v; _saveTranslation(v); notify(); } },   // a member's pick: the only writer of active that saves it
-    versions, books, maxChapter, getVerses, firstChapter, passageFor, getCommentary, commentaryList, getCrossRefs, crossrefLicense, crossrefList, getOriginal, originalList, hasOriginal, getDefinition, defineText, worddefsLicense, worddefsState, retryWorddefs, bookMeta, defaultLoc, step, refLabel, refKey, storyRefs, storyTitle, search, searchDict,
+    versions, books, maxChapter, getVerses, firstChapter, passageFor, getCommentary, commentaryList, getCrossRefs, crossrefLicense, crossrefList, getOriginal, originalList, hasOriginal, getDefinition, defineText, worddefsLicense, worddefsState, retryWorddefs, bookMeta, defaultLoc, step, refLabel, refKey, storyRefs, storyTitle, storyImage, search, searchDict,
     _error: null
   };
 
