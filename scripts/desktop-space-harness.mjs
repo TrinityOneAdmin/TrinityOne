@@ -83,7 +83,7 @@ const Stub = n => { const f = function () { return null; }; Object.definePropert
 // ── the real TodayScreen ─────────────────────────────────────────────────────────────────────────────────────
 // `file` is 'app/screens-today.jsx' (the branch) or baseScreenPath(...) (the base). `desktop` is what the app shell puts on ctx.
 // `safety` seeds an OPEN safety check (so SafetyBanner renders), `rota` leaves the rota feature on (What's happening renders).
-export function mountToday({ file = 'app/screens-today.jsx', desktop, width = 390, safety = false, church = true, votdOff = false, resources = true, features = null, care = true, audioFeed = '' } = {}) {
+export function mountToday({ file = 'app/screens-today.jsx', desktop, width = 390, safety = false, church = true, votdOff = false, resources = true, features = null, care = true, audioFeed = '', bookmarks = null } = {}) {
   const { React, draw } = miniReact();
   const { Icon } = loadScreen('app/icons.jsx', ['Icon'], { React, window: {} });
   const { ChurchBadge } = loadScreen('app/screens-church.jsx', ['ChurchBadge'],
@@ -103,6 +103,15 @@ export function mountToday({ file = 'app/screens-today.jsx', desktop, width = 39
     Bible: { parseRef: () => null, loaded: false, books: () => [], getVerses: () => [], maxChapter: () => 1,
       activeVersion: 'WEB', refLabel: () => '', defaultLoc: () => ({ book: 43, chap: 1 }) },
   };
+  // `bookmarks` (default null = none, exactly as before): saved verses as the app stores them, by CANONICAL DOTTED KEY
+  // ({ id:'43.3.16', ref:'43.3.16', ts }). The Bible stub then becomes a LOADED one that can read John 3 (and, like the real
+  // engine, cannot parse a dotted key), and window.verseRefLabel turns a key into its label as screens-read.jsx does.
+  if (bookmarks) {
+    win.Bible = { parseRef: () => null, loaded: true, books: () => [43], activeVersion: 'WEB', defaultLoc: () => ({ book: 43, chap: 1 }), maxChapter: () => 1,
+      getVerses: (b, c) => (b === 43 && c === 3 ? [{ v: 16, text: 'For God so loved the world that he gave his only begotten Son.' }, { v: 17, text: 'For God sent not his Son into the world to condemn the world.' }] : []),
+      refLabel: (loc, v) => (loc.book === 43 ? 'John ' + loc.chap + ':' + v : 'Book ' + loc.book + ' ' + loc.chap + ':' + v) };
+    win.verseRefLabel = (ref) => { const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(ref)); return m ? win.Bible.refLabel({ book: +m[1], chap: +m[2] }, +m[3]) : ref; };
+  }
   const doc = { addEventListener() {}, removeEventListener() {}, querySelector: () => null };
   // a section label that DRAWS its text, so a card can be told from its heading by what is on the page
   const SectionLabel = ({ children }) => React.createElement('div', { style: { fontSize: 12, height: 16, marginBottom: 8 } }, children);
@@ -128,6 +137,7 @@ export function mountToday({ file = 'app/screens-today.jsx', desktop, width = 39
     care: { settings: { enabled: care } },
     openChurchSwitcher() {}, openSearch() {}, openNotifications() {}, dark: false, toggleDark() {}, openListen() {},
     toast() {}, netUnread: 0, openServing() {}, planProgress: { p1: [1] }, plans: [], bookmarks: [], notes: {}, highlights: {},
+    bookmarkItems: bookmarks || [], gotoRef() {}, openReader() {},
   };
   if (desktop !== undefined) ctx.desktop = desktop;
   const M = { ctx, store, tree: null, redraw() { M.tree = draw(TodayScreen, { ctx }); return M.tree; } };
@@ -205,7 +215,7 @@ export async function openBrowser() {
 
 // the document a screen is laid out in: index.html's own CSS, the app's fonts, the `.trinity` root (with `.desktop` on a computer) and the
 // column the shell gives it (desktop: centred, capped at `maxWidth`; phone: the full width)
-export function pageFor(tree, { desktop, maxWidth = 1180, wrap = false } = {}) {
+export function pageFor(tree, { desktop, maxWidth = 1180, wrap = false, flushLeft = false } = {}) {
   // `wrap`: the screen is a bare Fragment (LibraryHome) that the app puts inside ScreenScroll, so give it the same scroller
   const body = wrap ? `<div class="no-scrollbar" style="position:absolute;inset:0;overflow-y:auto;padding:8px 18px 96px">${serialize(tree)}</div>` : serialize(tree);
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -213,7 +223,7 @@ export function pageFor(tree, { desktop, maxWidth = 1180, wrap = false } = {}) {
 <style>${pageCss()}
 html,body{margin:0;padding:0} *{animation:none!important}
 #app{position:relative;width:100%;height:100vh;overflow:hidden}
-#col{position:relative;height:100%;${desktop ? `width:100%;max-width:${maxWidth}px;margin:0 auto` : ''}}
+#col{position:relative;height:100%;${desktop ? `width:100%;max-width:${maxWidth}px;margin:${flushLeft ? '0' : '0 auto'}` : ''}}
 #col>div.no-scrollbar{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden}</style>
 <div id="app" class="trinity${desktop ? ' desktop' : ''}"><div id="col">${body}</div></div>`;
 }

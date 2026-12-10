@@ -1848,6 +1848,52 @@ function RecoveryNudge({ ctx }) {
 }
 window.RecoveryNudge = RecoveryNudge;
 
+// SAVED VERSES: the desktop Today rail's card, the member's most recently saved verses, newest first (owner 2026-12-10).
+// A bookmark stores the CANONICAL DOTTED KEY ("43.3.16") as id and ref, and Bible.parseRef cannot read that, so the
+// key is split here: the label comes from window.verseRefLabel, the text and the tap from {book, chap, verse}. A passage
+// bookmark ({refs:[...], rangeLabel}) shows its range label and opens at its first verse. Nothing saved, nothing rendered.
+const SAVED_VERSES_CAP = 5;
+function SavedVersesCard({ ctx }) {
+  const Bible = window.Bible;
+  const items = (ctx.bookmarkItems || []).filter(b => b && (b.ref || b.id));
+  if (!items.length) return null;
+  const readOn = !(ctx.church && ctx.church.features && ctx.church.features.read === false);
+  const rows = items.slice().sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, SAVED_VERSES_CAP).map(it => {
+    const key = String((it.refs && it.refs[0]) || it.ref || it.id);
+    const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(key);
+    const loc = m ? { book: +m[1], chap: +m[2], verse: +m[3] } : null;
+    const label = it.rangeLabel || (typeof window.verseRefLabel === 'function' ? window.verseRefLabel(key) : key);
+    let text = '';
+    if (loc && Bible && Bible.loaded) {
+      try {
+        if (Bible.books().includes(loc.book)) {
+          const row = (Bible.getVerses(loc.book, loc.chap) || []).find(v => String(v.v) === String(loc.verse));
+          text = row && row.text ? String(row.text) : '';
+        }
+      } catch (e) { text = ''; }
+    }
+    const open = () => {
+      if (!readOn) return;
+      if (loc && Bible && Bible.loaded && Bible.books().includes(loc.book)) ctx.gotoRef(loc.book, loc.chap, loc.verse);
+      else ctx.openReader();
+    };
+    return { id: it.id || key, label, text, open };
+  });
+  return (
+    <div className="t1-saved-verses" style={{ marginBottom: 16, animation: 'trinityFade .5s ease .1s both' }}>
+      <SectionLabel>Saved verses</SectionLabel>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {rows.map(r => (
+          <button key={r.id} onClick={r.open} style={{ textAlign: 'left', border: '1px solid var(--line)', background: 'var(--surface)', borderRadius: 14, padding: '11px 13px', cursor: readOn ? 'pointer' : 'default', boxShadow: 'var(--shadow)', color: 'var(--ink)', fontFamily: 'var(--font-ui)' }}>
+            <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink-2)' }}>{r.label}</div>
+            {r.text ? <div style={{ fontSize: 13.5, lineHeight: 1.4, marginTop: 3, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{r.text}</div> : null}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function ShareNudge({ ctx }) {
   const SNOOZE_KEY = 'trinityone.share-nudge.snooze';
   const [snoozed, setSnoozed] = React.useState(() => { try { return Date.now() < parseInt(localStorage.getItem(SNOOZE_KEY) || '0', 10); } catch (e) { return false; } });
@@ -3404,6 +3450,9 @@ function TodayScreen({ ctx }) {
         ) : null}
       </div> : null}
 
+      </TodayCol>
+      <TodayCol on={twoCol} side="right2">
+        {twoCol ? <SavedVersesCard ctx={ctx} /> : null}
       {/* Quick row */}
       <div style={{ display: 'flex', gap: 10, animation: 'trinityFade .5s ease .2s both' }}>
         {[
