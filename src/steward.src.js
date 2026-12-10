@@ -35,7 +35,10 @@ import { validateMnemonic } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english.js';
 import { generateSeedWords, privateKeyFromSeedWords } from 'nostr-tools/nip06';
 import { npubEncode, decode as nip19decode } from 'nostr-tools/nip19';
-import { encrypt as nip04encrypt, decrypt as nip04decrypt } from 'nostr-tools/nip04';
+// NIP-04 is retired for sending (new DMs are NIP-44, see _dmEncrypt). Keep ONLY decrypt: a read-only fallback
+// in _dmDecrypt for DMs authored before the NIP-44 migration. Do NOT re-add encrypt. (Dead nip04encrypt import
+// removed 2026-12-04, sec/tier1-dep-hygiene; retiring the decrypt fallback is an owner call.)
+import { decrypt as nip04decrypt } from 'nostr-tools/nip04';
 import { encrypt as nip44e, decrypt as nip44d, getConversationKey as nip44ck } from 'nostr-tools/nip44';
 // (after the nip44 import on purpose: bundle order follows import order, and the tests that lift a module out of the bundle end their slice at the next `// src/` marker)
 import { NETANN_D, NETEVENT_D, NETKEY_D, NETKEYC_D, rotateRing, firstNetKey, cleanRing, sealHop1, openHop1ForChurch, openHop1AsNetwork, hop1Recipients, sealHop2, sealPost, openPost, netEventBody, netEventFields, netAnnounceBody } from './network-seal.src.js';

@@ -24704,7 +24704,7 @@ zoo`.split("\n");
     // this church. Restore = importAll() the events back into a relay. Returns { text, count, filename, encrypted }.
     // encrypt (default true): seal the archive to the church key so the file is safe to keep/store anywhere — see
     // _sealToChurch. The steward can turn it OFF for a plain-readable JSONL (it's their data). Throws on failure.
-    async exportChurchData({ encrypt: encrypt4 = true, includeMedia = true } = {}) {
+    async exportChurchData({ encrypt: encrypt3 = true, includeMedia = true } = {}) {
       if (!sk || !pub) throw new Error("No church key on this device");
       const base = _blobBase(), date = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
       const er = await fetch(base + "/export", { headers: { Authorization: _nip98(base + "/export") } });
@@ -24732,7 +24732,7 @@ zoo`.split("\n");
         }
       }
       if (!payload) payload = strToU8(events);
-      if (encrypt4) return { data: await _sealToChurch(payload, pub, fmt), binary: false, mime: "application/json", filename: "trinityone-backup-" + date + ".tone-backup.json", count, media: mediaCount, encrypted: true };
+      if (encrypt3) return { data: await _sealToChurch(payload, pub, fmt), binary: false, mime: "application/json", filename: "trinityone-backup-" + date + ".tone-backup.json", count, media: mediaCount, encrypted: true };
       if (fmt === "zip") return { data: payload, binary: true, mime: "application/zip", filename: "trinityone-backup-" + date + ".zip", count, media: mediaCount, encrypted: false };
       return { data: events, binary: false, mime: "application/x-ndjson", filename: "trinityone-backup-" + date + ".jsonl", count, media: 0, encrypted: false };
     },
@@ -25878,11 +25878,11 @@ zoo`.split("\n");
       }
       return [...new Set(out)];
     },
-    async uploadBlob(file, encrypt4, mirrors) {
+    async uploadBlob(file, encrypt3, mirrors) {
       if (!sk) throw new Error("no key");
       let bytes = new Uint8Array(await file.arrayBuffer());
-      const enc = typeof encrypt4 === "function";
-      if (enc) bytes = await encrypt4(bytes);
+      const enc = typeof encrypt3 === "function";
+      if (enc) bytes = await encrypt3(bytes);
       const sha = await _sha256hex(bytes);
       const ctype = enc ? "application/octet-stream" : file.type || "application/octet-stream";
       const _upAt = _credNow();
