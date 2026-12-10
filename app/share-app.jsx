@@ -1298,6 +1298,33 @@ async function shareCardShare(verse, st, probe, ctx, opts) {
   return window.shareOneFile({ bytes, filename: shareCardFilename(verse.ref), cacheDir: 'verse-card', mime: 'image/png', title, dialogTitle: 'Share this verse', slot: 'verse' }, ctx);
 }
 
+// RECENTLY SHARED (Today card): the last verse card this member really sent, kept as a small descriptor so Today can
+// draw it again. Device-only (MyData.settings is not synced). OWN thoughts only (`shareThoughts`), never `comment`,
+// for the reason given in shareCardShare above.
+function shareCardRecordRecent(verse, pref, ctx) {
+  try {
+    const store = window.MyData && window.MyData.settings;
+    if (!store || typeof store.set !== 'function' || !verse || !pref) return;
+    store.set('recentShare', {
+      v: 1, type: 'verse',
+      ref: String(verse.ref || ''), text: String(verse.text || ''), version: String(verse.version || ''),
+      thoughts: String(verse.shareThoughts || '').trim(),
+      styleId: pref.styleId, custom: pref.custom || null, stencil: pref.stencil, ts: Date.now(),
+    });
+  } catch (e) {}
+}
+window.shareCardRecordRecent = shareCardRecordRecent;
+// Draw a recorded share again. `probe`: an element inside the app root, so a church's own accent is the colour drawn.
+async function shareCardRenderFromDescriptor(desc, probe) {
+  if (!desc || desc.type !== 'verse') return null;
+  const verse = { ref: desc.ref, text: desc.text, version: desc.version, shareThoughts: desc.thoughts || '' };
+  const pref = { styleId: desc.styleId, custom: desc.custom || null, stencil: desc.stencil };
+  const st = shareCardStyleOf(pref);
+  const r = await shareCardRender(verse, st, probe || null, desc.thoughts || '', { stencil: desc.stencil });
+  return { bytes: r.bytes, layout: r.layout };
+}
+window.shareCardRenderFromDescriptor = shareCardRenderFromDescriptor;
+
 // `cv`: the same look for the canvas — [colour, fallback] pairs; a var(--x) is resolved on the card on screen.
 const CARD_STYLES = [
   { id: 'clay', bg: 'linear-gradient(155deg, var(--clay), var(--clay-deep))', fg: '#fff', serif: true,
@@ -1416,7 +1443,10 @@ function ShareCard({ verse, open, onClose, ctx }) {
   const share = async () => {
     if (busyRef.current) return;
     busyRef.current = true; setBusy(true);
-    try { await shareCardShare(verse, s, cardRef.current, ctx, { ready: ready && png.bytes ? png.bytes : null, stillOpen: () => openRef.current, render: { stencil: pref.stencil } }); }
+    try {
+      const result = await shareCardShare(verse, s, cardRef.current, ctx, { ready: ready && png.bytes ? png.bytes : null, stillOpen: () => openRef.current, render: { stencil: pref.stencil } });
+      if (result === 'shared') shareCardRecordRecent(verse, pref, ctx);
+    }
     finally { busyRef.current = false; setBusy(false); }
   };
   return (

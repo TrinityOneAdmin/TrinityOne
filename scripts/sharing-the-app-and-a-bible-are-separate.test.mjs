@@ -1004,3 +1004,43 @@ test('C22 (re-audit NIT) — unmounting ShareCard lets go of the preview picture
   r.unmount();
   assert.deepEqual(revoked, made, 'unmounting ShareCard kept the preview blob URL');
 });
+
+// ── RECENTLY SHARED: the CAPTURE, at the point of use (CLAUDE.md rule 1) ─────────────────────────────────────
+// The real ShareCard's share button must record the share in MyData.settings ('recentShare') when — and only
+// when — the share really went ('shared'). Delete the shareCardRecordRecent call in ShareCard.share() and the
+// first case goes red.
+function recorder(v) {
+  const sets = [];
+  v.win.MyData = { settings: { set: (k, val) => { sets.push([k, val]); } } };
+  return sets;
+}
+
+test('RS1 — a verse card that was really shared (native and web) is recorded as recentShare, with the verse and its own thoughts', async () => {
+  for (const path of ['native', 'web']) {
+    const verse = { ...VERSE, shareThoughts: ' my words ', comment: 'SOMEONE ELSE WORDS' };
+    const v = path === 'native' ? verseCard({ cap: fakeCapacitor(), verse }) : verseCard({ browser: fakeBrowser(), verse });
+    const sets = recorder(v);
+    await v.buttons().main.props.onClick();
+    const rec = sets.filter(([k]) => k === 'recentShare');
+    assert.equal(rec.length, 1, `${path}: a successful share did not record recentShare (sets: ${JSON.stringify(sets)})`);
+    const d = rec[0][1];
+    assert.equal(d.type, 'verse');
+    assert.equal(d.ref, 'John 3:16'); assert.equal(d.text, VERSE.text); assert.equal(d.version, 'WEB');
+    assert.equal(d.thoughts, 'my words');
+    assert.ok(!JSON.stringify(d).includes('SOMEONE ELSE WORDS'), `${path}: the received comment was stored`);
+    assert.ok(d.styleId, `${path}: no style stored`);
+  }
+});
+
+test('RS2 — a dismissed or failed share records nothing', async () => {
+  for (const [name, mk] of [
+    ['native dismissed', () => verseCard({ cap: fakeCapacitor({ shareRejects: 'Share canceled' }) })],
+    ['native failed', () => verseCard({ cap: fakeCapacitor({ shareRejects: 'No Activity found to handle Intent' }) })],
+    ['web dismissed', () => verseCard({ browser: fakeBrowser({ shareRejects: 'AbortError' }) })],
+  ]) {
+    const v = mk();
+    const sets = recorder(v);
+    await v.buttons().main.props.onClick();
+    assert.deepEqual(sets, [], `${name}: recorded a share that was not sent`);
+  }
+});
