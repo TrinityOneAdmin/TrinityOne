@@ -22,7 +22,7 @@ test('an "end the check" that no relay accepted leaves the check live and says s
   const body = fnBody(MEALS, 'const closeCheck = async () => {', 'closeCheck');
   const run = (result) => {
     const st = { confirmClosed: false, err: '', busy: [] };
-    const fn = new Function('busy', 'setBusy', 'setSendErr', 'setConfirmEnd', 'check', 'window',
+    const fn = new Function('busy', 'setBusy', 'setEndErr', 'setConfirmEnd', 'check', 'window',
       body + '\nreturn closeCheck;')(
       false, (b) => st.busy.push(b), (e) => { st.err = e; }, (v) => { st.confirmClosed = (v === false); },
       { id: 'c1' }, { Steward: { closeSafetyCheck: async () => result } });
