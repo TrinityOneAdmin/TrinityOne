@@ -177,7 +177,16 @@
   .trinity.desktop .t1-today-cols { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
   .trinity.desktop .t1-today-col { min-width: 0; }
   @container t1today (min-width: 1000px) {
-    .trinity.desktop .t1-today-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
+    .trinity.desktop .t1-today-cols   { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
+    .trinity.desktop .t1-today-left   { grid-column: 1; grid-row: 1 / span 2; }
+    .trinity.desktop .t1-today-right  { grid-column: 2; grid-row: 1; }
+    .trinity.desktop .t1-today-right2 { grid-column: 2; grid-row: 2; }
+  }
+  /* Wide enough for a third column: a fixed rail (saved verses, search, pass it on) to the right of the two reading columns. */
+  @container t1today (min-width: 1280px) {
+    .trinity.desktop .t1-today-cols   { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 340px; }
+    .trinity.desktop .t1-today-left   { grid-row: 1; }
+    .trinity.desktop .t1-today-right2 { grid-column: 3; grid-row: 1; }
   }
   @keyframes trinityRise { from { opacity: 0; transform: translateY(100%); } to { opacity: 1; transform: none; } }
   @keyframes trinityScale { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: scale(1); } }

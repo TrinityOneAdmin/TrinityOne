@@ -27,7 +27,7 @@ const PROBE = `() => {
   const r = e => { if (!e) return null; const b = e.getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), right: Math.round(b.right), bottom: Math.round(b.bottom), w: Math.round(b.width), h: Math.round(b.height) }; };
   const root = document.querySelector('#col > div');
   const withText = (scope, re) => [...scope.querySelectorAll('*')].filter(e => e.children.length === 0 && re.test(e.textContent || ''))[0] || null;
-  const cols = document.querySelector('.t1-today-cols'), left = document.querySelector('.t1-today-left'), right = document.querySelector('.t1-today-right');
+  const cols = document.querySelector('.t1-today-cols'), left = document.querySelector('.t1-today-left'), right = document.querySelector('.t1-today-right'), right2 = document.querySelector('.t1-today-right2');
   const topKids = [...root.children].filter(e => !e.hasAttribute('data-player-room'));
   const safety = topKids.find(e => /I need help/.test(e.textContent) && !e.querySelector('[aria-label="Notifications"]')) || null;
   const header = topKids.find(e => e.querySelector('[aria-label="Notifications"]')) || null;
@@ -36,41 +36,45 @@ const PROBE = `() => {
   const pass = withText(root, /^Pass it on$/);
   const search = [...root.querySelectorAll('button')].find(b => /^Search/.test(b.textContent.trim()) && !b.hasAttribute('aria-label')) || null;
   const inside = (a, b) => !!(a && b && b.contains(a));
+  const saved = [...root.querySelectorAll('.t1-saved-verses')][0] || null;
+  const verseText = withText(root, /only begotten Son/);
   return JSON.stringify({
     vw: document.documentElement.clientWidth, col: r(document.getElementById('col')),
-    hasCols: !!cols, cols: r(cols), left: r(left), right: r(right),
+    hasCols: !!cols, cols: r(cols), left: r(left), right: r(right), right2: r(right2),
     gridTracks: cols ? getComputedStyle(cols).gridTemplateColumns.split(' ').length : 0,
     safety: r(safety), header: r(header), wordmark: !!document.querySelector('svg[aria-label="TrinityOne"]'),
     bell: r(document.querySelector('[aria-label="Notifications"]')), searchBtn: r(document.querySelector('button[aria-label="Search"]')), darkBtn: r(document.querySelector('button[aria-label^="Switch to"]')), chev: r(document.querySelector('[data-hdr-more="chevron"]')),
+    saved: r(saved), verseText: r(verseText), verseInRail: inside(verseText, right2), savedInRail: inside(saved, right2),
     happening: r(happening), votd: r(votd), cont: r(cont), keep: r(keep), pass: r(pass), search: r(search),
     where: { happening: inside(happening, left) ? 'left' : inside(happening, right) ? 'right' : 'none',
       votd: inside(votd, left) ? 'left' : inside(votd, right) ? 'right' : 'none',
       cont: inside(cont, left) ? 'left' : inside(cont, right) ? 'right' : 'none',
       keep: inside(keep, left) ? 'left' : inside(keep, right) ? 'right' : 'none',
-      pass: inside(pass, left) ? 'left' : inside(pass, right) ? 'right' : 'none',
-      search: inside(search, left) ? 'left' : inside(search, right) ? 'right' : 'none' },
+      pass: inside(pass, left) ? 'left' : inside(pass, right) ? 'right' : inside(pass, right2) ? 'right2' : 'none',
+      search: inside(search, left) ? 'left' : inside(search, right) ? 'right' : inside(search, right2) ? 'right2' : 'none' },
     // document order of the anchors, for the one-column fallback
     order: [['happening', happening], ['votd', votd], ['cont', cont], ['keep', keep], ['pass', pass]].filter(x => x[1])
       .sort((a, b) => (a[1].compareDocumentPosition(b[1]) & 4) ? -1 : 1).map(x => x[0]),
   });
 }`;
-async function lay(opts, width) {
+async function lay(opts, width, page = {}) {
   const M = mountToday({ desktop: true, width, safety: true, ...opts });
-  return B.measure(pageFor(M.tree, { desktop: true }), { width }, PROBE).then(JSON.parse);
+  return B.measure(pageFor(M.tree, { desktop: true, ...page }), { width }, PROBE).then(JSON.parse);
 }
 
 test('at 1440 the church is on the left and Continue reading, Keep it going, Search and Pass it on are beside it on the right', { skip, timeout: 60000 }, async () => {
   const m = await lay({}, 1440);
   assert.ok(m.hasCols, 'no two-column container on desktop');
   assert.equal(m.gridTracks, 2, `the columns are ${m.gridTracks} track(s) at 1440, not 2`);
-  for (const [name, side] of [['happening', 'left'], ['votd', 'left'], ['cont', 'right'], ['keep', 'right'], ['search', 'right'], ['pass', 'right']]) {
+  for (const [name, side] of [['happening', 'left'], ['votd', 'left'], ['cont', 'right'], ['keep', 'right'], ['search', 'right2'], ['pass', 'right2']]) {
     assert.ok(m[name], `${name} is not on the screen`);
     assert.equal(m.where[name], side, `${name} is in the ${m.where[name]} column, expected ${side}`);
   }
   assert.ok(m.cont.x > m.happening.right - 1, `Continue reading (x=${m.cont.x}) is not to the right of What's happening (right=${m.happening.right})`);
   // beside, not below: the two columns share vertical space
   assert.ok(m.cont.y < m.happening.bottom, `Continue reading starts at y=${m.cont.y}, below the end of What's happening (${m.happening.bottom}): it is not beside it`);
-  assert.ok(m.pass.x >= m.right.x - 1, 'Pass it on is not in the right column');
+  assert.ok(m.pass.x >= m.right.x - 1 && m.search.x >= m.right.x - 1, 'Pass it on / Search are not in the right-hand column (the rail folds under it at 2 columns)');
+  assert.ok(m.right2 && m.right2.y >= m.right.bottom - 1 && Math.abs(m.right2.x - m.right.x) <= 1, 'at 2 columns the rail is not directly under the right column');
   // two EQUAL columns
   assert.ok(Math.abs(m.left.w - m.right.w) <= 2, `columns are unequal: ${m.left.w} vs ${m.right.w}`);
 });
@@ -139,4 +143,58 @@ test('the verse of the day and What\'s happening keep their tour anchors', { ski
   const m = await lay({}, 1440);
   assert.ok(m.happening && m.votd, 'data-tour="happening" or "votd" is no longer on a laid-out element');
   assert.ok(m.happening.w > 0 && m.votd.w > 0);
+});
+
+// ── the fuller desktop Today: a third column, the rail (saved verses, Search/Journal, Pass it on) ─────────────────────────────
+// Flush-left and the vw>=1600 cap of 1540 are set in app/app.jsx's shell wrapper, which this harness does NOT compile (pageFor
+// synthesises the column: `flushLeft`, `maxWidth`). They are DEVICE-VERIFIED ONLY and nothing here claims otherwise.
+const SAVED = [{ id: '43.3.16', ref: '43.3.16', ts: 2000 }];
+const WIDE = { maxWidth: 1540, flushLeft: true };
+
+test('at 1680 (a 1540 column) Today is THREE columns and the right-most is the rail holding Search and Pass it on', { skip, timeout: 60000 }, async () => {
+  const m = await lay({}, 1680, WIDE);
+  assert.equal(m.gridTracks, 3, `${m.gridTracks} track(s) at 1680, not 3`);
+  assert.ok(m.right2, 'there is no rail (.t1-today-right2)');
+  assert.ok(m.right2.x >= m.right.right - 1 && m.right.x >= m.left.right - 1, 'the rail is not the right-most of three side-by-side columns');
+  assert.ok(m.right2.w >= 330 && m.right2.w <= 350, `the rail is ${m.right2.w}px wide, not 340`);
+  assert.equal(m.where.pass, 'right2', 'Pass it on is not in the rail');
+  assert.equal(m.where.search, 'right2', 'Search is not in the rail');
+  assert.ok(m.right2.y <= m.right.y + 1, 'the rail does not start level with the other columns');
+});
+
+test('the saved-verses card is laid out inside the rail and shows the verse TEXT of a canonical-key bookmark (delete the card from the screen and this goes red)', { skip, timeout: 60000 }, async () => {
+  const m = await lay({ bookmarks: SAVED }, 1680, WIDE);
+  assert.ok(m.saved && m.saved.h > 0, 'no saved-verses card on the screen');
+  assert.equal(m.savedInRail, true, 'the card is not inside the rail');
+  assert.ok(m.verseText && m.verseText.w > 0 && m.verseText.h > 0, 'the verse text of John 3:16 is not laid out: a "43.3.16" bookmark did not resolve');
+  assert.equal(m.verseInRail, true, 'the verse text is not inside the rail');
+  assert.ok(m.saved.y < m.search.y, 'the card is not first in the rail, above Search');
+});
+
+test('no saved verses: no card, and the rail is still there with Search and Pass it on in it (the rail is never empty)', { skip, timeout: 60000 }, async () => {
+  const m = await lay({}, 1680, WIDE);
+  assert.equal(m.saved, null, 'a saved-verses card is drawn with nothing saved');
+  assert.ok(m.right2 && m.right2.h > 0, 'the rail is gone with no bookmarks');
+  assert.equal(m.where.pass, 'right2'); assert.equal(m.where.search, 'right2');
+});
+
+test('the saved-verses card lists the newest five, newest first, by their labels', { skip, timeout: 60000 }, async () => {
+  const mk = (k, ts) => ({ id: k, ref: k, ts });
+  const M = mountToday({ desktop: true, width: 1680, safety: true,
+    bookmarks: [mk('43.3.16', 10), mk('43.1.1', 60), mk('43.2.2', 50), mk('43.4.4', 40), mk('43.5.5', 30), mk('43.6.6', 20), mk('43.7.7', 5)] });
+  const m = await B.measure(pageFor(M.tree, { desktop: true, ...WIDE }), { width: 1680 }, `() => JSON.stringify([...document.querySelectorAll('.t1-saved-verses button')].map(b => b.firstChild.textContent))`).then(JSON.parse);
+  assert.deepEqual(m, ['John 1:1', 'John 2:2', 'John 4:4', 'John 5:5', 'John 6:6']);
+});
+
+test('tapping a saved verse opens it at that verse; a church with the Bible tab off navigates nowhere', { skip, timeout: 60000 }, async () => {
+  const find = (n) => { if (!n || typeof n !== 'object') return null; if (Array.isArray(n)) { for (const c of n) { const x = find(c); if (x) return x; } return null; } if (n.props && n.props.className === 't1-saved-verses') return n; for (const c of (n.kids || [])) { const x = find(c); if (x) return x; } return null; };
+  const btn = (n) => { if (!n || typeof n !== 'object') return null; if (Array.isArray(n)) { for (const c of n) { const x = btn(c); if (x) return x; } return null; } if (n.type === 'button') return n; for (const c of (n.kids || [])) { const x = btn(c); if (x) return x; } return null; };
+  const M = mountToday({ desktop: true, width: 1680, bookmarks: SAVED });
+  const got = []; M.ctx.gotoRef = (...a) => got.push(a); M.redraw();
+  btn(find(M.tree)).props.onClick({ stopPropagation() {} });
+  assert.deepEqual(got, [[43, 3, 16]]);
+  const M2 = mountToday({ desktop: true, width: 1680, bookmarks: SAVED, features: { read: false } });
+  const got2 = []; M2.ctx.gotoRef = (...a) => got2.push(a); M2.ctx.openReader = () => got2.push('reader'); M2.redraw();
+  btn(find(M2.tree)).props.onClick({ stopPropagation() {} });
+  assert.deepEqual(got2, []);
 });
