@@ -22,11 +22,12 @@ function screen(opts = {}) {
   const win = {
     Capacitor: { Plugins: { App: { addListener: (ev, fn) => { const e = { ev, fn }; backs.push(e); return { remove: () => { const i = backs.indexOf(e); if (i >= 0) backs.splice(i, 1); } }; } } } },
     dispatchEvent() {}, addEventListener() {}, removeEventListener() {},
-    useStewardMembers: () => [],
+    useStewardMembers: () => opts.members || [],
+    useStewardBlocked: () => opts.blocked || [],
     useStewardDirectory: () => ({}),
     Steward: {
       subscribeSafetyCheck: (cb) => { subs.check = cb; cb(opts.check || null); return () => {}; },
-      subscribeSafetyResponses: (id, cb) => { cb([]); return () => {}; },
+      subscribeSafetyResponses: (id, cb) => { cb(opts.responses || []); return () => {}; },
       closeSafetyCheck: async (id) => { calls.close.push(id); return opts.closeResult; },
       startSafetyCheck: async (msg, aud) => { calls.start.push([msg, aud]); if (opts.startResult) subs.check({ id: 'n1', message: msg }); return opts.startResult; },
     },
@@ -289,4 +290,36 @@ test('closing the modal while "End for everyone?" is showing does not leave it s
   assert.equal(dialogs(tree).length, 0);
   tree = openModal(render);
   assert.doesNotMatch(texts(tree).join(' '), /End for everyone\?/, 'reopening landed straight on the end confirmation');
+});
+
+// ── blocked people are in NO bucket of the roll-call (owner decision 2026-12-10) ─────────────────────────────
+const PK = (c) => c.repeat(64);
+const BAD = PK('b'), GOOD = PK('a'), STRANGER = PK('c');
+const MEMBERS = [{ pubkey: GOOD, name: 'Gwen Goodfriend' }, { pubkey: BAD, name: 'Barry Blocked' }];
+const rollText = (o) => texts(openModal(screen({ check: LIVE, ...o }).render)).join(' ');
+
+test('blocked: a blocked member with no reply is not in No reply; a non-blocked one is', () => {
+  const t = rollText({ members: MEMBERS, blocked: [BAD] });
+  assert.match(t, /Gwen Goodfriend/);
+  assert.doesNotMatch(t, /Barry Blocked/);
+});
+
+test('blocked: a blocked member who replied "help" or "safe" is shown in no bucket', () => {
+  for (const status of ['help', 'safe']) {
+    const t = rollText({ members: MEMBERS, blocked: [BAD], responses: [{ pubkey: BAD, status, note: 'xyzzy' }] });
+    assert.doesNotMatch(t, /Barry Blocked|xyzzy/, 'blocked member shown with status ' + status);
+  }
+});
+
+test('blocked: a blocked responder not in the directory is not listed as "A member (not in your directory)"', () => {
+  const t = rollText({ members: MEMBERS, blocked: [BAD, STRANGER.toUpperCase()], responses: [{ pubkey: STRANGER, status: 'help', note: 'xyzzy' }] });
+  assert.doesNotMatch(t, /not in your directory|xyzzy/);
+});
+
+test('blocked CONTROL: with nobody blocked the same members and replies DO appear', () => {
+  const t = rollText({ members: MEMBERS, blocked: [], responses: [{ pubkey: BAD, status: 'help', note: 'xyzzy' }, { pubkey: STRANGER, status: 'help', note: 'plugh' }] });
+  assert.match(t, /Barry Blocked/);
+  assert.match(t, /xyzzy/);
+  assert.match(t, /not in your directory/);
+  assert.match(t, /Gwen Goodfriend/);
 });

@@ -344,12 +344,14 @@ function SafetyCheckPanel() {
   const openModal = () => { setSendErr(''); setOpen(true); };
   const dlgRef = useStewDialog(closeModal, open);
 
-  const roster = (members || []).filter(m => m && m.pubkey);
+  const blockedKeys = new Set(((window.useStewardBlocked ? window.useStewardBlocked() : []) || []).map(p => String(p || '').toLowerCase()));   // a blocked person is in NO bucket of the roll-call
+  const isBlocked = (pk) => blockedKeys.has(String(pk || '').toLowerCase());
+  const roster = (members || []).filter(m => m && m.pubkey && !isBlocked(m.pubkey));
   const byPk = {}; (responses || []).forEach(r => { byPk[r.pubkey] = r; });
   const safe = [], help = [], noResp = [];
   roster.forEach(m => { const r = byPk[m.pubkey]; if (!r) noResp.push({ pubkey: m.pubkey, name: m.name || nameOf(m.pubkey) }); else if (r.status === 'help') help.push({ ...r, name: m.name || nameOf(m.pubkey) }); else safe.push({ ...r, name: m.name || nameOf(m.pubkey) }); });
   // a response from someone not in the current directory (sync lag / just-joined) — name it honestly rather than showing raw hex
-  (responses || []).forEach(r => { if (!roster.find(m => m.pubkey === r.pubkey)) { const nm = (dir[r.pubkey] && dir[r.pubkey].name) || ((members.find(m => m.pubkey === r.pubkey) || {}).name) || null; (r.status === 'help' ? help : safe).push({ ...r, name: nm || 'A member (not in your directory)' }); } });
+  (responses || []).forEach(r => { if (!isBlocked(r.pubkey) && !roster.find(m => m.pubkey === r.pubkey)) { const nm = (dir[r.pubkey] && dir[r.pubkey].name) || ((members.find(m => m.pubkey === r.pubkey) || {}).name) || null; (r.status === 'help' ? help : safe).push({ ...r, name: nm || 'A member (not in your directory)' }); } });
 
   const stat = (n, label, tone) => <div style={{ flex: 1, textAlign: 'center', padding: '10px 6px', borderRadius: 12, background: 'var(--surface-2)' }}><div style={{ fontSize: 26, fontWeight: 800, color: tone, fontFamily: 'var(--font-display)' }}>{n}</div><div style={{ fontSize: 11.5, color: 'var(--ink-3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.4px' }}>{label}</div></div>;
   const nameRow = (p, tone) => <div key={p.pubkey} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '7px 0', borderTop: '1px solid var(--line)', fontSize: 13.5 }}><span style={{ fontWeight: 600, color: tone || 'var(--ink)' }}>{p.name}{p.note ? <span style={{ color: 'var(--ink-3)', fontWeight: 400 }}> — {p.note}</span> : ''}</span></div>;
