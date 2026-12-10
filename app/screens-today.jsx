@@ -1894,6 +1894,41 @@ function SavedVersesCard({ ctx }) {
   );
 }
 
+// RECENTLY SHARED: the last verse card the member sent, drawn again from its stored descriptor (share-app.jsx
+// shareCardRecordRecent) and shown scaled down; tap opens the share card to send it again. Nothing shared yet, nothing rendered.
+// The PNG is re-drawn in an effect and its object URL let go on cleanup; if the canvas cannot draw, a text line stands in.
+function RecentShareCard({ ctx }) {
+  const rec = (ctx.myData && ctx.myData.settings && ctx.myData.settings.get) ? ctx.myData.settings.get('recentShare', null) : null;
+  const render = window.shareCardRenderFromDescriptor;
+  const probeRef = React.useRef(null);
+  const [img, setImg] = React.useState(null);
+  const key = rec ? [rec.ts, rec.styleId, rec.stencil, rec.ref, rec.text, rec.thoughts].join('\u0001') : '';
+  React.useEffect(() => {
+    if (!rec || typeof render !== 'function') return;
+    let live = true, url = null;
+    Promise.resolve().then(() => render(rec, probeRef.current)).then((r) => {
+      if (!r || !live) return;
+      try { url = URL.createObjectURL(new Blob([r.bytes], { type: 'image/png' })); } catch (e) { return; }
+      setImg({ url, ratio: r.layout && r.layout.W && r.layout.H ? r.layout.W + ' / ' + r.layout.H : undefined });
+    }).catch(() => { if (live) setImg(null); });
+    return () => { live = false; if (url) { try { URL.revokeObjectURL(url); } catch (e) {} } };
+  }, [key]);
+  if (!rec || typeof render !== 'function') return null;
+  const caption = rec.ref + ' \u00b7 ' + (rec.version || 'WEB');
+  const again = () => ctx.openShare({ ref: rec.ref, text: rec.text, version: rec.version, shareThoughts: rec.thoughts });
+  return (
+    <div className="t1-recent-share" data-recent-share style={{ marginBottom: 16, animation: 'trinityFade .5s ease .1s both' }}>
+      <SectionLabel>Recently shared</SectionLabel>
+      <button onClick={again} aria-label={'Share ' + rec.ref + ' again'} style={{ display: 'block', width: '100%', textAlign: 'left', border: '1px solid var(--line)', background: 'var(--surface)', borderRadius: 14, padding: 10, cursor: 'pointer', boxShadow: 'var(--shadow)', color: 'var(--ink)', fontFamily: 'var(--font-ui)' }}>
+        <div ref={probeRef} aria-hidden="true" style={{ display: 'none' }} />
+        {img ? <img src={img.url} alt={'Card: ' + rec.ref} style={{ width: '100%', height: 'auto', aspectRatio: img.ratio, objectFit: 'contain', borderRadius: 12, display: 'block' }} />
+          : <div style={{ fontSize: 13.5, lineHeight: 1.4, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{rec.text}</div>}
+        <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink-2)', marginTop: 8 }}>{caption}</div>
+      </button>
+    </div>
+  );
+}
+
 function ShareNudge({ ctx }) {
   const SNOOZE_KEY = 'trinityone.share-nudge.snooze';
   const [snoozed, setSnoozed] = React.useState(() => { try { return Date.now() < parseInt(localStorage.getItem(SNOOZE_KEY) || '0', 10); } catch (e) { return false; } });
@@ -3450,6 +3485,7 @@ function TodayScreen({ ctx }) {
         ) : null}
       </div> : null}
 
+      <RecentShareCard ctx={ctx} />
       </TodayCol>
       <TodayCol on={twoCol} side="right2">
         {twoCol ? <SavedVersesCard ctx={ctx} /> : null}
