@@ -295,7 +295,7 @@ function SafetyCheckPanel() {
   const dir = window.useStewardDirectory ? window.useStewardDirectory() : {};
   const [check, setCheck] = React.useState(null);
   const [responses, setResponses] = React.useState([]);
-  const [composing, setComposing] = React.useState(false);
+  const [open, setOpen] = React.useState(false);   // is the safety-check MODAL open? Whether a check is LIVE comes only from `check` (the subscription), never from this
   const [msg, setMsg] = React.useState('Are you safe? Please let us know.');
   const [busy, setBusy] = React.useState(false);
   const [sendErr, setSendErr] = React.useState('');   // SECURITY-AUDIT-2026-07-18: surface a failed send so the steward doesn't believe the church was alerted when it wasn't
@@ -315,8 +315,8 @@ function SafetyCheckPanel() {
     setBusy(false);
     // SECURITY-AUDIT-2026-07-18: only dismiss the composer on a real ACK; on failure keep it open and TELL the
     // steward, so a silent all-relays-down failure can't masquerade as "everyone was alerted".
-    if (ok) setComposing(false);
-    else setSendErr("Couldn't send — you may be offline or every relay is unreachable. Nobody was alerted. Try again.");
+    // The modal stays open on success: `check` is then set, so the same modal turns into the live roll-call.
+    if (!ok) setSendErr("Couldn't send — you may be offline or every relay is unreachable. Nobody was alerted. Try again.");
   };
   // ENDING A SAFETY CHECK IS THE MOMENT A CHURCH STOPS LOOKING FOR PEOPLE. Audit 2026-09-02 #17.
   // This swallowed the result and closed the confirm regardless, so a steward whose "end" never reached a
@@ -329,15 +329,20 @@ function SafetyCheckPanel() {
     let ev = null;
     try { ev = await window.Steward.closeSafetyCheck(check && check.id); } catch (e) { ev = null; }
     setBusy(false);
-    if (ev) { setConfirmEnd(false); setEndErr(''); }
+    if (ev) { setConfirmEnd(false); setEndErr(''); }   // the modal closes when the subscription reports the check gone (effect below)
     else setEndErr("Couldn\u2019t end the check \u2014 it may not have reached any relay. It is still live, and members are still being asked to mark themselves safe.");
   };
   // Dedicated effect, NOT folded into the check-keyed effects above/below: both return early on !check, so they
   // would never fire when a check ENDS (check -> null). This one runs on every change of check id, including to none.
   React.useEffect(() => { setEndErr(''); }, [check && check.id]);
-  const [minimized, setMinimized] = React.useState(false);   // collapse a live check to a slim bar so other care work isn't blocked (persisted per check)
-  React.useEffect(() => { if (!check) { setMinimized(false); return; } try { setMinimized(localStorage.getItem('trinityone.safetymin.' + check.id) === '1'); } catch (e) {} }, [check && check.id]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const toggleMin = () => setMinimized(m => { const nm = !m; try { if (check) localStorage.setItem('trinityone.safetymin.' + check.id, nm ? '1' : '0'); } catch (e) {} return nm; });
+  // The check ENDED (this steward's End, another steward's, or expiry): close the modal rather than let it flip to the
+  // composer with nothing live. A null -> id change (a send that succeeded) keeps check truthy, so the modal stays
+  // open and turns into the live roll-call. A dormant mount, or opening the composer, is not an id change.
+  React.useEffect(() => { if (!check) setOpen(false); }, [check && check.id]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Closing the modal is NOT ending the check: nothing here calls closeSafetyCheck. Only closeCheck() above does, on a button press.
+  const closeModal = () => { setOpen(false); setSendErr(''); setConfirmEnd(false); };
+  const openModal = () => { setSendErr(''); setOpen(true); };
+  const dlgRef = useStewDialog(closeModal, open);
 
   const roster = (members || []).filter(m => m && m.pubkey);
   const byPk = {}; (responses || []).forEach(r => { byPk[r.pubkey] = r; });
@@ -346,63 +351,62 @@ function SafetyCheckPanel() {
   // a response from someone not in the current directory (sync lag / just-joined) — name it honestly rather than showing raw hex
   (responses || []).forEach(r => { if (!roster.find(m => m.pubkey === r.pubkey)) { const nm = (dir[r.pubkey] && dir[r.pubkey].name) || ((members.find(m => m.pubkey === r.pubkey) || {}).name) || null; (r.status === 'help' ? help : safe).push({ ...r, name: nm || 'A member (not in your directory)' }); } });
 
-  const card = { background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 16, padding: 16, marginTop: 20, marginBottom: 20 };
   const stat = (n, label, tone) => <div style={{ flex: 1, textAlign: 'center', padding: '10px 6px', borderRadius: 12, background: 'var(--surface-2)' }}><div style={{ fontSize: 26, fontWeight: 800, color: tone, fontFamily: 'var(--font-display)' }}>{n}</div><div style={{ fontSize: 11.5, color: 'var(--ink-3)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.4px' }}>{label}</div></div>;
   const nameRow = (p, tone) => <div key={p.pubkey} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '7px 0', borderTop: '1px solid var(--line)', fontSize: 13.5 }}><span style={{ fontWeight: 600, color: tone || 'var(--ink)' }}>{p.name}{p.note ? <span style={{ color: 'var(--ink-3)', fontWeight: 400 }}> — {p.note}</span> : ''}</span></div>;
   const rollList = { maxHeight: 288, overflowY: 'auto', marginTop: 2 };   // a whole-church roll-call can be long — cap height + scroll rather than a giant DOM list
 
-  if (!check) {
-    // dormant: just a small button, not a full-width banner (a safety check is a rare emergency action)
-    if (!composing) return (
-      <div style={{ margin: '18px 0 20px' }}>
-        <button onClick={() => setComposing(true)} className="sk-btn sk-btn--ghost" style={{ padding: '7px 12px', fontSize: 13, gap: 7 }} title="Ask everyone to mark themselves safe after a raid/disaster — replies are encrypted to you"><Icon name="shield" size={15} color="currentColor" /> Safety check</button>
-      </div>
-    );
-    return (
-      <div style={{ ...card, borderColor: 'var(--clay)' }}>
-        <div style={{ fontWeight: 800, fontSize: 14.5, fontFamily: 'var(--font-display)' }}>Start a safety check</div>
-        <div style={{ fontSize: 12, color: 'var(--ink-2)', margin: '3px 0 0', lineHeight: 1.45 }}>Ask everyone to mark themselves safe after a raid/disaster. Replies are encrypted to you.</div>
-        <textarea value={msg} onChange={e => setMsg(e.target.value)} rows={2} maxLength={280} style={{ width: '100%', boxSizing: 'border-box', padding: 10, borderRadius: 11, border: '1px solid var(--line)', background: 'var(--surface-2)', fontSize: 14, color: 'var(--ink)', fontFamily: 'var(--font-ui)', resize: 'vertical', lineHeight: 1.4, marginTop: 10 }} />
-        {sendErr ? <div role="alert" style={{ fontSize: 12.5, color: 'var(--clay-ink)', fontWeight: 700, margin: '8px 0 0', lineHeight: 1.45 }}>{sendErr}</div> : null}
-        {/* Who may read the replies. Stated as a consequence, not a label — "I need help" is the most sensitive
-            thing this product carries, and the steward is choosing who sees it. */}
-        <div style={{ marginTop: 12 }}>
-          <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.5px', textTransform: 'uppercase', color: 'var(--ink-3)', marginBottom: 6 }}>Who can read the replies</div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            {[['stewards', 'Your stewards'], ['care', 'Care team only']].map(([k, label]) => (
-              <button key={k} onClick={() => setAudience(k)} aria-pressed={audience === k}
-                style={{ flex: 1, padding: '9px 10px', borderRadius: 11, cursor: 'pointer', fontFamily: 'var(--font-ui)', fontSize: 13, fontWeight: 700,
-                  border: '1px solid ' + (audience === k ? 'var(--clay)' : 'var(--line)'),
-                  background: audience === k ? 'color-mix(in oklab, var(--clay) 10%, var(--surface))' : 'var(--surface)',
-                  color: audience === k ? 'var(--clay-ink)' : 'var(--ink-2)' }}>{label}</button>
-            ))}
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 7, lineHeight: 1.45 }}>
-            {audience === 'care'
-              ? 'Only your care team will be able to open the answers — including anyone who says they need help. You will too, as the church key holder.'
-              : 'Every steward will be able to open the answers, including anyone who says they need help. You will too, as the church key holder.'}
-          </div>
-        </div>
-        <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
-          <button onClick={() => setComposing(false)} className="sk-btn sk-btn--ghost" style={{ flex: 1, padding: 10 }}>Cancel</button>
-          <button onClick={start} disabled={busy} className="sk-btn sk-btn--clay" style={{ flex: 2, padding: 10 }}>{busy ? 'Sending…' : 'Send to everyone'}</button>
-        </div>
-      </div>
-    );
-  }
-  if (minimized) return (
-    <div style={{ ...card, padding: '11px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, borderColor: 'var(--clay)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flexWrap: 'wrap' }}>
-        <span style={{ width: 8, height: 8, borderRadius: 999, background: 'var(--clay)', flexShrink: 0 }} />
-        <span style={{ fontWeight: 800, fontSize: 13.5, color: 'var(--clay-deep, #b4462f)' }}>{endErr ? 'Safety check live \u2014 couldn\u2019t end it' : 'Safety check live'}</span>
-        <span style={{ fontSize: 13, color: 'var(--ink-2)' }}>{help.length ? <b style={{ color: 'var(--clay-deep, #b4462f)' }}>{help.length} need help</b> : '0 need help'} · {safe.length} safe · {noResp.length} no reply</span>
-      </div>
-      <button onClick={toggleMin} className="sk-btn sk-btn--ghost" style={{ padding: '6px 11px', fontSize: 12.5, flexShrink: 0 }}>Expand</button>
-      {endErr ? <div role="alert" style={{ fontSize: 12.5, color: 'var(--clay-ink)', fontWeight: 700, margin: 0, flexBasis: '100%', lineHeight: 1.45 }}>{endErr}</div> : null}
+  const live = !!check;
+  // THE ONLY PERSISTENT ELEMENT ON THE CARE PAGE. When a check is live the button says so, to the eye (clay dot + "live")
+  // and to a screen reader (aria-label), because the roll-call itself is behind a modal a steward may have closed.
+  const liveLabel = 'Safety check — live' + (help.length ? ', ' + help.length + ' need help' : '');
+  const openBtn = (
+    <div style={{ margin: '18px 0 20px' }}>
+      <button onClick={openModal} className="sk-btn sk-btn--ghost" aria-haspopup="dialog" aria-label={live ? liveLabel : undefined} data-live={live ? 'true' : undefined}
+        style={{ padding: '7px 12px', fontSize: 13, gap: 7, ...(live ? { borderColor: 'var(--clay)', color: 'var(--clay-deep, #b4462f)' } : null) }}
+        title={live ? 'A safety check is live — open the roll-call' : 'Ask everyone to mark themselves safe after a raid/disaster — replies are encrypted to you'}>
+        <Icon name="shield" size={15} color="currentColor" /> Safety check
+        {live ? <span data-live-marker="true" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 800 }}><span style={{ width: 8, height: 8, borderRadius: 999, background: 'var(--clay)', flexShrink: 0 }} /> live</span> : null}
+      </button>
     </div>
   );
-  return (
-    <div style={{ ...card, borderColor: 'var(--clay)' }}>
+  const closeBtn = <button onClick={closeModal} aria-label="Close" title="Close" className="sk-btn sk-btn--ghost" style={{ padding: '6px 11px', fontSize: 12.5, whiteSpace: 'nowrap' }}>Close</button>;
+
+  const composer = (
+    <div>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontWeight: 800, fontSize: 14.5, fontFamily: 'var(--font-display)' }}>Start a safety check</div>
+        <div style={{ fontSize: 12, color: 'var(--ink-2)', margin: '3px 0 0', lineHeight: 1.45 }}>Ask everyone to mark themselves safe after a raid/disaster. Replies are encrypted to you.</div>
+      </div>
+      <textarea value={msg} onChange={e => setMsg(e.target.value)} rows={2} maxLength={280} style={{ width: '100%', boxSizing: 'border-box', padding: 10, borderRadius: 11, border: '1px solid var(--line)', background: 'var(--surface-2)', fontSize: 14, color: 'var(--ink)', fontFamily: 'var(--font-ui)', resize: 'vertical', lineHeight: 1.4, marginTop: 10 }} />
+      {sendErr ? <div role="alert" style={{ fontSize: 12.5, color: 'var(--clay-ink)', fontWeight: 700, margin: '8px 0 0', lineHeight: 1.45 }}>{sendErr}</div> : null}
+      {/* Who may read the replies. Stated as a consequence, not a label — "I need help" is the most sensitive
+          thing this product carries, and the steward is choosing who sees it. */}
+      <div style={{ marginTop: 12 }}>
+        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.5px', textTransform: 'uppercase', color: 'var(--ink-3)', marginBottom: 6 }}>Who can read the replies</div>
+        <div style={{ display: 'flex', gap: 8 }}>
+          {[['stewards', 'Your stewards'], ['care', 'Care team only']].map(([k, label]) => (
+            <button key={k} onClick={() => setAudience(k)} aria-pressed={audience === k}
+              style={{ flex: 1, padding: '9px 10px', borderRadius: 11, cursor: 'pointer', fontFamily: 'var(--font-ui)', fontSize: 13, fontWeight: 700,
+                border: '1px solid ' + (audience === k ? 'var(--clay)' : 'var(--line)'),
+                background: audience === k ? 'color-mix(in oklab, var(--clay) 10%, var(--surface))' : 'var(--surface)',
+                color: audience === k ? 'var(--clay-ink)' : 'var(--ink-2)' }}>{label}</button>
+          ))}
+        </div>
+        <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 7, lineHeight: 1.45 }}>
+          {audience === 'care'
+            ? 'Only your care team will be able to open the answers — including anyone who says they need help. You will too, as the church key holder.'
+            : 'Every steward will be able to open the answers, including anyone who says they need help. You will too, as the church key holder.'}
+        </div>
+      </div>
+      <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
+        <button onClick={closeModal} className="sk-btn sk-btn--ghost" style={{ flex: 1, padding: 10 }}>Cancel</button>
+        <button onClick={start} disabled={busy} className="sk-btn sk-btn--clay" style={{ flex: 2, padding: 10 }}>{busy ? 'Sending…' : 'Send to everyone'}</button>
+      </div>
+    </div>
+  );
+
+  const liveView = check ? (
+    <div>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
         <div style={{ minWidth: 0 }}>
           <div style={{ fontWeight: 800, fontSize: 15, fontFamily: 'var(--font-display)', color: 'var(--clay-deep, #b4462f)' }}>Safety check is live</div>
@@ -416,7 +420,7 @@ function SafetyCheckPanel() {
           </div>
         ) : (
           <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
-            <button onClick={toggleMin} className="sk-btn sk-btn--ghost" style={{ padding: '8px 11px', fontSize: 13, whiteSpace: 'nowrap' }}>Minimise</button>
+            {closeBtn}
             <button onClick={() => setConfirmEnd(true)} className="sk-btn sk-btn--ghost" style={{ padding: '8px 12px', fontSize: 13, whiteSpace: 'nowrap' }}>End check</button>
           </div>
         )}
@@ -430,6 +434,20 @@ function SafetyCheckPanel() {
       {help.length > 0 && <div style={{ marginTop: 12 }}><div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--clay-deep, #b4462f)', textTransform: 'uppercase', letterSpacing: '.4px' }}>Need help</div><div style={rollList}>{help.map(p => nameRow(p, 'var(--clay-deep, #b4462f)'))}</div></div>}
       {safe.length > 0 && <div style={{ marginTop: 12 }}><div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--sage, #4f7a5e)', textTransform: 'uppercase', letterSpacing: '.4px' }}>Safe</div><div style={rollList}>{safe.map(p => nameRow(p))}</div></div>}
       {noResp.length > 0 && <div style={{ marginTop: 12 }}><div style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '.4px' }}>No reply yet</div><div style={rollList}>{noResp.map(p => nameRow(p, 'var(--ink-3)'))}</div></div>}
+    </div>
+  ) : null;
+
+  return (
+    <div>
+      {openBtn}
+      {open ? (
+        <div onClick={closeModal} style={{ position: 'fixed', overflowY: 'auto', inset: 0, zIndex: 200, display: 'flex', alignItems: 'safe center', justifyContent: 'center', padding: 18, background: 'color-mix(in oklab, var(--ink) 34%, transparent)', backdropFilter: 'blur(3px)', animation: 'lumenFade .18s ease both' }}>
+          <div ref={dlgRef} role="dialog" aria-modal="true" aria-label={check ? 'Safety check is live' : 'Start a safety check'} tabIndex={-1} onClick={e => e.stopPropagation()}
+            style={{ width: 560, maxWidth: '100%', maxHeight: '92%', overflowY: 'auto', boxSizing: 'border-box', padding: 16, borderRadius: 22, background: 'var(--paper)', border: '1px solid var(--clay)', boxShadow: '0 24px 70px rgba(0,0,0,.28)', animation: 'lumenScale .22s cubic-bezier(.2,.8,.3,1.1) both' }}>
+            {check ? liveView : composer}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
