@@ -8209,31 +8209,133 @@
       _applying.delete(cp);
     }
   }
+  var RELAYDIR_KEY = "trinityone.relaydir";
+  var RELAYDIR_MAX_BYTES = 4 * 1024 * 1024;
+  var RELAYDIR_MAX_RECORDS = 5e3;
+  var RELAYDIR_MIN_GAP_MS = 3e4;
+  var ADOPT_PROBE_CAP = 2;
+  var _refreshingDir = null;
+  var _relayDirLastPull = 0;
+  var _adoptProbing = 0;
+  var _relayHandle = (n) => String(n || "").trim().toLowerCase().replace(/[^a-z0-9-]/g, "");
+  function _ownRelayHandles() {
+    const out = /* @__PURE__ */ new Set();
+    try {
+      const ns = JSON.parse(localStorage.getItem("trinityone.relaynames") || "{}");
+      for (const k of Object.keys(ns || {})) {
+        const h = _relayHandle(ns[k]);
+        if (h) out.add(h);
+      }
+    } catch {
+    }
+    return out;
+  }
+  function _loadRelayDir() {
+    try {
+      const j = JSON.parse(localStorage.getItem(RELAYDIR_KEY) || "{}");
+      return { since: Number(j.since) || 0, covered: Array.isArray(j.covered) ? j.covered : [], byHandle: j.byHandle && typeof j.byHandle === "object" ? j.byHandle : {} };
+    } catch {
+      return { since: 0, covered: [], byHandle: {} };
+    }
+  }
+  function _verifyDirRecord(ev) {
+    try {
+      if (!ev || ev.kind !== 27235 || typeof ev.sig !== "string" || !verifyEvent2(ev)) return null;
+      if ((ev.created_at || 0) > Math.floor(Date.now() / 1e3) + 300) return null;
+      const tag = (n) => ((ev.tags || []).find((t) => Array.isArray(t) && t[0] === n) || [])[1];
+      const handle = _relayHandle(tag("handle"));
+      const url = String(tag("relay") || "");
+      if (!handle || !/^wss:\/\/.+/i.test(url)) return null;
+      return { handle, url, pub: ev.pubkey, at: ev.created_at || 0 };
+    } catch {
+      return null;
+    }
+  }
+  async function refreshRelayDirectory(force) {
+    if (_refreshingDir) return _refreshingDir;
+    if (!force && Date.now() - _relayDirLastPull < RELAYDIR_MIN_GAP_MS) return;
+    const own = _ownRelayHandles();
+    if (!own.size) return;
+    _relayDirLastPull = Date.now();
+    _refreshingDir = (async () => {
+      const dir = _loadRelayDir();
+      const since = [...own].every((h) => dir.covered.includes(h)) ? dir.since : 0;
+      for (const u of CANONICAL_RELAYS) {
+        const base = u.replace(/^wss:\/\//i, "https://").replace(/^ws:\/\//i, "http://").replace(/\/relay\/?$/i, "");
+        try {
+          const ctrl = new AbortController();
+          const to = setTimeout(() => {
+            try {
+              ctrl.abort();
+            } catch (e) {
+            }
+          }, 8e3);
+          const r = await Promise.race([
+            fetch(base + "/relay-names/sync?since=" + encodeURIComponent(String(since)), { cache: "no-store", signal: ctrl.signal }),
+            new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 8500))
+          ]);
+          clearTimeout(to);
+          if (!r || !r.ok) continue;
+          const text = await r.text();
+          if (typeof text !== "string" || text.length > RELAYDIR_MAX_BYTES) continue;
+          const j = JSON.parse(text);
+          const recs = Array.isArray(j && j.records) ? j.records.slice(0, RELAYDIR_MAX_RECORDS) : [];
+          let maxAt = since;
+          const nowSec = Math.floor(Date.now() / 1e3);
+          for (const ev of recs) {
+            const claimedAt = ev && Number(ev.created_at);
+            if (claimedAt > maxAt && claimedAt <= nowSec) maxAt = claimedAt;
+            const h = _relayHandle(((ev && Array.isArray(ev.tags) ? ev.tags : []).find((t) => Array.isArray(t) && t[0] === "handle") || [])[1]);
+            if (!own.has(h)) continue;
+            const rec = _verifyDirRecord(ev);
+            if (!rec || !own.has(rec.handle)) continue;
+            const cur = dir.byHandle[rec.handle];
+            if (!cur || rec.at >= (cur.at || 0)) dir.byHandle[rec.handle] = { url: rec.url, pub: rec.pub, at: rec.at };
+          }
+          for (const h of Object.keys(dir.byHandle)) if (!own.has(h)) delete dir.byHandle[h];
+          dir.since = maxAt;
+          dir.covered = [...own];
+          try {
+            localStorage.setItem(RELAYDIR_KEY, JSON.stringify(dir));
+          } catch {
+          }
+          return;
+        } catch (e) {
+        }
+      }
+    })().finally(() => {
+      _refreshingDir = null;
+    });
+    return _refreshingDir;
+  }
   var _resolving = /* @__PURE__ */ new Set();
   async function _reResolveRelayName(cp) {
     if (_resolving.has(cp)) return;
-    const own = _churchRelays.get(cp);
-    if (own && own.size > 0) return;
     let relayName;
     try {
       const ns = JSON.parse(localStorage.getItem("trinityone.relaynames") || "{}");
       relayName = ns[cp];
     } catch {
     }
-    if (!relayName) return;
+    const handle = _relayHandle(relayName);
+    if (!handle) return;
     _resolving.add(cp);
     try {
-      let hit = null;
       try {
-        hit = await window.Fellowship.resolveRelayName(relayName);
+        await refreshRelayDirectory();
       } catch (e) {
       }
+      const hit = _loadRelayDir().byHandle[handle];
       if (!hit || !hit.url) return;
       if ((window.Fellowship.relays || []).includes(hit.url)) return;
+      if (_adoptProbing >= ADOPT_PROBE_CAP) return;
       let ok = false;
+      _adoptProbing++;
       try {
         ok = await isNetworkRelay2(cp, hit.url);
       } catch (e) {
+      } finally {
+        _adoptProbing--;
       }
       if (ok) {
         if (!(window.Fellowship.relays || []).includes(hit.url)) window.Fellowship.setRelays([...window.Fellowship.relays || [], hit.url]);
