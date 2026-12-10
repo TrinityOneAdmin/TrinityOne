@@ -3485,10 +3485,10 @@ function TodayScreen({ ctx }) {
         ) : null}
       </div> : null}
 
-      <RecentShareCard ctx={ctx} />
+      {twoCol ? <SavedVersesCard ctx={ctx} /> : <RecentShareCard ctx={ctx} />}
       </TodayCol>
       <TodayCol on={twoCol} side="right2">
-        {twoCol ? <SavedVersesCard ctx={ctx} /> : null}
+        {twoCol ? <RecentShareCard ctx={ctx} /> : null}
       {/* Quick row */}
       <div style={{ display: 'flex', gap: 10, animation: 'trinityFade .5s ease .2s both' }}>
         {[

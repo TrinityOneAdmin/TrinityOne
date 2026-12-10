@@ -83,7 +83,7 @@ const Stub = n => { const f = function () { return null; }; Object.definePropert
 // ── the real TodayScreen ─────────────────────────────────────────────────────────────────────────────────────
 // `file` is 'app/screens-today.jsx' (the branch) or baseScreenPath(...) (the base). `desktop` is what the app shell puts on ctx.
 // `safety` seeds an OPEN safety check (so SafetyBanner renders), `rota` leaves the rota feature on (What's happening renders).
-export function mountToday({ file = 'app/screens-today.jsx', desktop, width = 390, safety = false, church = true, votdOff = false, resources = true, features = null, care = true, audioFeed = '', bookmarks = null, readHistory = null } = {}) {
+export function mountToday({ file = 'app/screens-today.jsx', desktop, width = 390, safety = false, church = true, votdOff = false, resources = true, features = null, care = true, audioFeed = '', bookmarks = null, readHistory = null, recentShare = null } = {}) {
   const { React, draw } = miniReact();
   const { Icon } = loadScreen('app/icons.jsx', ['Icon'], { React, window: {} });
   const { ChurchBadge } = loadScreen('app/screens-church.jsx', ['ChurchBadge'],
@@ -117,6 +117,9 @@ export function mountToday({ file = 'app/screens-today.jsx', desktop, width = 39
   if (readHistory) {
     win.Bible = { ...win.Bible, bookName: b => (b === 43 ? 'John' : ''), bookAbbr: b => (b === 43 ? 'Jn' : '') };
   }
+  // `recentShare` (default null = none, exactly as before): the descriptor the Recently shared card draws from; the renderer is a
+  // canvas-less stub that never answers, so the card shows its text fallback (no network, no canvas in node).
+  if (recentShare) win.shareCardRenderFromDescriptor = () => new Promise(() => {});
   const doc = { addEventListener() {}, removeEventListener() {}, querySelector: () => null };
   // a section label that DRAWS its text, so a card can be told from its heading by what is on the page
   const SectionLabel = ({ children }) => React.createElement('div', { style: { fontSize: 12, height: 16, marginBottom: 8 } }, children);
@@ -144,6 +147,7 @@ export function mountToday({ file = 'app/screens-today.jsx', desktop, width = 39
     toast() {}, netUnread: 0, openServing() {}, planProgress: { p1: [1] }, plans: [], bookmarks: [], notes: {}, highlights: {},
     bookmarkItems: bookmarks || [], gotoRef() {}, openReader() {},
   };
+  if (recentShare) ctx.myData = { settings: { get: (k, d) => (k === 'recentShare' ? recentShare : d) } };
   if (readHistory) ctx.loc = { book: 43, chap: 3 };
   if (desktop !== undefined) ctx.desktop = desktop;
   const M = { ctx, store, tree: null, redraw() { M.tree = draw(TodayScreen, { ctx }); return M.tree; } };
