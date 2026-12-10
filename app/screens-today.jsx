@@ -2807,7 +2807,7 @@ function TodayScreen({ ctx }) {
   const contMax = loc ? Bible.maxChapter(loc.book) : 1;
   const contPct = contMax ? contChap / contMax : 0;
   // Keep reading: up to 4 EARLIER places (the live one is the main row), from the history app.jsx writes.
-  const [histOpen, setHistOpen] = React.useState(false);
+  const [histOpen, setHistOpen] = React.useState(true);
   const histOthers = (() => {
     let h = []; try { h = lsGet('trinityone.readHistory.' + String(Bible.activeVersion || ''), []); } catch (e) {}
     if (!Array.isArray(h)) return [];

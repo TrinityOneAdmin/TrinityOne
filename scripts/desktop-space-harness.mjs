@@ -83,7 +83,7 @@ const Stub = n => { const f = function () { return null; }; Object.definePropert
 // ── the real TodayScreen ─────────────────────────────────────────────────────────────────────────────────────
 // `file` is 'app/screens-today.jsx' (the branch) or baseScreenPath(...) (the base). `desktop` is what the app shell puts on ctx.
 // `safety` seeds an OPEN safety check (so SafetyBanner renders), `rota` leaves the rota feature on (What's happening renders).
-export function mountToday({ file = 'app/screens-today.jsx', desktop, width = 390, safety = false, church = true, votdOff = false, resources = true, features = null, care = true, audioFeed = '', bookmarks = null } = {}) {
+export function mountToday({ file = 'app/screens-today.jsx', desktop, width = 390, safety = false, church = true, votdOff = false, resources = true, features = null, care = true, audioFeed = '', bookmarks = null, readHistory = null } = {}) {
   const { React, draw } = miniReact();
   const { Icon } = loadScreen('app/icons.jsx', ['Icon'], { React, window: {} });
   const { ChurchBadge } = loadScreen('app/screens-church.jsx', ['ChurchBadge'],
@@ -112,6 +112,11 @@ export function mountToday({ file = 'app/screens-today.jsx', desktop, width = 39
       refLabel: (loc, v) => (loc.book === 43 ? 'John ' + loc.chap + ':' + v : 'Book ' + loc.book + ' ' + loc.chap + ':' + v) };
     win.verseRefLabel = (ref) => { const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(ref)); return m ? win.Bible.refLabel({ book: +m[1], chap: +m[2] }, +m[3]) : ref; };
   }
+  // `readHistory` (default null = none, exactly as before): earlier reading places as app.jsx stores them ({ book, chap }, newest
+  // first) under trinityone.readHistory.<version>; the Bible stub then needs the book names TodayScreen prints.
+  if (readHistory) {
+    win.Bible = { ...win.Bible, bookName: b => (b === 43 ? 'John' : ''), bookAbbr: b => (b === 43 ? 'Jn' : '') };
+  }
   const doc = { addEventListener() {}, removeEventListener() {}, querySelector: () => null };
   // a section label that DRAWS its text, so a card can be told from its heading by what is on the page
   const SectionLabel = ({ children }) => React.createElement('div', { style: { fontSize: 12, height: 16, marginBottom: 8 } }, children);
@@ -119,7 +124,7 @@ export function mountToday({ file = 'app/screens-today.jsx', desktop, width = 39
     React, window: win, localStorage, document: doc,
     navigator: { userAgent: '' }, location: { search: '', hostname: 'x' },
     setTimeout, clearTimeout, setInterval, clearInterval, console, Icon, ChurchBadge,
-    lsGet: (k, d) => (k === 'trinityone.streak' ? { count: 7, last: date.toISOString().slice(0, 10) } : d),
+    lsGet: (k, d) => (k === 'trinityone.streak' ? { count: 7, last: date.toISOString().slice(0, 10) } : (readHistory && k === 'trinityone.readHistory.WEB') ? readHistory : d),
     lsSet: () => {},
     cx: (...a) => a.filter(Boolean).join(' '),
     safeCssColor: (c, d) => c || d,
@@ -139,6 +144,7 @@ export function mountToday({ file = 'app/screens-today.jsx', desktop, width = 39
     toast() {}, netUnread: 0, openServing() {}, planProgress: { p1: [1] }, plans: [], bookmarks: [], notes: {}, highlights: {},
     bookmarkItems: bookmarks || [], gotoRef() {}, openReader() {},
   };
+  if (readHistory) ctx.loc = { book: 43, chap: 3 };
   if (desktop !== undefined) ctx.desktop = desktop;
   const M = { ctx, store, tree: null, redraw() { M.tree = draw(TodayScreen, { ctx }); return M.tree; } };
   M.redraw(); M.redraw();   // the second draw shows what the mount effects (the safety subscription) set
