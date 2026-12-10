@@ -37,6 +37,7 @@ const PROBE = `() => {
   const search = [...root.querySelectorAll('button')].find(b => /^Search/.test(b.textContent.trim()) && !b.hasAttribute('aria-label')) || null;
   const inside = (a, b) => !!(a && b && b.contains(a));
   const saved = [...root.querySelectorAll('.t1-saved-verses')][0] || null;
+  const recent = [...root.querySelectorAll('[data-recent-share]')][0] || null;
   const verseText = withText(root, /only begotten Son/);
   return JSON.stringify({
     vw: document.documentElement.clientWidth, col: r(document.getElementById('col')),
@@ -44,7 +45,7 @@ const PROBE = `() => {
     gridTracks: cols ? getComputedStyle(cols).gridTemplateColumns.split(' ').length : 0,
     safety: r(safety), header: r(header), wordmark: !!document.querySelector('svg[aria-label="TrinityOne"]'),
     bell: r(document.querySelector('[aria-label="Notifications"]')), searchBtn: r(document.querySelector('button[aria-label="Search"]')), darkBtn: r(document.querySelector('button[aria-label^="Switch to"]')), chev: r(document.querySelector('[data-hdr-more="chevron"]')),
-    saved: r(saved), verseText: r(verseText), verseInRail: inside(verseText, right2), savedInRail: inside(saved, right2),
+    saved: r(saved), verseText: r(verseText), verseInRail: inside(verseText, right2), savedInRail: inside(saved, right2), savedInRight: inside(saved, right), recent: r(recent), recentInRail: inside(recent, right2), recentInRight: inside(recent, right),
     happening: r(happening), votd: r(votd), cont: r(cont), keep: r(keep), pass: r(pass), search: r(search),
     where: { happening: inside(happening, left) ? 'left' : inside(happening, right) ? 'right' : 'none',
       votd: inside(votd, left) ? 'left' : inside(votd, right) ? 'right' : 'none',
@@ -162,13 +163,14 @@ test('at 1680 (a 1540 column) Today is THREE columns and the right-most is the r
   assert.ok(m.right2.y <= m.right.y + 1, 'the rail does not start level with the other columns');
 });
 
-test('the saved-verses card is laid out inside the rail and shows the verse TEXT of a canonical-key bookmark (delete the card from the screen and this goes red)', { skip, timeout: 60000 }, async () => {
+test('the saved-verses card is laid out in the MIDDLE column under Keep it going, not the rail, and shows the verse TEXT of a canonical-key bookmark (delete the card from the screen and this goes red)', { skip, timeout: 60000 }, async () => {
   const m = await lay({ bookmarks: SAVED }, 1680, WIDE);
   assert.ok(m.saved && m.saved.h > 0, 'no saved-verses card on the screen');
-  assert.equal(m.savedInRail, true, 'the card is not inside the rail');
+  assert.equal(m.savedInRight, true, 'the card is not inside the middle column');
+  assert.equal(m.savedInRail, false, 'the card is still in the rail');
+  assert.ok(m.saved.y >= m.keep.bottom, 'the card is not under Keep it going');
   assert.ok(m.verseText && m.verseText.w > 0 && m.verseText.h > 0, 'the verse text of John 3:16 is not laid out: a "43.3.16" bookmark did not resolve');
-  assert.equal(m.verseInRail, true, 'the verse text is not inside the rail');
-  assert.ok(m.saved.y < m.search.y, 'the card is not first in the rail, above Search');
+  assert.equal(m.verseInRail, false, 'the verse text is in the rail');
 });
 
 test('no saved verses: no card, and the rail is still there with Search and Pass it on in it (the rail is never empty)', { skip, timeout: 60000 }, async () => {
@@ -197,4 +199,21 @@ test('tapping a saved verse opens it at that verse; a church with the Bible tab 
   const got2 = []; M2.ctx.gotoRef = (...a) => got2.push(a); M2.ctx.openReader = () => got2.push('reader'); M2.redraw();
   btn(find(M2.tree)).props.onClick({ stopPropagation() {} });
   assert.deepEqual(got2, []);
+});
+
+const RECENT = { ts: 5000, styleId: 'a', stencil: null, ref: 'John 3:16', text: 'For God so loved the world.', thoughts: '', version: 'WEB' };
+test('Recently shared is the TOP of the rail on a wide computer, above Search; not in the middle column (delete the rail mount and this goes red)', { skip, timeout: 60000 }, async () => {
+  const m = await lay({ recentShare: RECENT, bookmarks: SAVED }, 1680, WIDE);
+  assert.ok(m.recent && m.recent.h > 0, 'no Recently shared card on the screen');
+  assert.equal(m.recentInRail, true, 'Recently shared is not in the rail');
+  assert.equal(m.recentInRight, false, 'Recently shared is still in the middle column');
+  assert.ok(m.recent.y < m.search.y && m.recent.y < m.pass.y, 'Recently shared is not above Search and Pass it on');
+  assert.ok(m.recent.y <= m.right2.y + 1, 'Recently shared is not first in the rail');
+  assert.ok(m.recent.w <= m.right2.w + 1, 'Recently shared overflows the rail width');
+});
+
+test('on a phone Recently shared stays one-column where it was, and no Saved verses appears', { skip, timeout: 60000 }, async () => {
+  const M = mountToday({ desktop: false, width: 390, recentShare: RECENT, bookmarks: SAVED });
+  const m = await B.measure(pageFor(M.tree, { desktop: false }), { width: 390 }, `() => JSON.stringify({ recent: document.querySelectorAll('[data-recent-share]').length, saved: document.querySelectorAll('.t1-saved-verses').length, rail: document.querySelectorAll('.t1-today-right2').length })`).then(JSON.parse);
+  assert.deepEqual(m, { recent: 1, saved: 0, rail: 0 });
 });
