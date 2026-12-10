@@ -304,6 +304,7 @@ function SafetyCheckPanel() {
   // a reader too (see startSafetyCheck) — a reply only one volunteer's phone can open is one that vanishes with
   // that phone, and this is the feature where that is most likely.
   const [audience, setAudience] = React.useState('stewards');
+  const [endErr, setEndErr] = React.useState('');   // a FAILED END, kept apart from sendErr so it can never surface in the "Start a safety check" composer
   const [confirmEnd, setConfirmEnd] = React.useState(false);   // ending a LIVE check is deliberate, never a stray "close"
   React.useEffect(() => { if (!(window.Steward && window.Steward.subscribeSafetyCheck)) return; const u = window.Steward.subscribeSafetyCheck(setCheck); return () => { try { u(); } catch (e) {} }; }, []);
   React.useEffect(() => { if (!check || !(window.Steward && window.Steward.subscribeSafetyResponses)) { setResponses([]); return; } const u = window.Steward.subscribeSafetyResponses(check.id, setResponses); return () => { try { u(); } catch (e) {} }; }, [check && check.id]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -324,13 +325,16 @@ function SafetyCheckPanel() {
   // reports this way; this is the same treatment for the other end of it.
   const closeCheck = async () => {
     if (busy) return;
-    setBusy(true); setSendErr('');
+    setBusy(true); setEndErr('');
     let ev = null;
     try { ev = await window.Steward.closeSafetyCheck(check && check.id); } catch (e) { ev = null; }
     setBusy(false);
-    if (ev) setConfirmEnd(false);
-    else setSendErr("Couldn’t end the check — every relay refused it. It is still live, and members are still being asked to mark themselves safe.");
+    if (ev) { setConfirmEnd(false); setEndErr(''); }
+    else setEndErr("Couldn\u2019t end the check \u2014 it may not have reached any relay. It is still live, and members are still being asked to mark themselves safe.");
   };
+  // Dedicated effect, NOT folded into the check-keyed effects above/below: both return early on !check, so they
+  // would never fire when a check ENDS (check -> null). This one runs on every change of check id, including to none.
+  React.useEffect(() => { setEndErr(''); }, [check && check.id]);
   const [minimized, setMinimized] = React.useState(false);   // collapse a live check to a slim bar so other care work isn't blocked (persisted per check)
   React.useEffect(() => { if (!check) { setMinimized(false); return; } try { setMinimized(localStorage.getItem('trinityone.safetymin.' + check.id) === '1'); } catch (e) {} }, [check && check.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const toggleMin = () => setMinimized(m => { const nm = !m; try { if (check) localStorage.setItem('trinityone.safetymin.' + check.id, nm ? '1' : '0'); } catch (e) {} return nm; });
@@ -387,13 +391,14 @@ function SafetyCheckPanel() {
     );
   }
   if (minimized) return (
-    <div style={{ ...card, padding: '11px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, borderColor: 'var(--clay)' }}>
+    <div style={{ ...card, padding: '11px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, borderColor: 'var(--clay)' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flexWrap: 'wrap' }}>
         <span style={{ width: 8, height: 8, borderRadius: 999, background: 'var(--clay)', flexShrink: 0 }} />
-        <span style={{ fontWeight: 800, fontSize: 13.5, color: 'var(--clay-deep, #b4462f)' }}>Safety check live</span>
+        <span style={{ fontWeight: 800, fontSize: 13.5, color: 'var(--clay-deep, #b4462f)' }}>{endErr ? 'Safety check live \u2014 couldn\u2019t end it' : 'Safety check live'}</span>
         <span style={{ fontSize: 13, color: 'var(--ink-2)' }}>{help.length ? <b style={{ color: 'var(--clay-deep, #b4462f)' }}>{help.length} need help</b> : '0 need help'} · {safe.length} safe · {noResp.length} no reply</span>
       </div>
       <button onClick={toggleMin} className="sk-btn sk-btn--ghost" style={{ padding: '6px 11px', fontSize: 12.5, flexShrink: 0 }}>Expand</button>
+      {endErr ? <div role="alert" style={{ fontSize: 12.5, color: 'var(--clay-ink)', fontWeight: 700, margin: 0, flexBasis: '100%', lineHeight: 1.45 }}>{endErr}</div> : null}
     </div>
   );
   return (
@@ -406,7 +411,7 @@ function SafetyCheckPanel() {
         {confirmEnd ? (
           <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
             <span style={{ fontSize: 12, color: 'var(--ink-2)', whiteSpace: 'nowrap' }}>End for everyone?</span>
-            <button onClick={() => setConfirmEnd(false)} className="sk-btn sk-btn--ghost" style={{ padding: '6px 10px', fontSize: 12.5 }}>Keep live</button>
+            <button onClick={() => { setConfirmEnd(false); setEndErr(''); }} className="sk-btn sk-btn--ghost" style={{ padding: '6px 10px', fontSize: 12.5 }}>Keep live</button>
             <button onClick={closeCheck} disabled={busy} className="sk-btn sk-btn--clay" style={{ padding: '6px 10px', fontSize: 12.5 }}>End check</button>
           </div>
         ) : (
@@ -416,6 +421,7 @@ function SafetyCheckPanel() {
           </div>
         )}
       </div>
+      {endErr ? <div role="alert" style={{ fontSize: 12.5, color: 'var(--clay-ink)', fontWeight: 700, margin: '8px 0 0', lineHeight: 1.45 }}>{endErr}</div> : null}
       <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
         {stat(help.length, 'Need help', 'var(--clay-deep, #b4462f)')}
         {stat(safe.length, 'Safe', 'var(--sage, #4f7a5e)')}
