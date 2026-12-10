@@ -8344,6 +8344,22 @@
       _resolving.delete(cp);
     }
   }
+  function _reResolveAllRelayNames() {
+    let ns = {};
+    try {
+      ns = JSON.parse(localStorage.getItem("trinityone.relaynames") || "{}");
+    } catch {
+    }
+    for (const cp of Object.keys(ns || {})) {
+      try {
+        _reResolveRelayName(cp);
+      } catch (e) {
+      }
+    }
+  }
+  if (typeof window !== "undefined" && window.addEventListener) {
+    window.addEventListener("trinity-relays", _reResolveAllRelayNames);
+  }
   var DEAD_STRIKES_KEY = "trinityone.relays.deadstrikes";
   var RETIRE_STRIKES = 2;
   var RETIRE_PROBE_CAP = 3;

@@ -1910,6 +1910,21 @@ async function _reResolveRelayName(cp) {
     }
   } finally { _resolving.delete(cp); }
 }
+// WIDEN TO BACKGROUND CHURCHES (owner 2026-12-10). The re-resolve above is otherwise driven only for the
+// ACTIVE church (subscribeChurchRelays' onchurn, armed by the app for churchPub only — see _watchChurchRelays,
+// which is single-church ON PURPOSE to avoid N kind-10002 pool subscriptions). A phone with more than one church
+// must follow a churned SECONDARY for churches it is NOT currently viewing too. This drives the re-resolve for
+// EVERY church that has a stored relay name, on the same churn signal — and crucially does NOT open a
+// subscription per church: _reResolveRelayName only triggers refreshRelayDirectory (globally debounced +
+// in-flight-coalesced: N churches share ONE directory pull) and a proof-gated, ADOPT_PROBE_CAP-bounded adopt.
+// Admission is UNCHANGED (isNetworkRelay still proves the relay's identity key — RULE 10).
+function _reResolveAllRelayNames() {
+  let ns = {}; try { ns = JSON.parse(localStorage.getItem('trinityone.relaynames') || '{}'); } catch {}
+  for (const cp of Object.keys(ns || {})) { try { _reResolveRelayName(cp); } catch (e) {} }
+}
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('trinity-relays', _reResolveAllRelayNames);
+}
 // ── C2: TWO-STRIKE RETIREMENT OF DEAD ROWS (plan item C, audit finding 16) ───────────────────────────────
 // The restart burn above drains a row the church REMOVED (gone from its newest 10002). This drains a row that
 // no church vouches for at all: a non-canonical address that keeps ANSWERING but has no signed tie to any

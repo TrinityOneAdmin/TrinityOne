@@ -31,7 +31,10 @@ function claim(handle, url, sk = generateSecretKey(), at = Math.floor(Date.now()
   return finalizeEvent({ kind: 27235, created_at: at, tags: [['handle', handle], ['relay', url]], content: '' }, sk);
 }
 
-function lifted() {
+// the shipped registration block, sliced verbatim from the source (so deleting it from the source removes it here)
+const _li = SRC.indexOf("if (typeof window !== 'undefined' && window.addEventListener) {\n  window.addEventListener('trinity-relays', _reResolveAllRelayNames);");
+const LISTENER_BLOCK = _li < 0 ? '' : SRC.slice(_li, SRC.indexOf('\n}', _li) + 2);
+function lifted(listener = false) {
   return [
     stmt(SRC, 'const RELAYDIR_KEY = '), stmt(SRC, 'const RELAYDIR_MAX_BYTES = '), stmt(SRC, 'const RELAYDIR_MAX_RECORDS = '),
     stmt(SRC, 'const RELAYDIR_MIN_GAP_MS = '), stmt(SRC, 'const ADOPT_PROBE_CAP = '),
@@ -43,14 +46,16 @@ function lifted() {
     fnBody(SRC, 'async function refreshRelayDirectory', 'refreshRelayDirectory'),
     stmt(SRC, 'const _resolving = '),
     fnBody(SRC, 'async function _reResolveRelayName', '_reResolveRelayName'),
+    ...(listener ? [fnBody(SRC, 'function _reResolveAllRelayNames', '_reResolveAllRelayNames'), LISTENER_BLOCK] : []),
   ].join('\n');
 }
 
 // A phone. `directory` = (url) => response body object | {status}; `proofs` = { url: relayPubHex | null }.
-function phone({ names, relays = [], directory, proofs = {}, canonical = [CANON], extraStore = {} }) {
+function phone({ listener = false, names, relays = [], directory, proofs = {}, canonical = [CANON], extraStore = {} }) {
   const store = memStore({ 'trinityone.relaynames': names, ...extraStore });
   const wire = [];   // every outbound fetch URL
-  const win = { Fellowship: { relays: [...relays], setRelays(r) { win.Fellowship.relays = [...r]; }, resolveRelayName: async (n) => { wire.push('RESOLVE:' + n); return null; } } };
+  const handlers = [];
+  const win = { addEventListener: (n, f) => { if (n === 'trinity-relays') handlers.push(f); }, fire: () => handlers.forEach(f => f()), Fellowship: { relays: [...relays], setRelays(r) { win.Fellowship.relays = [...r]; }, resolveRelayName: async (n) => { wire.push('RESOLVE:' + n); return null; } } };
   const fetch = async (url) => {
     wire.push(String(url));
     const body = directory(String(url));
@@ -62,7 +67,7 @@ function phone({ names, relays = [], directory, proofs = {}, canonical = [CANON]
     verify: async (u) => (proofs[u] ? { relayPub: proofs[u] } : null),
     netEntries: async () => [], origin: null, pins: {},
   });
-  const api = new Function('scope', `with (scope) { ${lifted()}
+  const api = new Function('scope', `with (scope) { ${lifted(listener)}
     return { refreshRelayDirectory, reResolve: _reResolveRelayName, loadDir: _loadRelayDir, probing: () => _adoptProbing }; }`)(
     new Proxy({ localStorage: store, window: win, fetch, CANONICAL_RELAYS: canonical, _verifyEvt, isNetworkRelay, console, JSON, Set, Map, Promise, AbortController, setTimeout, clearTimeout, Date, Math, Array, Object, String, Number, encodeURIComponent },
       { has: (t, k) => k in t, get: (t, k) => (k === Symbol.unscopables ? undefined : t[k]) }));
@@ -226,4 +231,17 @@ test('7e. adoption probes are capped (progress-based): extra churches wait for t
   await Promise.all(Object.keys(names).map(cp => p.api.reResolve(cp)));
   assert.equal(p.relays().length, 2, 'ADOPT_PROBE_CAP not honoured: ' + JSON.stringify(p.relays()));
   assert.equal(p.api.probing(), 0);
+});
+
+// ── POINT OF USE: the GLOBAL churn listener drives EVERY church, with NO per-church subscription ─────────
+test('8. one trinity-relays event follows BOTH churches\' moved relays with no subscribeChurchRelays/onchurn — dies if the listener is deleted', async () => {
+  assert.ok(LISTENER_BLOCK.includes("addEventListener('trinity-relays', _reResolveAllRelayNames)"), 'the listener registration is missing from src/fellowship.src.js');
+  const p = twoChurchFixture({ listener: true });
+  assert.equal(p.relays().includes(MOVED_A) || p.relays().includes(MOVED_B), false, 'fixture: nothing adopted yet');
+  p.win.fire();   // the same event the app's relay churn raises; neither church is "active"
+  for (let i = 0; i < 100 && !(p.relays().includes(MOVED_A) && p.relays().includes(MOVED_B)); i++) await new Promise(r => setTimeout(r, 10));
+  assert.ok(p.relays().includes(MOVED_A), 'church A was not followed by the global listener');
+  assert.ok(p.relays().includes(MOVED_B), 'church B was not followed by the global listener');
+  assert.deepEqual(Object.keys(p.api.loadDir().byHandle).sort(), ['grace-box', 'stpauls-box']);
+  assert.equal(p.wire.filter(u => u.includes('/relay-names/sync')).length, 1, 'N churches fired N pulls: ' + JSON.stringify(p.wire));
 });
