@@ -129,142 +129,74 @@ test('subscribeChurchRelays churn handler calls _reResolveRelayName', () => {
 });
 
 // ── M-7b: _reResolveRelayName lifted and EXECUTED ──────────────────────────────────────────────────
-// Drives the shipped bundle: the function is lifted, wrapped with stubs, and run. The test fails if
-// the function is deleted, or if its logic changes to skip the resolveRelayName or isNetworkRelay calls.
+// Drives the shipped bundle: the healer and the directory refresh it now runs are lifted, wrapped with stubs,
+// and run. Since the proactive refresh the lookup is LOCAL (a membership-blind GET /relay-names/sync, own
+// handles resolved on the device), so these four assert the same properties through that path. The fuller
+// behaviour tests live in scripts/proactive-relay-refresh.test.mjs.
+import { verifyEvent, finalizeEvent, generateSecretKey } from 'nostr-tools/pure';
 
-test('_reResolveRelayName calls resolveRelayName with the stored name', async () => {
-  const CP = 'a'.repeat(64);
-  const body = fnBody(BUNDLE, 'async function _reResolveRelayName(cp)', '_reResolveRelayName');
+function healer({ names, boxes, relays, proof, record }) {
+  const src = BUNDLE;
+  const body = [
+    stmt(src, 'var RELAYDIR_KEY = ', 'RELAYDIR_KEY'), stmt(src, 'var RELAYDIR_MAX_BYTES = ', 'x'), stmt(src, 'var RELAYDIR_MAX_RECORDS = ', 'x'),
+    stmt(src, 'var RELAYDIR_MIN_GAP_MS = ', 'x'), stmt(src, 'var ADOPT_PROBE_CAP = ', 'x'), stmt(src, 'var _refreshingDir = ', 'x'),
+    stmt(src, 'var _relayDirLastPull = ', 'x'), stmt(src, 'var _adoptProbing = ', 'x'), stmt(src, 'var _relayHandle = ', 'x'),
+    fnBody(src, 'function _ownRelayHandles', 'x'), fnBody(src, 'function _loadRelayDir', 'x'), fnBody(src, 'function _verifyDirRecord', 'x'),
+    fnBody(src, 'async function refreshRelayDirectory', 'x'), stmt(src, 'var _resolving = ', 'x'),
+    fnBody(src, 'async function _reResolveRelayName(cp)', '_reResolveRelayName'),
+  ].join('\n');
+  const mem = new Map([['trinityone.relaynames', JSON.stringify(names)]]);
+  const out = { relaysSet: null, probed: null, pulls: [], resolverCalls: 0 };
+  const win = { Fellowship: { relays, setRelays: (rs) => { out.relaysSet = rs; }, resolveRelayName: async () => { out.resolverCalls++; return null; } } };
+  const scope = {
+    localStorage: { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)) },
+    window: win, _churchRelays: new Map(boxes || []), CANONICAL_RELAYS: ['wss://canon.test/relay'], verifyEvent2: verifyEvent,
+    fetch: async (u) => { out.pulls.push(String(u)); const t = JSON.stringify({ records: record ? [record] : [] }); return { ok: true, text: async () => t }; },
+    // the bundler renames the src import to isNetworkRelay2; both spellings, so neither can go missing silently
+    isNetworkRelay2: async (cp, url) => { out.probed = { cp, url }; return proof; },
+    isNetworkRelay: async (cp, url) => { out.probed = { cp, url }; return proof; },
+    JSON, Set, Map, Promise, AbortController, setTimeout, clearTimeout, Date, Math, Array, Object, String, Number, encodeURIComponent,
+  };
+  const fn = new Function('scope', `with (new Proxy(scope, { has: (t, k) => k in t, get: (t, k) => (k === Symbol.unscopables ? undefined : t[k]) })) { ${body}\nreturn _reResolveRelayName; }`)(scope);
+  return { fn, out };
+}
+const moved = (handle, url) => finalizeEvent({ kind: 27235, created_at: Math.floor(Date.now() / 1000), tags: [['handle', handle], ['relay', url]], content: '' }, generateSecretKey());
+const CPX = 'a'.repeat(64);
 
-  let resolvedName = null;
-  const fn = new Function(
-    '_resolving', '_churchRelays', 'localStorage', 'window', 'isNetworkRelay2',
-    body + '\nreturn _reResolveRelayName;'
-  )(
-    new Set(),                                             // _resolving
-    new Map(),                                             // _churchRelays (empty = no working boxes)
-    {                                                      // localStorage
-      getItem: (k) => {
-        if (k === 'trinityone.relaynames') return JSON.stringify({ [CP]: 'mychurch.relay' });
-        return null;
-      },
-      setItem: () => {},
-    },
-    {                                                      // window.Fellowship
-      Fellowship: {
-        resolveRelayName: async (name) => { resolvedName = name; return { url: 'wss://new-tunnel.example.com' }; },
-        relays: ['wss://old.example.com'],
-        setRelays: () => {},
-      },
-    },
-    async () => true,                                      // isNetworkRelay2 (always passes)
-  );
-
-  await fn(CP);
-  assert.equal(resolvedName, 'mychurch.relay',
-    '_reResolveRelayName did not call resolveRelayName with the stored name — phones cannot ' +
-    'follow a church\'s relay to a new tunnel address');
+test('_reResolveRelayName looks up the stored name in the (local) directory slice, not by a per-name request', async () => {
+  const h = healer({ names: { [CPX]: 'mychurch.relay' }, relays: ['wss://old.example.com'], proof: true, record: moved('mychurchrelay', 'wss://new-tunnel.example.com') });
+  await h.fn(CPX);
+  assert.deepEqual(h.out.pulls.length, 1);
+  assert.ok(/\/relay-names\/sync\?since=0$/.test(h.out.pulls[0]) && !/mychurch/.test(h.out.pulls[0]), 'the request carried the church handle: ' + h.out.pulls[0]);
+  assert.equal(h.out.resolverCalls, 0, 'the per-name resolver (which names the church to the directory) was called');
+  assert.equal(h.out.probed && h.out.probed.url, 'wss://new-tunnel.example.com', 'the stored name was not resolved to the moved address');
 });
 
 test('_reResolveRelayName calls isNetworkRelay before adopting a new URL', async () => {
-  const CP = 'a'.repeat(64);
-  const body = fnBody(BUNDLE, 'async function _reResolveRelayName(cp)', '_reResolveRelayName');
-
-  let isNetworkRelayCalledWith = null;
-  let relaysSet = null;
-  const fn = new Function(
-    '_resolving', '_churchRelays', 'localStorage', 'window', 'isNetworkRelay2',
-    body + '\nreturn _reResolveRelayName;'
-  )(
-    new Set(),
-    new Map(),
-    {
-      getItem: (k) => {
-        if (k === 'trinityone.relaynames') return JSON.stringify({ [CP]: 'mychurch.relay' });
-        return null;
-      },
-      setItem: () => {},
-    },
-    {
-      Fellowship: {
-        resolveRelayName: async () => ({ url: 'wss://new-tunnel.example.com' }),
-        relays: ['wss://old.example.com'],
-        setRelays: (rs) => { relaysSet = rs; },
-      },
-    },
-    async (cp, url) => { isNetworkRelayCalledWith = { cp, url }; return true; },
-  );
-
-  await fn(CP);
-  assert.ok(isNetworkRelayCalledWith,
-    '_reResolveRelayName did not call isNetworkRelay — a new tunnel address is adopted without proof');
-  assert.equal(isNetworkRelayCalledWith.url, 'wss://new-tunnel.example.com',
-    'isNetworkRelay was called with the wrong URL');
-  assert.ok(relaysSet && relaysSet.includes('wss://new-tunnel.example.com'),
-    '_reResolveRelayName did not adopt the new URL after isNetworkRelay passed');
+  const h = healer({ names: { [CPX]: 'mychurch.relay' }, relays: ['wss://old.example.com'], proof: true, record: moved('mychurchrelay', 'wss://new-tunnel.example.com') });
+  await h.fn(CPX);
+  assert.ok(h.out.probed, '_reResolveRelayName did not call isNetworkRelay — a new tunnel address is adopted without proof');
+  assert.equal(h.out.probed.cp, CPX);
+  assert.equal(h.out.probed.url, 'wss://new-tunnel.example.com', 'isNetworkRelay was called with the wrong URL');
+  assert.ok(h.out.relaysSet && h.out.relaysSet.includes('wss://new-tunnel.example.com'), 'the new URL was not adopted after isNetworkRelay passed');
 });
 
 test('_reResolveRelayName does NOT adopt a URL that fails isNetworkRelay', async () => {
-  const CP = 'a'.repeat(64);
-  const body = fnBody(BUNDLE, 'async function _reResolveRelayName(cp)', '_reResolveRelayName');
-
-  let relaysSet = null;
-  const fn = new Function(
-    '_resolving', '_churchRelays', 'localStorage', 'window', 'isNetworkRelay2',
-    body + '\nreturn _reResolveRelayName;'
-  )(
-    new Set(),
-    new Map(),
-    {
-      getItem: (k) => {
-        if (k === 'trinityone.relaynames') return JSON.stringify({ [CP]: 'mychurch.relay' });
-        return null;
-      },
-      setItem: () => {},
-    },
-    {
-      Fellowship: {
-        resolveRelayName: async () => ({ url: 'wss://impostor.example.com' }),
-        relays: ['wss://old.example.com'],
-        setRelays: (rs) => { relaysSet = rs; },
-      },
-    },
-    async () => false,   // isNetworkRelay rejects
-  );
-
-  await fn(CP);
-  assert.equal(relaysSet, null,
-    '_reResolveRelayName adopted a URL that FAILED isNetworkRelay — an unproven relay gets the data');
+  const h = healer({ names: { [CPX]: 'mychurch.relay' }, relays: ['wss://old.example.com'], proof: false, record: moved('mychurchrelay', 'wss://impostor.example.com') });
+  await h.fn(CPX);
+  assert.ok(h.out.probed, 'fixture: the proof was never asked');
+  assert.equal(h.out.relaysSet, null, '_reResolveRelayName adopted a URL that FAILED isNetworkRelay — an unproven relay gets the data');
 });
 
-test('_reResolveRelayName skips when the church already has working boxes', async () => {
-  const CP = 'a'.repeat(64);
-  const body = fnBody(BUNDLE, 'async function _reResolveRelayName(cp)', '_reResolveRelayName');
-
-  let resolvedName = null;
-  const ownRelays = new Map([['wss://healthy.example.com', 'abc']]);
-  const fn = new Function(
-    '_resolving', '_churchRelays', 'localStorage', 'window', 'isNetworkRelay2',
-    body + '\nreturn _reResolveRelayName;'
-  )(
-    new Set(),
-    new Map([[CP, ownRelays]]),                             // church has a working box
-    {
-      getItem: () => JSON.stringify({ [CP]: 'mychurch.relay' }),
-      setItem: () => {},
-    },
-    {
-      Fellowship: {
-        resolveRelayName: async (name) => { resolvedName = name; return { url: 'wss://new.example.com' }; },
-        relays: [],
-        setRelays: () => {},
-      },
-    },
-    async () => true,
-  );
-
-  await fn(CP);
-  assert.equal(resolvedName, null,
-    '_reResolveRelayName tried to re-resolve when the church already has working boxes — ' +
-    'unnecessary directory lookups leak which churches a member follows (S3 privacy)');
+// REPLACES "skips when the church already has working boxes" (the M-7a gate). That gate existed because the
+// lookup was a per-name request that told the directory which church this device belongs to. The lookup is
+// now local, so the church's working boxes no longer suppress it — and what must still hold is the PRIVACY
+// the gate protected: working boxes or not, no per-name request leaves the device.
+test('_reResolveRelayName with working boxes up still follows a moved address, and still asks the directory nothing church-specific', async () => {
+  const h = healer({ names: { [CPX]: 'mychurch.relay' }, boxes: [[CPX, new Map([['wss://healthy.example.com', 'abc']])]], relays: ['wss://healthy.example.com'],
+    proof: true, record: moved('mychurchrelay', 'wss://new-tunnel.example.com') });
+  await h.fn(CPX);
+  assert.equal(h.out.resolverCalls, 0, 'a per-name directory lookup was made (S3 privacy)');
+  assert.ok(h.out.pulls.every(u => /\/relay-names\/sync\?since=\d+$/.test(u)), 'a church selector reached the wire: ' + h.out.pulls);
+  assert.ok(h.out.relaysSet && h.out.relaysSet.includes('wss://new-tunnel.example.com'), 'a moved box was not followed while another box was up');
 });

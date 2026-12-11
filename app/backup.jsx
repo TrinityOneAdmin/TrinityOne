@@ -137,6 +137,10 @@
   // stops a box being un-candidated for a moment's downtime. All three are rebuilt from the church's own
   // signed relay-net document, so nothing is lost by leaving them behind. See
   // src/steward.src.js:declineRelay and src/steward.src.js:DEAD_STRIKES_LS.
+  //
+  // `trinityone.relaydir` (the member's OWN churches' resolved relay addresses, written by refreshRelayDirectory in
+  // src/fellowship.src.js) is excluded the same way `trinityone.relays.*` is: by ABSENCE from MEMBER_PREFIXES /
+  // MEMBER_EXACT, not by being named here (ROUTING_KEYS holds only the `trinityone.steward.*` keys).
   const ROUTING_KEYS = new Set(['trinityone.steward.extra-relays', 'trinityone.steward.relay-names',
                                 'trinityone.steward.adopted-relays', 'trinityone.steward.declined-relays',
                                 'trinityone.steward.dead-relay-strikes',

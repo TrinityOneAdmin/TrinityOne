@@ -1806,35 +1806,141 @@ async function _applyChurchList(cp) {
     _saveHW(cp, at);
   } finally { _applying.delete(cp); }
 }
-// M-7a: when none of a church's own boxes are reachable, re-resolve the stored relay name to follow a
-// tunnel move. Called from the churn handler in subscribeChurchRelays, AFTER _applyChurchList, so we
-// only re-resolve when the existing boxes failed their NIP-11 probe. Privacy (S3): the name resolution
-// hits the shared directory — do it only when the church's own boxes are all unreachable, exactly as
-// adoptInviteRelays does for the same reason.
+// PROACTIVE RELAY-ADDRESS REFRESH (Option B, audited 2026-12-10). A church's stable relay NAME (written from an
+// invite into trinityone.relaynames) is followed to the relay's CURRENT address whenever the relay set churns,
+// whether or not one of the church's boxes happens to be up — so a churned SECONDARY box is followed while the
+// primary answers. This used to be gated on "every own box is unreachable" (M-7a) because the lookup was a
+// per-handle GET /relay-names/resolve/<handle>, which tells the directory operator which church this device
+// belongs to. The lookup is now LOCAL: the phone pulls the WHOLE directory slice with GET /relay-names/sync
+// (the same request for every member, no handle on the wire) and resolves its own handles on the device.
+//
+//   • ONE pull host: CANONICAL_RELAYS only. A relay the phone merely auto-adopted proves "it runs our software"
+//     (RELAY-ADMISSION), not that it speaks for a church, so it must not be a source of church addresses.
+//   • Every record is VERIFIED on-device (_verifyEvt: id + schnorr signature; kind 27235; handle + wss relay
+//     tags; not future-dated) before it is read. `pub` from a record is never used as proof of anything.
+//   • Only the phone's OWN handles are KEPT (trinityone.relaydir). The rest of the directory is resolved-and-
+//     discarded, so a seized phone does not hold every church's relay address book.
+//   • Adoption is UNCHANGED: isNetworkRelay(cp, url) below, the same proof as the invite path.
+//   • trinityone.relaydir is routing state: it is absent from MEMBER_PREFIXES, so a member backup never carries it.
+const RELAYDIR_KEY = 'trinityone.relaydir';
+const RELAYDIR_MAX_BYTES = 4 * 1024 * 1024;   // refuse a response bigger than this (never parsed, cursor not advanced)
+const RELAYDIR_MAX_RECORDS = 5000;            // matches the relay's own slice(0, 5000)
+const RELAYDIR_MIN_GAP_MS = 30000;            // between pull STARTS — coalesces a churn storm; a transfer is never cut off by it
+const ADOPT_PROBE_CAP = 2;                    // concurrent adoption proofs — progress-based, like RETIRE_PROBE_CAP
+let _refreshingDir = null;                    // the in-flight pull (global: N churches share ONE pull, not N)
+let _relayDirLastPull = 0;
+let _adoptProbing = 0;
+const _relayHandle = (n) => String(n || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
+function _ownRelayHandles() {
+  const out = new Set();
+  try { const ns = JSON.parse(localStorage.getItem('trinityone.relaynames') || '{}'); for (const k of Object.keys(ns || {})) { const h = _relayHandle(ns[k]); if (h) out.add(h); } } catch {}
+  return out;
+}
+function _loadRelayDir() {
+  try { const j = JSON.parse(localStorage.getItem(RELAYDIR_KEY) || '{}'); return { since: Number(j.since) || 0, covered: Array.isArray(j.covered) ? j.covered : [], byHandle: (j.byHandle && typeof j.byHandle === 'object') ? j.byHandle : {} }; } catch { return { since: 0, covered: [], byHandle: {} }; }
+}
+// A signed directory claim, checked on the device. Returns {handle,url,pub,at} or null.
+function _verifyDirRecord(ev) {
+  try {
+    if (!ev || ev.kind !== 27235 || typeof ev.sig !== 'string' || !_verifyEvt(ev)) return null;
+    if ((ev.created_at || 0) > Math.floor(Date.now() / 1000) + 300) return null;
+    const tag = (n) => ((ev.tags || []).find(t => Array.isArray(t) && t[0] === n) || [])[1];
+    const handle = _relayHandle(tag('handle'));
+    const url = String(tag('relay') || '');
+    if (!handle || !/^wss:\/\/.+/i.test(url)) return null;
+    return { handle, url, pub: ev.pubkey, at: ev.created_at || 0 };
+  } catch { return null; }
+}
+async function refreshRelayDirectory(force) {
+  if (_refreshingDir) return _refreshingDir;
+  if (!force && Date.now() - _relayDirLastPull < RELAYDIR_MIN_GAP_MS) return;
+  const own = _ownRelayHandles();
+  if (!own.size) return;
+  _relayDirLastPull = Date.now();
+  _refreshingDir = (async () => {
+    const dir = _loadRelayDir();
+    // A handle this phone has never pulled for (a church joined after the cursor moved) needs the whole slice.
+    const since = [...own].every(h => dir.covered.includes(h)) ? dir.since : 0;
+    for (const u of CANONICAL_RELAYS) {
+      const base = u.replace(/^wss:\/\//i, 'https://').replace(/^ws:\/\//i, 'http://').replace(/\/relay\/?$/i, '');
+      try {
+        const ctrl = new AbortController();
+        const to = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, 8000);
+        const r = await Promise.race([
+          fetch(base + '/relay-names/sync?since=' + encodeURIComponent(String(since)), { cache: 'no-store', signal: ctrl.signal }),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 8500)),
+        ]);
+        clearTimeout(to);
+        if (!r || !r.ok) continue;
+        const text = await r.text();
+        if (typeof text !== 'string' || text.length > RELAYDIR_MAX_BYTES) continue;
+        const j = JSON.parse(text);
+        const recs = Array.isArray(j && j.records) ? j.records.slice(0, RELAYDIR_MAX_RECORDS) : [];
+        let maxAt = since;
+        const nowSec = Math.floor(Date.now() / 1000);
+        for (const ev of recs) {
+          // Cheap filter BEFORE the schnorr check, so a phone verifies a handful of records, not the directory.
+          // The cursor moves on the record's claimed time, clamped to now: it is only a "have I seen up to here"
+          // marker and is never used as proof of anything.
+          const claimedAt = ev && Number(ev.created_at);
+          if (claimedAt > maxAt && claimedAt <= nowSec) maxAt = claimedAt;
+          const h = _relayHandle(((ev && Array.isArray(ev.tags) ? ev.tags : []).find(t => Array.isArray(t) && t[0] === 'handle') || [])[1]);
+          if (!own.has(h)) continue;                             // resolve-and-discard: only OUR handles are kept
+          const rec = _verifyDirRecord(ev);
+          if (!rec || !own.has(rec.handle)) continue;
+          const cur = dir.byHandle[rec.handle];
+          if (!cur || rec.at >= (cur.at || 0)) dir.byHandle[rec.handle] = { url: rec.url, pub: rec.pub, at: rec.at };   // latest-wins
+        }
+        for (const h of Object.keys(dir.byHandle)) if (!own.has(h)) delete dir.byHandle[h];
+        dir.since = maxAt;
+        dir.covered = [...own];
+        try { localStorage.setItem(RELAYDIR_KEY, JSON.stringify(dir)); } catch {}
+        return;
+      } catch (e) {}
+    }
+  })().finally(() => { _refreshingDir = null; });
+  return _refreshingDir;
+}
 const _resolving = new Set();
 async function _reResolveRelayName(cp) {
   if (_resolving.has(cp)) return;
-  // Do we have boxes that are already working? If so, no need to re-resolve.
-  const own = _churchRelays.get(cp);
-  if (own && own.size > 0) return;
   // Look up the stored relay name for this church.
   let relayName;
   try { const ns = JSON.parse(localStorage.getItem('trinityone.relaynames') || '{}'); relayName = ns[cp]; } catch {}
-  if (!relayName) return;
+  const handle = _relayHandle(relayName);
+  if (!handle) return;
   _resolving.add(cp);
   try {
-    let hit = null;
-    try { hit = await window.Fellowship.resolveRelayName(relayName); } catch (e) {}
+    // The lookup is LOCAL (see the block above), so it is safe to run while the church's boxes are up.
+    try { await refreshRelayDirectory(); } catch (e) {}
+    const hit = _loadRelayDir().byHandle[handle];
     if (!hit || !hit.url) return;
     // Is this a new address we don't already have?
     if ((window.Fellowship.relays || []).includes(hit.url)) return;
+    if (_adoptProbing >= ADOPT_PROBE_CAP) return;   // the next churn/beat retries
     // Adopt through the same isNetworkRelay proof as the invite path.
     let ok = false;
-    try { ok = await isNetworkRelay(cp, hit.url); } catch (e) {}
+    _adoptProbing++;
+    try { ok = await isNetworkRelay(cp, hit.url); } catch (e) {} finally { _adoptProbing--; }
     if (ok) {
       if (!(window.Fellowship.relays || []).includes(hit.url)) window.Fellowship.setRelays([...(window.Fellowship.relays || []), hit.url]);
     }
   } finally { _resolving.delete(cp); }
+}
+// WIDEN TO BACKGROUND CHURCHES (owner 2026-12-10). The re-resolve above is otherwise driven only for the
+// ACTIVE church (subscribeChurchRelays' onchurn, armed by the app for churchPub only — see _watchChurchRelays,
+// which is single-church ON PURPOSE to avoid N kind-10002 pool subscriptions). A phone with more than one church
+// must follow a churned SECONDARY for churches it is NOT currently viewing too. This drives the re-resolve for
+// EVERY church that has a stored relay name, on the same churn signal — and crucially does NOT open a
+// subscription per church: _reResolveRelayName only triggers refreshRelayDirectory (globally debounced +
+// in-flight-coalesced: N churches share ONE directory pull) and a proof-gated, ADOPT_PROBE_CAP-bounded adopt.
+// Admission is UNCHANGED (isNetworkRelay still proves the relay's identity key — RULE 10).
+function _reResolveAllRelayNames() {
+  let ns = {}; try { ns = JSON.parse(localStorage.getItem('trinityone.relaynames') || '{}'); } catch {}
+  for (const cp of Object.keys(ns || {})) { try { _reResolveRelayName(cp); } catch (e) {} }
+}
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('trinity-relays', _reResolveAllRelayNames);
 }
 // ── C2: TWO-STRIKE RETIREMENT OF DEAD ROWS (plan item C, audit finding 16) ───────────────────────────────
 // The restart burn above drains a row the church REMOVED (gone from its newest 10002). This drains a row that

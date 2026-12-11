@@ -14,6 +14,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fnBody, stmt } from './test-slice.mjs';
+import { verifyEvent } from 'nostr-tools/pure';
 
 const FELLOW = readFileSync(new URL('../vendor/fellowship.js', import.meta.url), 'utf8');
 const BACKUP = readFileSync(new URL('../app/backup.jsx', import.meta.url), 'utf8');
@@ -50,7 +51,7 @@ function memStore(seed = {}) {
 }
 
 // Build the member engine out of the bundle. `relayInfo` and `verifyDetailed` are the scripted network.
-function memberOn({ store, relays, churchPub, relayInfo = () => null, verifyDetailed = () => ({ proof: null, reached: false }), resolveName = async () => null }) {
+function memberOn({ store, relays, churchPub, relayInfo = () => null, verifyDetailed = () => ({ proof: null, reached: false }), resolveName = async () => null, pulls = [] }) {
   const src = FELLOW;
   const pool = { close: (urls) => { pool.closed.push(...(urls || [])); }, closed: [] };
   const gate = { forget: (u) => { gate.forgotten.push(u); }, forgotten: [], admits: () => false, refresh: async () => [] };
@@ -81,6 +82,19 @@ function memberOn({ store, relays, churchPub, relayInfo = () => null, verifyDeta
     fnBody(src, 'function _otherChurchPersistsBox', '_otherChurchPersistsBox'),
     stmt(src, 'var _burnBaselineDone = ', '_burnBaselineDone'),
     fnBody(src, 'async function _applyChurchList', '_applyChurchList'),
+    stmt(src, 'var RELAYDIR_KEY = ', 'RELAYDIR_KEY'),
+    stmt(src, 'var RELAYDIR_MAX_BYTES = ', 'RELAYDIR_MAX_BYTES'),
+    stmt(src, 'var RELAYDIR_MAX_RECORDS = ', 'RELAYDIR_MAX_RECORDS'),
+    stmt(src, 'var RELAYDIR_MIN_GAP_MS = ', 'RELAYDIR_MIN_GAP_MS'),
+    stmt(src, 'var ADOPT_PROBE_CAP = ', 'ADOPT_PROBE_CAP'),
+    stmt(src, 'var _refreshingDir = ', '_refreshingDir'),
+    stmt(src, 'var _relayDirLastPull = ', '_relayDirLastPull'),
+    stmt(src, 'var _adoptProbing = ', '_adoptProbing'),
+    stmt(src, 'var _relayHandle = ', '_relayHandle'),
+    fnBody(src, 'function _ownRelayHandles', '_ownRelayHandles'),
+    fnBody(src, 'function _loadRelayDir', '_loadRelayDir'),
+    fnBody(src, 'function _verifyDirRecord', '_verifyDirRecord'),
+    fnBody(src, 'async function refreshRelayDirectory', 'refreshRelayDirectory'),
     stmt(src, 'var _resolving = ', '_resolving'),
     fnBody(src, 'async function _reResolveRelayName', '_reResolveRelayName'),
     stmt(src, 'var DEAD_STRIKES_KEY = ', 'DEAD_STRIKES_KEY'),
@@ -101,7 +115,9 @@ function memberOn({ store, relays, churchPub, relayInfo = () => null, verifyDeta
   assert.match(body, /if \(!detail \|\| !detail\.reached\)/, 'vendor/fellowship.js: _retireDeadRows no longer distinguishes unreachable (briefly-down protection gone — finding 16)');
 
   const scope = scopeOf({
-    localStorage: store, window: win, pool, console,
+    localStorage: store, window: win, pool, console, verifyEvent,
+    // the directory pull is LOCAL-resolve now (refreshRelayDirectory): every request it makes lands in `pulls`
+    fetch: async (u) => { pulls.push(String(u)); return { ok: true, text: async () => JSON.stringify({ records: [] }) }; },
     CANONICAL_RELAYS: CANON, DEFAULT_RELAYS: [], CANONICAL_RELAY_PUBS: { 'wss://shared.trinityone.church/relay': ['canonkey'] },
     _relayInfo: async (u) => relayInfo(u),
     verifyRelayIdentityDetailed: async (u) => verifyDetailed(u),
@@ -152,13 +168,13 @@ test('2. the burn baseline is NOT written into _churchRelays, and _reResolveRela
     'trinityone.churchboxes': { [CP]: ['wss://stale.example/relay'] },
     'trinityone.relaynames': { [CP]: 'ourbox' },
   });
-  let resolved = 0;
+  const pulls = [];
   const m = memberOn({
     store,
     relays: [...CANON],                 // the church's own boxes are all offline at boot
     churchPub: CP,
     relayInfo: () => null,              // nothing enforces/reachable this boot
-    resolveName: async () => { resolved++; return { url: 'wss://ourbox-moved.example/relay' }; },
+    pulls,
   });
   // the church wants a box that is unreachable this boot (briefly down), so adoption adopts nothing
   m.api.churchList.set(CP, { at: 100, want: new Set(['wss://ourbox.example/relay']) });
@@ -168,9 +184,10 @@ test('2. the burn baseline is NOT written into _churchRelays, and _reResolveRela
   assert.ok(!live || live.size === 0, 're-audit finding 1: the baseline seeded _churchRelays with dead rows — this permanently disables _reResolveRelayName');
   assert.ok(!m.relays().includes('wss://stale.example/relay'), 'the stale baseline row was not burned');
 
-  resolved = 0;
+  pulls.length = 0;
   await m.api.reResolveRelayName(CP);
-  assert.equal(resolved, 1, 're-audit finding 1: _reResolveRelayName short-circuited — the baseline poisoned the "boxes already working" test');
+  assert.equal(pulls.length, 1, 're-audit finding 1: _reResolveRelayName did not run its directory refresh after the baseline');
+  assert.match(pulls[0], /\/relay-names\/sync\?since=0$/, 'the refresh asked the directory something other than the membership-blind slice');
 });
 
 // ── 2b. a baseline row NAMED by the persisted relay-net record is protected (re-audit finding 4) ───────────
