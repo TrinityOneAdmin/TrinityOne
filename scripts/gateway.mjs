@@ -10811,10 +10811,29 @@ function _ownSyncHosts() {
   }
   return hosts;
 }
+// A peer's CURRENT address, looked up by its identity KEY in the relay-name directory this box already keeps current by
+// gossip (RELAY_NAMES / _handleByPub). Returns { base, wss } or null. Keyed on the PUBKEY, never on a URL (RELAY-ADMISSION
+// root 3: tunnel addresses churn, the key does not). It adds no peer: the caller only asks about pubkeys the church's own
+// signed relays doc already lists.
+function _directoryPeerBase(peerPub) {
+  if (!peerPub) return null;
+  const h = _handleByPub.get(peerPub);
+  const r = h && RELAY_NAMES[h];
+  if (!r || r.pub !== peerPub || !r.url) return null;
+  const base = String(r.url).replace(/^ws/i, 'http').replace(/\/relay\/?$/i, '').replace(/\/+$/, '');
+  return { base, wss: String(r.url) };
+}
 // The peers THIS box pulls a church from, as http(s) bases: the church's synced list minus ourselves (by identity key, and by
 // any address we declare). ONE function for the pull loop and for /sync-status, so the "peers" a steward is told about is
 // exactly the set that is actually pulled. Reads PEER_URLS only; decides nothing about which relays a church talks to.
-function _syncPeerBases(cp, selfHosts) {
+//
+// ADDRESS RE-LOOKUP: a peer's tunnel address churns, and the address in the church's signed list then goes dead. For each
+// listed peer that has a pubkey, the directory's CURRENT address for that same pubkey is returned in place of the stored one
+// (the stored one stays the fallback). The resolved address is NOT church-signed, so when `via` (a Map) is passed it is filled
+// with resolvedBase -> { pub, wss, stored } and the puller MUST prove the box there holds `pub` before sending it anything
+// (_proveResolvedPeer). The self-skip is applied to the resolved address too: a recycled address that is now one of OUR
+// hosts is not used.
+function _syncPeerBases(cp, selfHosts, via) {
   const out = [];
   const peers = PEER_URLS.get(cp); if (!peers || !peers.size) return out;
   for (const [peer, peerPub] of peers) {
@@ -10822,9 +10841,34 @@ function _syncPeerBases(cp, selfHosts) {
     const base = String(peer).replace(/^ws/i, 'http').replace(/\/+$/, '');
     let host = ''; try { host = new URL(base).host; } catch { continue; }
     if (selfHosts.has(host)) continue;   // …or an address we ourselves declare (covers a list entry that carries a url but no pubkey)
+    const cur = _directoryPeerBase(peerPub);   // RELAYLOOKUP
+    if (cur && cur.base !== base) {
+      let curHost = ''; try { curHost = new URL(cur.base).host; } catch {}
+      if (curHost && !selfHosts.has(curHost) && !out.includes(cur.base)) {
+        out.push(cur.base);
+        if (via) via.set(cur.base, { pub: peerPub, wss: cur.wss, stored: base });
+        continue;
+      }
+    }
     out.push(base);
   }
   return out;
+}
+// Does the box answering at a directory-resolved address hold `pub`? The SAME nonce-bound proof every other path uses
+// (src/relay-identity.src.js verifyRelayIdentity: the answer is signed by the identity key, binds a fresh nonce and the
+// address we dialled). Fails CLOSED on everything, including the module being unavailable. `memo` is a per-pass Map so a
+// peer is challenged once per pass, not once per request.
+async function _proveResolvedPeer(wss, pub, memo) {
+  const k = pub + '|' + wss;
+  if (memo && memo.has(k)) return memo.get(k);
+  let ok = false;
+  try {
+    const { verifyRelayIdentity } = await import('../src/relay-identity.src.js');
+    const pr = await verifyRelayIdentity(wss);
+    ok = !!(pr && pr.relayPub && pr.relayPub === pub);
+  } catch { ok = false; }
+  if (memo) memo.set(k, ok);
+  return ok;
 }
 // Close one church's pass: refused if ANY request for it got a 401; reached if a peer answered the cursor pull and none refused;
 // otherwise unreached. refusedPasses counts refused passes in a row: an UNREACHED pass (the partner could not be asked, so
@@ -10843,13 +10887,19 @@ async function syncAllChurches() {
   const selfHosts = _ownSyncHosts();   // recognise ourselves by identity key + declared address, NOT by ORIGIN (the update source)
   for (const k of [..._churchSync.keys()]) if (!CHURCH_PUBS.has(k)) _churchSync.delete(k);   // bounded by CHURCH_PUBS
   let total = 0;
+  const proofs = new Map();   // per pass: peer key + address -> did it prove the key
   for (const cp of CHURCH_PUBS) {
-    const bases = _syncPeerBases(cp, selfHosts);
+    const via = new Map();
+    const bases = _syncPeerBases(cp, selfHosts, via);
     if (!bases.length) { if (PEER_URLS.get(cp) && PEER_URLS.get(cp).size) _finishChurchPass(cp, 0); continue; }
     _churchPass.set(cp, { refused: false, reason: '', reached: false });
     const cur = _churchSync.get(cp); if (cur) cur.running = true; else _churchSync.set(cp, { state: 'pending', reason: '', at: 0, lastReachedAt: 0, running: true, refusedPasses: 0 });
     try {
-      for (const base of bases) {
+      for (let base of bases) {
+        // A directory-resolved address is not church-signed: before anything is sent to it, the box there must prove the key.
+        // Not proved -> fall back to the church-signed address (exactly what this loop dialled before).
+        const v = via.get(base);
+        if (v && !(await _proveResolvedPeer(v.wss, v.pub, proofs))) base = v.stored;
         try { const r = await syncChurchFromPeer(cp, base); if (r.ok) { const p = _churchPass.get(cp); if (p) p.reached = true; } if (r.ok && r.imported) { total += r.imported; console.log(`[sync] +${r.imported} from ${base} for church ${cp.slice(0, 8)}`); } } catch {}
         try { const g = await reconcileChurchWithPeer(cp, base); if (g) { total += g; console.log(`[sync] +${g} via reconcile from ${base} for church ${cp.slice(0, 8)}`); } } catch {}   // negentropy: backfill any old gaps the cursor missed
         try { const m = await syncMediaFromPeer(cp, base); if (m) console.log(`[sync] +${m} media from ${base} for church ${cp.slice(0, 8)}`); } catch {}   // paced media pass
