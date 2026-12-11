@@ -684,6 +684,13 @@ function RelaysSheet({ open, onClose, ctx }) {
   // (with its honest label) and never drops in among the strangers where Remove lives.
   const verifiedRows = oneRowPerBox(rows.filter(r => r.verified));
   const checkingRows = rows.filter(r => !r.verified);
+  // Proved boxes split by LIVENESS for display only (owner 2026-12-11): the ones carrying traffic now
+  // (Connected, or still Checking on a cold boot) lead the sheet; proved boxes the probe can't reach right
+  // now ('off' = "Not reachable") are tucked under a collapsed "Not reachable now (n)" disclosure so a
+  // multi-church / self-hosting member isn't shown a wall of offline rows. DISPLAY ONLY — the engine keeps
+  // every relay (a briefly-down box must never be dropped) and routing is untouched; this only groups rows.
+  const liveVerified = verifiedRows.filter(r => r.status === 'on' || r.status === 'wait');
+  const downVerified = verifiedRows.filter(r => r.status === 'off');
 
   // REMOVE EXISTED AND WAS NEVER RENDERED. Audit 2026-09-02 #9.
   //
@@ -703,6 +710,7 @@ function RelaysSheet({ open, onClose, ctx }) {
   // the sheet-close and row-not-removable effects below close. The Remove control only ever appears on these
   // rows, so this is where an armed confirmation can hide.
   const [showChecking, setShowChecking] = useIx(false);
+  const [showDown, setShowDown] = useIx(false);
   useIxE(() => { if (!showChecking) setConfirmDrop(null); }, [showChecking]);
   // ⚠ AN ABANDONED CONFIRMATION MUST NOT SURVIVE THE SHEET CLOSING. `confirmDrop` holds a URL and nothing
   // cleared it, so: tap "Stop using", think better of it, close the sheet — and on reopening, the DESTRUCTIVE
@@ -761,7 +769,21 @@ function RelaysSheet({ open, onClose, ctx }) {
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {/* VERIFIED FIRST: the boxes actually carrying this church's traffic, one row per box. */}
-          {verifiedRows.map(relayRow)}
+          {liveVerified.map(relayRow)}
+
+          {/* Proved boxes offline RIGHT NOW, collapsed so the sheet leads with what's connected (owner
+              2026-12-11). Display only: they stay in the pool and keep being retried; Remove never appears
+              here (proved rows), so no confirmDrop can hide under this fold. */}
+          {downVerified.length ? (
+            <React.Fragment>
+              <button onClick={() => setShowDown(v => !v)} aria-label={'Not reachable now (' + downVerified.length + ')'} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '11px 14px', borderRadius: 13, background: 'var(--surface-2)', border: '1px solid var(--line)', cursor: 'pointer', fontFamily: 'var(--font-ui)', textAlign: 'left', width: '100%', color: 'var(--ink-2)' }}>
+                <Icon name="globe" size={16} color="var(--ink-3)" style={{ flexShrink: 0 }} />
+                <span style={{ flex: 1, fontSize: 13.5, fontWeight: 600 }}>Not reachable now ({downVerified.length})</span>
+                <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-3)' }}>{showDown ? 'Hide' : 'Show'}</span>
+              </button>
+              {showDown ? downVerified.map(relayRow) : null}
+            </React.Fragment>
+          ) : null}
 
           {/* The addresses still being checked are tucked under a collapsed disclosure, so the sheet leads with
               what is in use. They are NOT hidden — "cached paints before authority": a sheet that showed nothing
