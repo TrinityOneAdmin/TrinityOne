@@ -369,7 +369,7 @@
   <div class="wrap">
     <a href="#" class="wm-sm"><svg width="34" height="34" viewBox="0 0 512 512" style="display:block;flex-shrink:0"><use href="#to-mark" /></svg><span class="wm-txt">Trinity<span class="one">One</span></span></a>
     <div class="links">
-      <a href="#how">How it works</a><a href="#why">Why</a><a href="study-bible.html">Study bible</a><a href="#features">Features</a><a href="#get"><span class="pl-hide">Get the app</span><span class="pl-only">The pilot</span></a><a href="#churches">For churches</a><a href="help.html">Help</a>
+      <a href="#how">How it works</a><a href="#why">Why</a><a href="study-bible.html">Study bible</a><a href="#features">Features</a><a href="#get">Get the app</a><a href="#churches">For churches</a><a href="help.html">Help</a>
     </div>
     <div class="spacer"></div>
     <div class="nav-cta">
@@ -739,7 +739,7 @@
   <div class="wrap">
     <div class="eyebrow"><span class="to-pill">Get the app</span></div>
     <h2>Get TrinityOne</h2>
-    <p class="sx-intro"><span class="pilot-hide">Install it on an Android phone, or just open it in your browser on any device — there's nothing to set up.</span><span class="pilot-only">We're not open to the public right now.</span></p>
+    <p class="sx-intro">Install it on an Android phone, or just open it in your browser on any device — there's nothing to set up.</p>
 
     <!-- THE PRIMARY ACTION while pilot mode is on. Hidden entirely when `data-pilot` is off, so going live
          removes it with the section's other pilot copy rather than needing its own deletion. -->
@@ -749,7 +749,7 @@
            end "not from here" — a route, with no word on the one route that is actually unsafe, at the
            exact moment the tamper warning that named that risk went dormant (below). It now carries both
            the route AND the caution the hidden warning used to, in one clause. -->
-      <p style="margin:14px auto 0;max-width:480px;font-size:14.5px;color:var(--ink-2);line-height:1.55">We're bringing pilot churches on by hand right now — email us and we'll get you set up.<br><strong style="display:inline-block;margin-top:8px">Already part of a church using TrinityOne? Install from your church's own link — not from a file someone sends you.</strong></p>
+      <p style="margin:14px auto 0;max-width:480px;font-size:14.5px;color:var(--ink-2);line-height:1.55">We're bringing pilot churches on by hand right now — email us and we'll get you set up.</p>
     </div>
 
     <div class="sx-grid sx-grid--dl">
@@ -757,7 +757,7 @@
         <h3>TrinityOne Bible <span class="soon-pill pilot-tag">Pilot</span></h3>
         <p>The Study Bible, and your church around it. Read the Bible, join your groups, pray together, and keep up with your church through the week.</p>
         <p style="color:var(--ink-3);margin-top:7px">The Bible works straight away. To join your church you'll need their invite link or code.</p>
-        <!-- PILOT-LOCK 1 of 3: the Android DOWNLOAD and the iPhone/Computer WEB ROUTES share one
+        <!-- PILOT-LOCK 1 of 3 - UNLOCKED 2026-12-11 (member/Bible app made public ahead of Suite+steward; href restored + pilot-locked dropped below): the Android DOWNLOAD and the iPhone/Computer WEB ROUTES share one
              wrapper, so one `pilot-locked` class locks all three at once — each control's own
              data-live-href still names its own real target. Go live: rename each control's
              data-live-href to href and drop this wrapper's pilot-locked class.
@@ -765,10 +765,10 @@
              does nothing on an <a> with no href) is left ON so go-live restores it automatically along
              with href; b07beab dropped it and nothing in the checklist named it, so following the
              checklist exactly used to ship a member APK link that had silently lost `download`. -->
-        <div class="sx-acts pilot-locked">
-          <a class="sx-act sx-act--go" data-live-href="https://app.trinityone.church/trinityone.apk" download><b>Android</b><span>Download the app</span></a>
-          <a class="sx-act" data-live-href="https://app.trinityone.church/"><b>iPhone &amp; iPad</b><span>Open in Safari, then Share &rarr; Add to Home Screen &mdash; official app coming soon</span></a>
-          <a class="sx-act" data-live-href="https://app.trinityone.church/"><b>Computer</b><span>Open in your browser — nothing to install</span></a>
+        <div class="sx-acts">
+          <a class="sx-act sx-act--go" href="https://app.trinityone.church/trinityone.apk" download><b>Android</b><span>Download the app</span></a>
+          <a class="sx-act" href="https://app.trinityone.church/"><b>iPhone &amp; iPad</b><span>Open in Safari, then Share &rarr; Add to Home Screen &mdash; official app coming soon</span></a>
+          <a class="sx-act" href="https://app.trinityone.church/"><b>Computer</b><span>Open in your browser — nothing to install</span></a>
         </div>
       </div>
 
