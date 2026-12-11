@@ -25,16 +25,18 @@ const B  = 'wss://box-b.example/relay';
 const S1 = 'wss://stranger-one.example/relay';
 const S2 = 'wss://canon-stranger.example/relay';
 const KEY_A = 'a'.repeat(64), KEY_B = 'b'.repeat(64);
-const KEYS = { [A1]: KEY_A, [A2]: KEY_A, [B]: KEY_B };
+const C  = 'wss://box-c.example/relay';   // a third proved box, only present when a test asks for it
+const KEY_C = 'c'.repeat(64);
+const KEYS = { [A1]: KEY_A, [A2]: KEY_A, [B]: KEY_B, [C]: KEY_C };
 
 const tick = () => new Promise(r => setImmediate(r));
 
 // ── the Relays sheet ──────────────────────────────────────────────────────────────────────────────────────
 // `probe` maps url -> 'on'|'off'; probe === null means "the probe never answers" (a pending promise).
-function sheet({ probe, canon = [] }) {
+function sheet({ probe, canon = [], withC = false }) {
   const { React, draw } = miniReact();
   const listeners = {};
-  const verified = { [A1]: true, [A2]: true, [B]: true, [S1]: false, [S2]: false };
+  const verified = { [A1]: true, [A2]: true, [B]: true, [S1]: false, [S2]: false, ...(withC ? { [C]: true } : {}) };
   const g = {
     React,
     Icon: () => null,
@@ -42,7 +44,7 @@ function sheet({ probe, canon = [] }) {
     BottomSheet: ({ children }) => React.createElement('div', null, children),
     window: {
       Fellowship: {
-        relays: [A1, A2, B, S1, S2],
+        relays: [A1, A2, B, S1, S2, ...(withC ? [C] : [])],
         relayDetail: (u) => ({ verified: !!verified[u], key: verified[u] ? (KEYS[u] || '') : '' }),
         relayVerified: (u) => !!verified[u],
         relayStatus: () => probe === null
@@ -60,15 +62,17 @@ function sheet({ probe, canon = [] }) {
   const { RelaysSheet } = loadScreen('app/identity-extras.jsx', ['RelaysSheet'], g);
   const render = () => { let t; for (let i = 0; i < 3; i++) t = draw(RelaysSheet, { open: true, onClose() {}, ctx: {} }); return t; };
   const btn = (t, re) => find(t, n => n.type === 'button' && re.test(String((n.props && n.props['aria-label']) || '')));
+  // Proved-but-offline boxes sit under a collapsed "Not reachable now (n)" fold: open it, redraw.
+  const openDown = () => { const t = render(); btn(t, /Not reachable now/)[0].props.onClick(); return render(); };
   const statusCount = (t, word) => find(t, n => n.type === 'span' && reads(n) === word).length;
-  return { render, btn, statusCount };
+  return { render, btn, statusCount, openDown };
 }
 
 test('a proved box the probe cannot reach does NOT say Connected — it says Not reachable', async () => {
   const s = sheet({ probe: { [A1]: 'off', [A2]: 'off', [B]: 'off', [S1]: 'off', [S2]: 'off' } });
   s.render();          // mount: the open-probe fires
   await tick();        // the probe answers 'off' for everything
-  const t = s.render();
+  const t = s.openDown();
   assert.equal(s.statusCount(t, 'Connected'), 0,
     'a proved box whose socket probe said OFF is still shown as Connected — the screen is reporting the old ' +
     'proof-once-forever meaning, not connected-right-now');
@@ -81,7 +85,7 @@ test('a proved box the probe DOES reach says Connected; one box is as reachable 
   const s = sheet({ probe: { [A1]: 'on', [A2]: 'off', [B]: 'off', [S1]: 'off', [S2]: 'off' } });
   s.render();
   await tick();
-  const t = s.render();
+  const t = s.openDown();
   assert.equal(s.statusCount(t, 'Connected'), 1, 'the proved box whose probe answered ON is not shown Connected');
   assert.equal(s.statusCount(t, 'Not reachable'), 1, 'the proved box whose probe answered OFF is not shown Not reachable');
 });
@@ -100,8 +104,8 @@ test('Remove keys off PROOF, never liveness: an offline proved box gets none, a 
   const s = sheet({ probe: { [A1]: 'off', [A2]: 'off', [B]: 'off', [S1]: 'off', [S2]: 'off' }, canon: [S2] });
   s.render();
   await tick();
-  let t = s.render();
-  // The proved boxes sit in the lead section, offline, with NO Remove control anywhere on their rows.
+  let t = s.openDown();
+  // The proved boxes sit under the (opened) Not-reachable fold, offline, with NO Remove control anywhere on their rows.
   assert.equal(s.btn(t, /Stop using box-a/).length, 0,
     'a proved box that is briefly offline grew a "Stop using" control — Remove is keying off liveness, and a ' +
     'member can now remove their church\'s relay because its socket dropped');
@@ -113,6 +117,22 @@ test('Remove keys off PROOF, never liveness: an offline proved box gets none, a 
   assert.equal(s.btn(t, /Stop using stranger-one/).length, 1, 'the unproven address lost its Remove control');
   // …and the canonical exclusion still holds: a shipped default is not removable even unproven.
   assert.equal(s.btn(t, /Stop using canon-stranger/).length, 0, 'a canonical address is offering Remove');
+});
+
+test('proved boxes that are offline now are collapsed under "Not reachable now (n)"; the live box always leads', async () => {
+  // Box A (both addresses) and box B are proved but OFF; box C is proved and ON.
+  const s = sheet({ withC: true, probe: { [A1]: 'off', [A2]: 'off', [B]: 'off', [C]: 'on', [S1]: 'off', [S2]: 'off' } });
+  s.render();
+  await tick();
+  let t = s.render();
+  assert.equal(s.statusCount(t, 'Connected'), 1, 'the live proved box is not visible by default');
+  assert.equal(s.statusCount(t, 'Not reachable'), 0,
+    'offline proved boxes render inline by default — the sheet is a wall of "Not reachable" rows again');
+  assert.equal(s.btn(t, /^Not reachable now \(2\)$/).length, 1, 'no collapsed "Not reachable now (2)" disclosure');
+  s.btn(t, /^Not reachable now \(2\)$/)[0].props.onClick();
+  t = s.render();
+  assert.equal(s.statusCount(t, 'Not reachable'), 2, 'opening the disclosure did not reveal the two offline proved boxes');
+  assert.equal(s.statusCount(t, 'Connected'), 1, 'the live box vanished when the disclosure opened');
 });
 
 // ── the profile's "N connected" row ──────────────────────────────────────────────────────────────────────
