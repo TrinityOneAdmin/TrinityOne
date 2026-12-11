@@ -10858,12 +10858,20 @@ function _syncPeerBases(cp, selfHosts, via) {
 // (src/relay-identity.src.js verifyRelayIdentity: the answer is signed by the identity key, binds a fresh nonce and the
 // address we dialled). Fails CLOSED on everything, including the module being unavailable. `memo` is a per-pass Map so a
 // peer is challenged once per pass, not once per request.
+let _relayIdentityWarned = false;
 async function _proveResolvedPeer(wss, pub, memo) {
   const k = pub + '|' + wss;
   if (memo && memo.has(k)) return memo.get(k);
   let ok = false;
+  let verifyRelayIdentity = null;
+  try { ({ verifyRelayIdentity } = await import('../src/relay-identity.src.js')); }
+  catch (e) {
+    // Fail closed, but not SILENTLY: without the module no resolved address can ever be proved, so the whole feature is inert.
+    // Warn once per process (not per call). A box that simply fails to prove its key never reaches here and stays silent.
+    if (!_relayIdentityWarned) { _relayIdentityWarned = true; console.warn('[sync] relay-identity module unavailable - resolved-peer sync disabled, falling back to stored addresses (' + String(e && e.message || e).slice(0, 120) + ')'); }
+  }
   try {
-    const { verifyRelayIdentity } = await import('../src/relay-identity.src.js');
+    if (!verifyRelayIdentity) throw new Error('no verifier');
     const pr = await verifyRelayIdentity(wss);
     ok = !!(pr && pr.relayPub && pr.relayPub === pub);
   } catch { ok = false; }

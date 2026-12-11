@@ -127,3 +127,26 @@ test('lifted: with no directory entry the stored address is returned unchanged, 
   const f = lift({ peers: { 'http://old.example': P }, names: { n: { url: 'wss://x.example/relay', pub: O } }, handleByPub: { [P]: 'n' } });
   assert.deepEqual(f('cp', new Set()), ['http://old.example']);
 });
+
+// ── fail-closed must be VISIBLE, and quiet when it is only a box that fails to prove its key ─────────────────────
+function liftProve(importSpec) {
+  const body = 'let _relayIdentityWarned = false;\n' + fnBody(GW, 'async function _proveResolvedPeer(wss, pub, memo) {', '_proveResolvedPeer')
+    .replace("import('../src/relay-identity.src.js')", 'import(' + JSON.stringify(importSpec) + ')');
+  const warns = [];
+  const f = new Function('console', 'return (async () => {' + body + '\nreturn _proveResolvedPeer;})();')({ warn: (...a) => warns.push(a.join(' ')) });
+  return { f, warns };
+}
+test('a missing relay-identity module fails closed with ONE visible warning, not one per call', async () => {
+  const { f, warns } = liftProve('/nonexistent/relay-identity.src.js');
+  const prove = await f;
+  assert.equal(await prove('wss://a.example/relay', P), false);
+  assert.equal(await prove('wss://b.example/relay', P), false);
+  assert.equal(warns.length, 1, 'expected exactly one warning, got ' + warns.length);
+  assert.match(warns[0], /relay-identity module unavailable/);
+});
+test('a box that simply fails to prove its key stays silent', async () => {
+  const { f, warns } = liftProve(new URL('../src/relay-identity.src.js', import.meta.url).pathname);
+  const prove = await f;
+  assert.equal(await prove('ws://127.0.0.1:1/relay', P), false);   // real module, nothing listening
+  assert.deepEqual(warns, []);
+});
