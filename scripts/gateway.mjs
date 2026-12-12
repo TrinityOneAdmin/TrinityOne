@@ -9110,7 +9110,7 @@ function serveStatic(req, res) {
     const cp = _syncStatusAuth(req, req.headers['host'] || '', route);
     const q = new URL(req.url, 'http://x').searchParams;
     if (!cp || q.get('church') !== cp || !CHURCH_PUBS.has(cp)) { refuse(); return; }
-    const bases = _syncPeerBases(cp, _ownSyncHosts());
+    const bases = _syncPeerBases(cp, _ownSyncHosts(), false);   // display-only: count stored peers, do not resolve
     const c = _churchSync.get(cp);
     const out = { peers: bases.length, state: bases.length ? (c ? c.state : 'pending') : 'none', reason: c && c.reason || '', at: c ? c.at : 0, lastReachedAt: c ? c.lastReachedAt : 0, running: !!(c && c.running), refusedPasses: c ? c.refusedPasses : 0, trustRefusedPasses: c ? (c.trustRefusedPasses || 0) : 0 };
     if (!bases.length) { out.reason = ''; out.refusedPasses = 0; out.trustRefusedPasses = 0; out.running = false; }
@@ -10841,7 +10841,7 @@ function _syncPeerBases(cp, selfHosts, via) {
     const base = String(peer).replace(/^ws/i, 'http').replace(/\/+$/, '');
     let host = ''; try { host = new URL(base).host; } catch { continue; }
     if (selfHosts.has(host)) continue;   // …or an address we ourselves declare (covers a list entry that carries a url but no pubkey)
-    const cur = _directoryPeerBase(peerPub);   // RELAYLOOKUP
+    const cur = via !== false && _directoryPeerBase(peerPub);   // RELAYLOOKUP — skipped when via===false (display-only /sync-status)
     if (cur && cur.base !== base) {
       let curHost = ''; try { curHost = new URL(cur.base).host; } catch {}
       if (curHost && !selfHosts.has(curHost) && !out.includes(cur.base)) {

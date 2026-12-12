@@ -8792,7 +8792,7 @@
     if (st.timer) return;
     if (st.n >= _REDIAL_MS.length) {
       _redialState.delete(key);
-      _bridgeToReResolve();
+      _bridgeToReResolve(url);
       return;
     }
     const delay = _REDIAL_MS[st.n] + Math.floor(Math.random() * 5e3);
@@ -8822,7 +8822,8 @@
       _scheduleRedial(url);
     }
   }
-  function _bridgeToReResolve() {
+  function _bridgeToReResolve(url) {
+    if (CANONICAL_RELAYS.includes(url)) return;
     let ns = {};
     try {
       ns = JSON.parse(localStorage.getItem("trinityone.relaynames") || "{}");

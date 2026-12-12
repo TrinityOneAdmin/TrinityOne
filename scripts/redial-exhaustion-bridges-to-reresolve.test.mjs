@@ -21,7 +21,7 @@ function shipped() {
   const end = BUNDLE.indexOf(redial, start) + redial.length;
   assert.ok(end > start);
   const block = BUNDLE.slice(start, end);
-  const bridge = fnBody(BUNDLE, 'function _bridgeToReResolve()', '_bridgeToReResolve');
+  const bridge = fnBody(BUNDLE, 'function _bridgeToReResolve(url)', '_bridgeToReResolve');
   const handle = (BUNDLE.match(/var _relayHandle = [^\n]*;/) || [])[0];
   assert.ok(handle, '_relayHandle not found in bundle');
   const normName = (block.match(/return (normalizeURL\d*)\(url\)/) || [])[1];
@@ -29,6 +29,8 @@ function shipped() {
   return { block, bridge, handle, norm: fnBody(BUNDLE, 'function ' + normName + '(url)', normName) };
 }
 const S = shipped();
+const CANON = JSON.parse(((BUNDLE.match(/(?:var|const) CANONICAL_RELAYS = [^\n]*: (\[[^\]]*\]);/) || [])[1] || 'null').replace(/'/g, '"'));
+assert.ok(Array.isArray(CANON) && CANON.length, 'CANONICAL_RELAYS not found in bundle');
 
 function world({ names, mutate } = {}) {
   let now = 1_000_000;
@@ -44,9 +46,9 @@ function world({ names, mutate } = {}) {
   const setTimeoutQ = (fn, ms) => { const id = queue.length + 1; queue.push({ id, at: now + Number(ms), fn, live: true }); return id; };
   let block = S.block;
   if (mutate) block = mutate(block);
-  new Function('pool', 'window', 'CustomEvent', '_netRelays', 'setTimeout', 'document', 'Math', 'Date', 'localStorage', '_reResolveAllRelayNames',
+  new Function('pool', 'window', 'CustomEvent', '_netRelays', 'setTimeout', 'document', 'Math', 'Date', 'localStorage', '_reResolveAllRelayNames', 'CANONICAL_RELAYS',
     S.norm + '\n' + S.handle + '\n' + S.bridge + '\n' + block)(
-    pool, win, CustomEvent, (l) => l, setTimeoutQ, { visibilityState: 'visible' }, fakeMath, { now: () => now }, ls, () => { calls.reResolve++; });
+    pool, win, CustomEvent, (l) => l, setTimeoutQ, { visibilityState: 'visible' }, fakeMath, { now: () => now }, ls, () => { calls.reResolve++; }, CANON);
   const settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); await new Promise((r) => setImmediate(r)); };
   return {
     calls,
@@ -83,12 +85,20 @@ test('no church has a stored relay name: nothing to look up, the re-resolve is n
 test('SABOTAGE (scoped to _scheduleRedial): with the bridge call removed, the re-resolve is never run', async () => {
   const mutate = (block) => {
     const fn = fnBody(block, 'function _scheduleRedial(url)', '_scheduleRedial');
-    assert.equal(fn.split('_bridgeToReResolve();').length - 1, 1, 'bridge call must appear exactly once in _scheduleRedial');
-    return block.replace(fn, fn.replace('_bridgeToReResolve();', '')) + '\nglobalThis.__sr = _scheduleRedial;';
+    assert.equal(fn.split('_bridgeToReResolve(url);').length - 1, 1, 'bridge call must appear exactly once in _scheduleRedial');
+    return block.replace(fn, fn.replace('_bridgeToReResolve(url);', '')) + '\nglobalThis.__sr = _scheduleRedial;';
   };
   const w = world({ names: NAMES, mutate });
   globalThis.__sr(DEAD);
   await w.runAll();
   assert.equal(w.calls.ensure, 5);
   assert.equal(w.calls.reResolve, 0, 'sabotaged copy still re-resolved — the test is blind');
+});
+
+test('canonical relay exhaustion does NOT fire the bridge (fixed address, no relay-name handle)', async () => {
+  const w = world({ names: NAMES, mutate: (b) => b + '\nglobalThis.__sr = _scheduleRedial;' });
+  globalThis.__sr(CANON[0]);
+  await w.runAll();
+  assert.equal(w.calls.ensure, 5, 'CONTROL: all five attempts were made');
+  assert.equal(w.calls.reResolve, 0, 'canonical URL must not trigger the re-resolve');
 });

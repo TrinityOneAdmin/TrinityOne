@@ -2475,7 +2475,7 @@ function _scheduleRedial(url) {
   if (st.timer) return;   // one pending at a time
   if (st.n >= _REDIAL_MS.length) {   // gives up rather than hammer: the address may be dead for good, so look up the relay's CURRENT one
     _redialState.delete(key);
-    _bridgeToReResolve();
+    _bridgeToReResolve(url);
     return;
   }
   const delay = _REDIAL_MS[st.n] + Math.floor(Math.random() * 5000);
@@ -2494,7 +2494,8 @@ async function _redialNow(url, key, st) {
 
 // Redial exhausted for an address: hand over to the directory re-resolve (proof-gated adoption via isNetworkRelay, RULE 10).
 // Calls _reResolveAllRelayNames directly; it does NOT dispatch trinity-relays.
-function _bridgeToReResolve() {
+function _bridgeToReResolve(url) {
+  if (CANONICAL_RELAYS.includes(url)) return;   // canonical relays are fixed addresses, never re-resolved by relay-name handle
   let ns = {};
   try { ns = JSON.parse(localStorage.getItem('trinityone.relaynames') || '{}'); } catch {}
   for (const cp of Object.keys(ns)) {
