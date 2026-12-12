@@ -24876,6 +24876,13 @@ zoo`.split("\n");
     //   · unreached                       → a quiet "Couldn't reach your other relay last time", never "Synced"
     //   · anything else (pending, one refused pass, a shape we do not know) → nothing.
     // Counted in passes by the relay; no minutes appear here. Still advisory and display-only: it admits nothing.
+    // THE HEAL GATE the console asks (app/stew-dashboard.jsx DashRelaysCard): should a trust self-heal be requested for this relay's
+    // per-church block? Yes once the relay has SEEN a trust refusal on 2 passes in a row (trustRefusedPasses, gateway.mjs
+    // _finishChurchPass) - including passes where another peer reached, which the label rightly shows green. The counter only
+    // counts 'trust' refusals, so a clock ('time') refusal never asks. Same 2-pass threshold the label uses; advisory, admits nothing.
+    shouldAskTrustHeal(church) {
+      return !!(church && typeof church === "object" && (Number(church.trustRefusedPasses) || 0) >= 2);
+    },
     relaySyncState(sync, church) {
       if (church && typeof church === "object" && typeof church.state === "string") {
         const base = { at: Number(church.at) || 0, lastReachedAt: Number(church.lastReachedAt) || 0, refusedPasses: Number(church.refusedPasses) || 0, reason: church.reason === "time" ? "time" : church.reason ? "trust" : "" };

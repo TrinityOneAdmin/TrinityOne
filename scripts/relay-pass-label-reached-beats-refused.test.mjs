@@ -38,3 +38,35 @@ test('nothing reached, nothing refused: unreached keeps the count; no peers: non
   begin(); let s = end(1); assert.equal(s.state, 'unreached'); assert.equal(s.refusedPasses, 2);
   begin(); s = end(0); assert.equal(s.state, 'none'); assert.equal(s.refusedPasses, 0);
 });
+
+// ── trustRefusedPasses: the heal's counter, independent of the label ─────────────────────────────────────────
+const fresh = () => { _churchSync.delete(CP); };
+test('trustRefusedPasses: grows across MIXED passes (one reached + one trust 401), label stays reached', async () => {
+  fresh();
+  for (let n = 1; n <= 3; n++) {
+    begin(); await four01('http://sib:1'); reach();
+    const s = end(2);
+    assert.equal(s.state, 'reached'); assert.equal(s.refusedPasses, 0);
+    assert.equal(s.trustRefusedPasses, n);
+  }
+});
+test('trustRefusedPasses: HOLDS on an unreached pass, RESETS on a clean reached pass', async () => {
+  begin(); let s = end(2); assert.equal(s.state, 'unreached'); assert.equal(s.trustRefusedPasses, 3);
+  begin(); s = end(0); assert.equal(s.state, 'none'); assert.equal(s.trustRefusedPasses, 3);
+  begin(); reach(); s = end(2); assert.equal(s.state, 'reached'); assert.equal(s.trustRefusedPasses, 0);
+});
+test('trustRefusedPasses: a pure-refused trust pass counts too; a TIME refusal does not', async () => {
+  fresh();
+  begin(); await four01('http://a:1'); let s = end(1); assert.equal(s.state, 'refused'); assert.equal(s.trustRefusedPasses, 1);
+  fresh();
+  // a 401 whose body carries the clock phrase is reason 'time'
+  const phrase = src.match(/const _TIME_PHRASE = ([^;]+);/); assert.ok(phrase, '_TIME_PHRASE not found');
+  const TP = vm.runInContext(phrase[1], ctx);
+  ctx.readCapped = async () => TP;
+  begin(); await four01('http://a:1'); reach(); s = end(2);
+  assert.equal(_churchSync.get(CP).state, 'reached');
+  assert.equal(s.trustRefusedPasses, 0, 'a clock refusal must not ask for a trust heal');
+  begin(); await four01('http://a:1'); s = end(1);
+  assert.equal(s.state, 'refused'); assert.equal(s.reason, 'time'); assert.equal(s.trustRefusedPasses, 0);
+  ctx.readCapped = async () => '';
+});

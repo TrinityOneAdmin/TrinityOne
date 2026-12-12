@@ -9112,8 +9112,8 @@ function serveStatic(req, res) {
     if (!cp || q.get('church') !== cp || !CHURCH_PUBS.has(cp)) { refuse(); return; }
     const bases = _syncPeerBases(cp, _ownSyncHosts());
     const c = _churchSync.get(cp);
-    const out = { peers: bases.length, state: bases.length ? (c ? c.state : 'pending') : 'none', reason: c && c.reason || '', at: c ? c.at : 0, lastReachedAt: c ? c.lastReachedAt : 0, running: !!(c && c.running), refusedPasses: c ? c.refusedPasses : 0 };
-    if (!bases.length) { out.reason = ''; out.refusedPasses = 0; out.running = false; }
+    const out = { peers: bases.length, state: bases.length ? (c ? c.state : 'pending') : 'none', reason: c && c.reason || '', at: c ? c.at : 0, lastReachedAt: c ? c.lastReachedAt : 0, running: !!(c && c.running), refusedPasses: c ? c.refusedPasses : 0, trustRefusedPasses: c ? (c.trustRefusedPasses || 0) : 0 };
+    if (!bases.length) { out.reason = ''; out.refusedPasses = 0; out.trustRefusedPasses = 0; out.running = false; }
     res.writeHead(200, H); res.end(JSON.stringify({ church: out }));
     return;
   }
@@ -10888,7 +10888,13 @@ function _finishChurchPass(cp, npeers) {
   const at = Math.floor(Date.now() / 1000);
   // reached beats refused: one peer's 401 among peers that answered is a per-peer note (_peerRefused), not a church-wide refusal
   const state = !npeers ? 'none' : p.reached ? 'reached' : p.refused ? 'refused' : 'unreached';
-  _churchSync.set(cp, { state, reason: state === 'refused' ? (p.reason || 'trust') : '', at, lastReachedAt: state === 'reached' ? at : (prev.lastReachedAt || 0), running: false, refusedPasses: state === 'refused' ? (prev.refusedPasses || 0) + 1 : state === 'unreached' ? (prev.refusedPasses || 0) : 0 });
+  // trustRefusedPasses is SEPARATE from refusedPasses and drives only the console's trust self-heal (app/stew-dashboard.jsx via
+  // Steward.shouldAskTrustHeal), never the label: it counts consecutive passes that SAW a trust refusal from any peer, even when
+  // another peer reached (a mixed pass reads 'reached' for display but one relay is still out of the trust doc). Held on a pass
+  // that observed nothing (unreached/none), reset by a clean observed pass.
+  const hadTrust = !!(p.refused && p.reason === 'trust');
+  const trustRefusedPasses = hadTrust ? (prev.trustRefusedPasses || 0) + 1 : ((state === 'unreached' || state === 'none') ? (prev.trustRefusedPasses || 0) : 0);
+  _churchSync.set(cp, { state, reason: state === 'refused' ? (p.reason || 'trust') : '', at, lastReachedAt: state === 'reached' ? at : (prev.lastReachedAt || 0), running: false, refusedPasses: state === 'refused' ? (prev.refusedPasses || 0) + 1 : state === 'unreached' ? (prev.refusedPasses || 0) : 0, trustRefusedPasses });
   _churchPass.delete(cp);
 }
 async function syncAllChurches() {

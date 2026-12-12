@@ -25,7 +25,8 @@ export function liftSteward(opts) {
   stubs._nip98 = new Function('scope', 'with (scope) { return (' + nip98Src + '); }')(scopeOf(stubs));
   const st = fnBody(BUNDLE, '    relaySyncState(sync, church) {', 'relaySyncState');
   const sts = fnBody(BUNDLE, '    async relaySyncStates(onEach) {', 'relaySyncStates');
-  const obj = new Function('scope', 'with (scope) { return ({ ' + st + ',\n' + sts + ' }); }')(scopeOf(stubs));
+  const heal = fnBody(BUNDLE, '    shouldAskTrustHeal(church) {', 'shouldAskTrustHeal');
+  const obj = new Function('scope', 'with (scope) { return ({ ' + st + ',\n' + sts + ',\n' + heal + ' }); }')(scopeOf(stubs));
   stubs.window.Steward = obj;
   return { Steward: obj, stubs };
 }

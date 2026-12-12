@@ -6044,15 +6044,14 @@ function DashRelaysCard() {
   // beside a relay whose own answer is still outstanding, and a click while that is so simply starts a fresh read.
   const [pendingUrls, setPendingUrls] = React.useState([]);
   const normUrl = (u) => String(u || '').trim().toLowerCase().replace(/\/+$/, '');
-  // A TRUST REFUSAL REQUESTS A HEAL (plan A1 trigger b). When a relay's per-church block says this church's
-  // pulls were REFUSED for 'trust' — its key fell out of the newest trinityone/relays doc, the a8 shape —
-  // the self-healing pass is asked for at once (force past the 10-minute damper), because the cure IS a
-  // re-signed trust doc. NEVER for reason 'time': a clock refusal is not a trust-list problem and a re-sign
-  // would churn for nothing. ONLY once the refusal has reached the SAME 2-pass threshold the card uses to
-  // show "Needs attention" (relaySyncState: refused && refusedPasses >= 2, steward.src.js): a single refused
-  // pass shows nothing red and must not churn a church-wide re-sign over a transient refusal. Once per
-  // refusal observation: keyed on the relay + the pass stamp it reported, so one standing refusal asks once
-  // per fresh report, not once per render.
+  // A TRUST REFUSAL REQUESTS A HEAL (plan A1 trigger b). When a relay's per-church block says it has SEEN this church's
+  // pulls refused for 'trust' on 2 passes in a row (trustRefusedPasses) - its key fell out of the newest trinityone/relays
+  // doc, the a8 shape - the self-healing pass is asked for at once (force past the 10-minute damper), because the cure IS a
+  // re-signed trust doc. This is deliberately NOT the label's gate: a pass where another peer reached reads 'reached' (green),
+  // yet one relay may still be out of the trust doc, so the heal keys on the separate counter and fires regardless of the
+  // pass-level state. The counter counts trust refusals only, so a 'time' (clock) refusal never asks. Gate is
+  // Steward.shouldAskTrustHeal. Once per refusal observation: keyed on the relay + the pass stamp it reported, so one
+  // standing refusal asks once per fresh report, not once per render.
   const healAskedFor = React.useRef(new Set());
   React.useEffect(() => {
     let ok = true;
@@ -6061,7 +6060,7 @@ function DashRelaysCard() {
     // black-holed relay never holds the others back. A re-read keeps the old rows until each is replaced.
     const onEach = (e) => { if (!ok || !e) return; setPendingUrls((p) => p.filter(x => x !== normUrl(e.url))); got.set(String(e.url || ''), e);
       try {
-        if (e.church && e.church.state === 'refused' && e.reason === 'trust' && (Number(e.church.refusedPasses) || 0) >= 2) {
+        if (e.church && window.Steward && window.Steward.shouldAskTrustHeal && window.Steward.shouldAskTrustHeal(e.church)) {
           const hk = normUrl(e.url) + '|' + (Number(e.church.at) || 0);
           if (!healAskedFor.current.has(hk)) {
             healAskedFor.current.add(hk);

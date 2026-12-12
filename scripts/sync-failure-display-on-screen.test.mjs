@@ -30,7 +30,7 @@ function sliceComponent(src, anchor) {
 }
 function mini() {
   const states = []; const memos = []; const effDeps = []; let queued = [];
-  let i = 0, mi = 0, ei = 0;
+  let i = 0, mi = 0, ei = 0, ri = 0;
   const same = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, n) => Object.is(v, b[n]));
   const React = {
     useState(init) { const k = i++; if (!(k in states)) states[k] = typeof init === 'function' ? init() : init;
@@ -38,12 +38,12 @@ function mini() {
     useMemo(f, deps) { const k = mi++; if (!memos[k] || !same(memos[k].deps, deps)) memos[k] = { deps, v: f() }; return memos[k].v; },
     useCallback(f, deps) { return React.useMemo(() => f, deps); },
     useEffect(fn, deps) { const k = ei++; if (!(k in effDeps) || !same(effDeps[k], deps)) { effDeps[k] = deps; queued.push(fn); } },
-    useRef: () => ({ current: null }),
+    useRef(init) { const k = 'r' + (ri++); if (!(k in states)) states[k] = { current: init === undefined ? null : init }; return states[k]; },
     createElement: (type, props, ...kids) => ({ type, props: props || {}, kids }),
     Fragment: 'Fragment',
   };
   const flush = () => { const r = queued; queued = []; r.forEach(f => { try { f(); } catch (e) {} }); };
-  return { React, reset: () => { i = 0; mi = 0; ei = 0; }, flush };
+  return { React, reset: () => { i = 0; mi = 0; ei = 0; ri = 0; }, flush };
 }
 const find = (n, p, out = []) => {
   if (!n || typeof n !== 'object') return out;
@@ -106,13 +106,14 @@ function world(blocks, { boxSync = {}, hole = [] } = {}) {
 const block = (o) => ({ peers: 1, state: 'reached', reason: '', at: nowS() - 240, lastReachedAt: nowS() - 240, running: false, refusedPasses: 0, ...o });
 
 // ── the real card, fed by the real bundle ────────────────────────────────────────────────────────────────────
-async function card({ blocks, relays = [X, Y], delegated = false, network = false, boxSync, hole, openPage }) {
+async function card({ blocks, relays = [X, Y], delegated = false, network = false, boxSync, hole, openPage, healCalls }) {
   const w = world(blocks, { boxSync, hole });
   const lifted = liftSteward({ sk: SK, pub: PUB, relays: () => relays, fetch: w.fetch, viewingNetwork: () => network });
   const { React, reset, flush } = mini();
   const A8 = '6a4267558c9990d0391b3472bac9735d33a5e99b5c7cb0e49bdece7ea6b770f2';
   const Steward = Object.assign(lifted.Steward, {
     provenRelayPub: () => A8, classifyRelay: () => 'neutral', sharedRelayKeys: () => [A8], relayNet: async () => [], ownRelay: () => '',
+    autoSyncHeal: (o) => { if (healCalls) healCalls.push(o); return Promise.resolve(); },
     isSelfHosted: () => false, relayNameFor: () => '', canRemoveRelay: () => true, removeRelay: () => true, isDelegated: () => delegated,
   });
   const win = { Steward, addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => {} };
@@ -279,4 +280,19 @@ test('CHECK AGAIN IS NEVER HELD UP BY A RELAY THAT DOES NOT ANSWER: with X black
   const before = c.log.length;
   mine[0].props.onClick(); c.draw(); await c.settle();
   assert.ok(c.log.length > before, 'clicking it must start a fresh read even though X never answered');
+});
+
+// ── the heal is decoupled from the label (point of use: the real card + the real bundle gate) ──────────────────────
+test('a MIXED pass (label green) with a trust refusal seen on 2 passes still asks for the heal, forced, once', async () => {
+  const healCalls = [];
+  const c = await card({ healCalls, blocks: { [boxOf(X)]: block({ state: 'reached', refusedPasses: 0, trustRefusedPasses: 2 }), [boxOf(Y)]: block({ state: 'reached' }) } });
+  assert.equal(chipOf(c.tree, 'attention').length, 0, 'the label stays green on a mixed pass');
+  assert.equal(healCalls.length, 1, 'one relay with a standing trust refusal asks once');
+  assert.deepEqual(healCalls[0], { force: true });
+});
+test('the heal does NOT ask at trustRefusedPasses 1, at 0, or for a clock-only refusal', async () => {
+  const healCalls = [];
+  await card({ healCalls, blocks: { [boxOf(X)]: block({ trustRefusedPasses: 1 }), [boxOf(Y)]: block({ trustRefusedPasses: 0 }) } });
+  await card({ healCalls, blocks: { [boxOf(X)]: block({ state: 'refused', reason: 'time', refusedPasses: 3, trustRefusedPasses: 0 }), [boxOf(Y)]: block({}) } });
+  assert.equal(healCalls.length, 0);
 });
