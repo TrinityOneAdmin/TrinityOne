@@ -8789,7 +8789,12 @@
       st = { n: 0, timer: null };
       _redialState.set(key, st);
     }
-    if (st.timer || st.n >= _REDIAL_MS.length) return;
+    if (st.timer) return;
+    if (st.n >= _REDIAL_MS.length) {
+      _redialState.delete(key);
+      _bridgeToReResolve();
+      return;
+    }
     const delay = _REDIAL_MS[st.n] + Math.floor(Math.random() * 5e3);
     st.timer = setTimeout(() => {
       st.timer = null;
@@ -8815,6 +8820,19 @@
       await pool.ensureRelay(url);
     } catch (e) {
       _scheduleRedial(url);
+    }
+  }
+  function _bridgeToReResolve() {
+    let ns = {};
+    try {
+      ns = JSON.parse(localStorage.getItem("trinityone.relaynames") || "{}");
+    } catch {
+    }
+    for (const cp of Object.keys(ns)) {
+      if (_relayHandle(ns[cp])) {
+        _reResolveAllRelayNames();
+        return;
+      }
     }
   }
   var sk = null;

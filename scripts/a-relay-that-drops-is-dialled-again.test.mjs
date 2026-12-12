@@ -73,8 +73,8 @@ function world({ admitted = () => true, random = 0 } = {}) {
   // like a real setTimeout: a delay that is not a number (or is negative) fires on the next tick, which is what turns
   // a missing give-up into a hot loop in production
   const setTimeoutQ = (fn, ms) => { const d = Number(ms); const id = queue.length + 1; queue.push({ id, at: now + (d >= 0 ? d : 0), fn, live: true }); return id; };
-  new Function('pool', 'window', 'CustomEvent', '_netRelays', 'setTimeout', 'document', 'Math', 'Date',
-    SHIPPED.norm + '\n' + SHIPPED.src)(pool, win, CustomEvent, (list) => list.filter(admitted), setTimeoutQ, doc, fakeMath, { now: () => now });
+  new Function('pool', 'window', 'CustomEvent', '_netRelays', 'setTimeout', 'document', 'Math', 'Date', '_bridgeToReResolve',
+    SHIPPED.norm + '\n' + SHIPPED.src)(pool, win, CustomEvent, (list) => list.filter(admitted), setTimeoutQ, doc, fakeMath, { now: () => now }, () => {});   // the exhaustion bridge is covered by redial-exhaustion-bridges-to-reresolve.test.mjs
   return {
     pool, fired, dials, doc, up,
     returnedFor: (url) => fired.filter((e) => e.type === 'trinity-relay-returned' && e.detail && e.detail.url === url).length,
