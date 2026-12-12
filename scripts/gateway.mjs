@@ -2401,7 +2401,7 @@ async function gossipDirectory() {
     } catch {}
   }
 }
-try { setTimeout(() => { gossipDirectory().catch(() => {}); }, 10000); setInterval(() => { gossipDirectory().catch(() => {}); }, 300000); } catch {}
+try { setTimeout(() => { gossipDirectory().catch(() => {}); }, 10000); setInterval(() => { gossipDirectory().catch(() => {}); }, 120000); } catch {}
 // the relay's pet-name as a directory handle slug (matches the client's stewardNameFor, lower-cased + hyphens),
 // so going public can auto-claim a memorable name with zero steps — e.g. "Quiet Dove 45" -> "quiet-dove-45".
 function relayPetSlug() { const h = RELAY_PUB; if (!/^[0-9a-f]{64}$/i.test(h)) return ''; let x = 0; for (let i = 0; i < h.length; i++) x = (x * 31 + h.charCodeAt(i)) >>> 0; return _PET_ADJ[x % 16] + '-' + _PET_NOUN[(x >>> 4) % 16] + '-' + (10 + (x >>> 9) % 90); }
@@ -10878,7 +10878,7 @@ async function _proveResolvedPeer(wss, pub, memo) {
   if (memo) memo.set(k, ok);
   return ok;
 }
-// Close one church's pass: refused if ANY request for it got a 401; reached if a peer answered the cursor pull and none refused;
+// Close one church's pass: reached if any peer answered the cursor pull (a lone peer's 401 does not override it); else refused if a request got a 401;
 // otherwise unreached. refusedPasses counts refused passes in a row: an UNREACHED pass (the partner could not be asked, so
 // nothing was learned) neither adds to it nor resets it (owner, 2026-11-16); a reached pass, or no partner, resets it to 0
 // (counted in passes, never minutes). The console shows red only from 2.
@@ -10886,7 +10886,8 @@ function _finishChurchPass(cp, npeers) {
   const p = _churchPass.get(cp) || { refused: false, reason: '', reached: false };
   const prev = _churchSync.get(cp) || { refusedPasses: 0, lastReachedAt: 0 };
   const at = Math.floor(Date.now() / 1000);
-  const state = !npeers ? 'none' : p.refused ? 'refused' : p.reached ? 'reached' : 'unreached';
+  // reached beats refused: one peer's 401 among peers that answered is a per-peer note (_peerRefused), not a church-wide refusal
+  const state = !npeers ? 'none' : p.reached ? 'reached' : p.refused ? 'refused' : 'unreached';
   _churchSync.set(cp, { state, reason: state === 'refused' ? (p.reason || 'trust') : '', at, lastReachedAt: state === 'reached' ? at : (prev.lastReachedAt || 0), running: false, refusedPasses: state === 'refused' ? (prev.refusedPasses || 0) + 1 : state === 'unreached' ? (prev.refusedPasses || 0) : 0 });
   _churchPass.delete(cp);
 }
@@ -10942,7 +10943,7 @@ async function runSync() {
   catch (e) { _lastSync = { at: Math.floor(Date.now() / 1000), imported: 0, ok: false, error: String((e && e.message) || e).slice(0, 200) }; throw e; }
   finally { _syncing = false; }
 }
-function scheduleSync() { const ms = (300 + Math.floor(Math.random() * 120)) * 1000; setTimeout(() => { runSync().finally(scheduleSync); }, ms); }   // ~5–7 min, jittered
+function scheduleSync() { const ms = (180 + Math.floor(Math.random() * 60)) * 1000; setTimeout(() => { runSync().finally(scheduleSync); }, ms); }   // ~3–4 min, jittered
 if (process.env.RELAY_SYNC !== '0') setTimeout(() => { runSync().finally(scheduleSync); }, 20000);   // first pass ~20s after boot (let it settle)
 function scheduleSave() {}   // no-op: SQLite persists synchronously (WAL); kept so existing call sites are harmless
 // matchFilter is imported from event-store.mjs (single source of truth, also used by the SQL read path)
