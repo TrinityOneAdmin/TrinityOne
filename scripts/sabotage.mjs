@@ -43,7 +43,7 @@ for (const d of ['src', 'app', 'scripts', 'vendor', 'relay-app']) cpSync(join(RO
 // Root-level scripts count too — join.js and pills.js are shipped code with tests of their own, and a case
 // that mutates a file the sandbox never copied dies with ENOENT rather than reporting anything useful.
 for (const f of ['package.json', 'index.html', 'steward.html', 'engine.js', 'join.js', 'join.html',
-                 'pills.js', 'welcome.html', 'help.html', 'switching.js', 'android-cta.js']) {
+                 'pills.js', 'welcome.html', 'help.html', 'switching.js', 'android-cta.js', 'nav-menu.js']) {
   if (existsSync(join(ROOT, f))) cpSync(join(ROOT, f), join(SANDBOX, f));
 }
 // FIND A REAL node_modules, AND STOP IF THERE IS NONE. This linked ROOT/node_modules unconditionally. A git

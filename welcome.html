@@ -90,6 +90,20 @@
   .nav-cta { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
   .nav-btn { padding: 12px 22px; font-size: 15px; white-space: nowrap; }
   .nav-btn .nb-short { display: none; }
+  .nav-dl, .nav-burger { display: none; }
+  body:not(:has(#get[data-pilot="on"])) .nav-contact { display: none; }  /* live mode: the new Download button replaces the old ghost "Download" */
+  .nav-burger { align-items: center; justify-content: center; width: 42px; height: 42px; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: var(--ink); cursor: pointer; flex-shrink: 0; }
+  .nav-burger:focus-visible, .nav-menu a:focus-visible { outline: 2px solid var(--clay); outline-offset: 2px; }
+  .nav-burger svg { display: block; }
+  .nav-burger .x { display: none; }
+  .nav-burger[aria-expanded="true"] .bars { display: none; }
+  .nav-burger[aria-expanded="true"] .x { display: block; }
+  .nav-menu { display: block; position: absolute; left: 0; right: 0; top: 100%; max-height: calc(100vh - 74px); max-height: calc(100dvh - 74px); overflow-y: auto; background: var(--paper); border-bottom: 1px solid var(--line-2); box-shadow: 0 18px 40px -20px rgba(0,0,0,.28); padding: 16px 20px 24px; font-family: var(--font-ui); transition: opacity .18s ease, transform .18s ease; }
+  .nav-menu[hidden] { display: none !important; }
+  .nav-menu .nm-dl { display: block; text-align: center; margin-bottom: 14px; }
+  .nav-menu .nm-h { margin: 14px 0 4px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+  .nav-menu a:not(.to-btn) { display: block; padding: 12px 4px; font-size: 16px; font-weight: 600; color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--line-2); }
+  @media (prefers-reduced-motion: reduce) { .nav-menu { transition: none; } }
 
   /* ── Hero ── */
   .hero { position: relative; overflow: hidden; background: radial-gradient(110% 80% at 78% -8%, var(--gold-tint), transparent 46%), var(--paper); }
@@ -315,6 +329,11 @@
     .steps { grid-template-columns: 1fr; max-width: 460px; }
     .benefits { grid-template-columns: 1fr; max-width: 460px; }
     nav .links { display: none; }
+    nav.top .wrap { position: relative; }
+    .nav-dl { display: inline-flex; }
+    .nav-burger { display: inline-flex; }
+    .nav-contact { display: none !important; }
+    .nav-primary { display: none !important; }
     /* hero stacks: text first, phone below */
     .hero .wrap { grid-template-columns: 1fr; text-align: center; justify-items: center; gap: 36px; }
     .hero h1, .hero .sub { margin-left: auto; margin-right: auto; }
@@ -343,6 +362,7 @@
     .nav-btn { padding: 9px 14px; font-size: 13.5px; }
     .nav-btn .nb-full { display: none; }
     .nav-btn .nb-short { display: inline; }
+    .nav-burger { width: 38px; height: 38px; }
   }
 </style>
 </head>
@@ -373,8 +393,17 @@
     </div>
     <div class="spacer"></div>
     <div class="nav-cta">
-      <a href="#get" class="to-btn to-btn--clay nav-btn"><span class="nb-full"><span class="pl-hide">Start a church</span><span class="pl-only">Join the pilot</span></span><span class="nb-short"><span class="pl-hide">Start</span><span class="pl-only">Pilot</span></span></a>
-      <a href="#get" class="to-btn to-btn--ghost nav-btn"><span class="nb-full"><span class="pl-hide">Download</span><span class="pl-only">Contact us</span></span><span class="nb-short"><span class="pl-hide">Get</span><span class="pl-only">Contact</span></span></a>
+      <a href="#get" class="to-btn to-btn--clay nav-btn nav-primary"><span class="nb-full"><span class="pl-hide">Start a church</span><span class="pl-only">Join the pilot</span></span><span class="nb-short"><span class="pl-hide">Start</span><span class="pl-only">Pilot</span></span></a>
+      <a href="#get" class="to-btn to-btn--ghost nav-btn nav-dl" id="navDownload">Download</a>
+      <a href="#get" class="to-btn to-btn--ghost nav-btn nav-contact"><span class="nb-full"><span class="pl-hide">Download</span><span class="pl-only">Contact us</span></span><span class="nb-short"><span class="pl-hide">Get</span><span class="pl-only">Contact</span></span></a>
+      <button type="button" class="nav-burger" id="navBurger" aria-label="Menu" aria-expanded="false" aria-controls="navMenu"><svg class="bars" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><svg class="x" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="nav-menu" id="navMenu" role="navigation" aria-label="Site menu" hidden>
+      <a href="#get" class="to-btn to-btn--clay nm-dl">Download</a>
+      <p class="nm-h">On this page</p>
+      <a href="#how">How it works</a><a href="#what">Your church's week</a><a href="#pieces">How it fits together</a><a href="#why">Why</a><a href="#features">Features</a><a href="#churches">For churches</a><a href="#get">Get the app</a><a href="#support">Support</a>
+      <p class="nm-h">More</p>
+      <a href="#get">Contact</a><a href="study-bible.html">Study Bible</a><a href="help.html">Help</a><a href="privacy.html">Privacy</a>
     </div>
   </div>
 </nav>
@@ -959,5 +988,6 @@
 <script src="switching.js"></script>
 <script src="pills.js"></script>
 <script src="android-cta.js"></script>
+<script src="nav-menu.js"></script>
 </body>
 </html>
