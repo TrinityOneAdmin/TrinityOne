@@ -1,13 +1,25 @@
 // screens-search.jsx — full-text search across the loaded module + installed dictionary definitions (+ Strong's lookup)
 const { useState: useSrch } = React;
 
+// Which translation a search runs in. An online (licensed) translation cannot be searched, so a member reading one searches the first
+// downloaded translation instead and is told so. Pure: scripts/bible-api-reader-integration.test.mjs runs it.
+function searchBasis(versions, activeAbbr) {
+  const all = versions || [];
+  const cur = all.find(v => v.abbr === activeAbbr);
+  if (!cur || cur.kind !== 'licensed') return { ver: activeAbbr, note: '' };
+  const alt = all.find(v => v.kind !== 'licensed' && v.kind !== 'story');
+  return { ver: alt ? alt.abbr : activeAbbr, note: alt ? 'Search results from ' + alt.abbr + '. ' + cur.abbr + ' is an online translation and cannot be searched.' : cur.abbr + ' is an online translation and cannot be searched.', none: !alt };
+}
+
 function SearchScreen({ ctx, onBack }) {
   const Bible = window.Bible;
   const qParam = new URLSearchParams(location.search).get('q') || '';
   const [q, setQ] = useSrch(qParam || (window.__lastSearch || ''));
   const [active, setActive] = useSrch(qParam.trim() || (window.__lastSearch || ''));
-  const versions = Bible.versions();
-  const [ver, setVer] = useSrch(Bible.activeVersion);
+  const allVersions = Bible.versions();
+  const versions = allVersions.filter(v => v.kind !== 'licensed');   // online translations are not searchable: no chip for them
+  const basis = searchBasis(allVersions, Bible.activeVersion);
+  const [ver, setVer] = useSrch(basis.ver);
   const run = (term) => { const t = term.trim(); setQ(t); setActive(t); setTab('all'); window.__lastSearch = t; };
 
   const isStrong = /^[GH]\d+$/i.test(active);
@@ -81,6 +93,8 @@ function SearchScreen({ ctx, onBack }) {
           }} />
         {q ? <button onClick={() => { setQ(''); setActive(''); }} style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', display: 'flex' }}><Icon name="x" size={18} /></button> : null}
       </div>
+
+      {basis.note ? <div data-licensed-search-note="" style={{ fontSize: 12.5, color: 'var(--ink-2)', margin: '-4px 0 14px' }}>{basis.note}</div> : null}
 
       {versions.length > 1 ? (
         <div className="no-scrollbar" style={{ display: 'flex', gap: 8, overflowX: 'auto', margin: '-6px -18px 16px', padding: '0 18px' }}>

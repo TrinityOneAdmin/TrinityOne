@@ -5890,6 +5890,83 @@
     return privateKey;
   }
 
+  // src/bible-providers.src.js
+  var API_BIBLE_BASE = "https://api.scripture.api.bible/v1";
+  var USFM = ["GEN", "EXO", "LEV", "NUM", "DEU", "JOS", "JDG", "RUT", "1SA", "2SA", "1KI", "2KI", "1CH", "2CH", "EZR", "NEH", "EST", "JOB", "PSA", "PRO", "ECC", "SNG", "ISA", "JER", "LAM", "EZK", "DAN", "HOS", "JOL", "AMO", "OBA", "JON", "MIC", "NAM", "HAB", "ZEP", "HAG", "ZEC", "MAL", "MAT", "MRK", "LUK", "JHN", "ACT", "ROM", "1CO", "2CO", "GAL", "EPH", "PHP", "COL", "1TH", "2TH", "1TI", "2TI", "TIT", "PHM", "HEB", "JAS", "1PE", "2PE", "1JN", "2JN", "3JN", "JUD", "REV"];
+  var NAMES = ["Genesis", "Exodus", "Leviticus", "Numbers", "Deuteronomy", "Joshua", "Judges", "Ruth", "1 Samuel", "2 Samuel", "1 Kings", "2 Kings", "1 Chronicles", "2 Chronicles", "Ezra", "Nehemiah", "Esther", "Job", "Psalms", "Proverbs", "Ecclesiastes", "Song of Solomon", "Isaiah", "Jeremiah", "Lamentations", "Ezekiel", "Daniel", "Hosea", "Joel", "Amos", "Obadiah", "Jonah", "Micah", "Nahum", "Habakkuk", "Zephaniah", "Haggai", "Zechariah", "Malachi", "Matthew", "Mark", "Luke", "John", "Acts", "Romans", "1 Corinthians", "2 Corinthians", "Galatians", "Ephesians", "Philippians", "Colossians", "1 Thessalonians", "2 Thessalonians", "1 Timothy", "2 Timothy", "Titus", "Philemon", "Hebrews", "James", "1 Peter", "2 Peter", "1 John", "2 John", "3 John", "Jude", "Revelation"];
+  function usfmOf(book) {
+    if (typeof book === "number" && book >= 1 && book <= 66) return USFM[book - 1];
+    const s = String(book == null ? "" : book).trim();
+    if (/^\d+$/.test(s)) {
+      const n = +s;
+      return n >= 1 && n <= 66 ? USFM[n - 1] : "";
+    }
+    const u = s.toUpperCase();
+    if (USFM.indexOf(u) !== -1) return u;
+    const i3 = NAMES.findIndex((n) => n.toLowerCase() === s.toLowerCase());
+    if (i3 !== -1) return USFM[i3];
+    if (/^psalm$/i.test(s)) return "PSA";
+    return "";
+  }
+  async function apiBibleGet(key, path) {
+    let r;
+    try {
+      r = await fetch(API_BIBLE_BASE + path, { headers: { "api-key": String(key || "") } });
+    } catch (e) {
+      return { error: "network" };
+    }
+    if (r.status === 401 || r.status === 403) return { error: "badkey", status: r.status };
+    if (!r.ok) return { error: "http", status: r.status };
+    try {
+      return { json: await r.json() };
+    } catch (e) {
+      return { error: "badresponse" };
+    }
+  }
+  function splitVerses(text) {
+    const out = [], re = /\[(\d+)\]\s*/g;
+    const marks = [];
+    let m;
+    while (m = re.exec(String(text || ""))) marks.push({ n: +m[1], at: m.index, end: re.lastIndex });
+    for (let i3 = 0; i3 < marks.length; i3++) {
+      const t = String(text).slice(marks[i3].end, i3 + 1 < marks.length ? marks[i3 + 1].at : void 0).replace(/\s+/g, " ").trim();
+      if (t) out.push({ number: marks[i3].n, text: t });
+    }
+    return out;
+  }
+  var apiBible = {
+    id: "api-bible",
+    name: "API.Bible",
+    // -> { valid: true, translations: [{ id, providerBibleId, name, abbreviation }] } | { valid: false, error }
+    async validateKey(key) {
+      const k = String(key || "").trim();
+      if (!k) return { valid: false, error: "empty" };
+      const r = await apiBibleGet(k, "/bibles?language=eng");
+      if (r.error) return { valid: false, error: r.error };
+      const data = r.json && Array.isArray(r.json.data) ? r.json.data : null;
+      if (!data) return { valid: false, error: "badresponse" };
+      const translations = data.filter((b) => b && b.id && b.language && b.language.id === "eng").map((b) => ({
+        id: String(b.abbreviationLocal || b.abbreviation || b.id),
+        providerBibleId: String(b.id),
+        name: String(b.nameLocal || b.name || b.abbreviation || b.id),
+        abbreviation: String(b.abbreviationLocal || b.abbreviation || "")
+      }));
+      return { valid: true, translations };
+    },
+    // -> { verses: [{ number, text }], copyright } | { verses: [], copyright: '', error }
+    async fetchChapter(key, providerBibleId, book, chapter) {
+      const code = usfmOf(book), ch = parseInt(chapter, 10);
+      if (!code || !(ch >= 1) || !providerBibleId) return { verses: [], copyright: "", error: "badref" };
+      const q = "?content-type=text&include-notes=false&include-titles=false&include-chapter-numbers=false&include-verse-numbers=true";
+      const r = await apiBibleGet(key, "/bibles/" + encodeURIComponent(providerBibleId) + "/chapters/" + code + "." + ch + q);
+      if (r.error) return { verses: [], copyright: "", error: r.error };
+      const d = r.json && r.json.data;
+      if (!d || typeof d.content !== "string") return { verses: [], copyright: "", error: "badresponse" };
+      return { verses: splitVerses(d.content), copyright: String(d.copyright || "") };
+    }
+  };
+  window.BibleProviders = { providers: { "api-bible": apiBible }, usfmOf };
+
   // node_modules/nostr-tools/lib/esm/nip19.js
   var utf8Decoder5 = new TextDecoder("utf-8");
   var utf8Encoder5 = new TextEncoder();
@@ -14768,6 +14845,27 @@
     },
     subscribeChurchServices(churchNpub, cb) {
       return window.Fellowship._subChurchAddr(churchNpub, "trinityone/service:", (c, id) => ({ id, date: c.date, time: c.time, name: c.name, calendarHidden: !!c.calendarHidden, eventId: c.eventId || "" }), cb);
+    },
+    // The church's LICENSED Bible config (steward.src.js publishBibleApi): the cleartext list 'trinityone/bible-api' and the name-key-sealed
+    // 'trinityone/bible-api-key'. cb({ provider, translations:[{id,providerBibleId,name,abbreviation?,default?}], key }) or cb(null) when the church
+    // has no list. `key` is '' until the sealed key opens (name key not here yet) or when it names a different provider than the list. The caller
+    // hands the key to Bible.setLicensed and must NOT put it in UI state. CALLERS (rule 2): app/app.jsx (one effect) only.
+    subscribeChurchBibleApi(churchNpub, cb) {
+      return window.Fellowship._subChurchAddr(
+        churchNpub,
+        "trinityone/bible-api",
+        (c, id) => id === "" || id === "-key" ? { provider: String(c.provider || ""), translations: Array.isArray(c.translations) ? c.translations : [], key: typeof c.key === "string" ? c.key : "" } : { _other: true },
+        (docs) => {
+          const list = docs.find((d) => d.id === "" && !d._locked && !d._other);
+          if (!list) {
+            cb(null);
+            return;
+          }
+          const kd = docs.find((d) => d.id === "-key" && !d._locked && !d._other);
+          const tr = list.translations.filter((t) => t && typeof t.id === "string" && t.id && typeof t.providerBibleId === "string" && t.providerBibleId).map((t) => ({ id: t.id, providerBibleId: t.providerBibleId, name: String(t.name || t.id), abbreviation: t.abbreviation ? String(t.abbreviation) : "", default: !!t.default }));
+          cb({ provider: list.provider, translations: tr, key: kd && kd.key && kd.provider === list.provider ? kd.key : "" });
+        }
+      );
     },
     subscribeChurchRunsheets(churchNpub, cb) {
       return window.Fellowship._subChurchAddr(churchNpub, "trinityone/runsheet:", (c, id) => ({ service: id, items: Array.isArray(c.items) ? c.items : [] }), cb);

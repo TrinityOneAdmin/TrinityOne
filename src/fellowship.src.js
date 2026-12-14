@@ -20,6 +20,8 @@ import { encrypt as nip44e, decrypt as nip44d, getConversationKey as nip44ck } f
 // (after the nip44 import on purpose: bundle order follows import order, and the tests that lift a module out of the bundle end their slice at the next `// src/` marker)
 import { NETANN_D, NETEVENT_D, NETKEYC_D, openPost as openNetPost, openHop2 as openNetHop2, netEventFields } from './network-seal.src.js';
 import { privateKeyFromSeedWords } from 'nostr-tools/nip06';
+// Licensed-Bible providers (window.BibleProviders) — the reader's engine fetches licensed chapters through them; the member app has no other loader for it.
+import './bible-providers.src.js';
 import { decode as nip19decode, npubEncode } from 'nostr-tools/nip19';
 import { encrypt as nip04encrypt, decrypt as nip04decrypt } from 'nostr-tools/nip04';
 // Rules the console has to agree with, written once. See scripts/trinity-rules.mjs — the two copies of photo
@@ -8432,6 +8434,22 @@ window.Fellowship = {
       (docs) => onDocs(docs.filter(d => !d._locked && d.groupId === groupId && !d.draft).sort((a, b) => (b.created || b.ts || 0) - (a.created || a.ts || 0))));
   },
   subscribeChurchServices(churchNpub, cb) { return window.Fellowship._subChurchAddr(churchNpub, 'trinityone/service:', (c, id) => ({ id, date: c.date, time: c.time, name: c.name, calendarHidden: !!c.calendarHidden, eventId: c.eventId || '' }), cb); },
+  // The church's LICENSED Bible config (steward.src.js publishBibleApi): the cleartext list 'trinityone/bible-api' and the name-key-sealed
+  // 'trinityone/bible-api-key'. cb({ provider, translations:[{id,providerBibleId,name,abbreviation?,default?}], key }) or cb(null) when the church
+  // has no list. `key` is '' until the sealed key opens (name key not here yet) or when it names a different provider than the list. The caller
+  // hands the key to Bible.setLicensed and must NOT put it in UI state. CALLERS (rule 2): app/app.jsx (one effect) only.
+  subscribeChurchBibleApi(churchNpub, cb) {
+    return window.Fellowship._subChurchAddr(churchNpub, 'trinityone/bible-api',
+      (c, id) => (id === '' || id === '-key') ? { provider: String(c.provider || ''), translations: Array.isArray(c.translations) ? c.translations : [], key: typeof c.key === 'string' ? c.key : '' } : { _other: true },
+      (docs) => {
+        const list = docs.find(d => d.id === '' && !d._locked && !d._other);
+        if (!list) { cb(null); return; }
+        const kd = docs.find(d => d.id === '-key' && !d._locked && !d._other);
+        const tr = list.translations.filter(t => t && typeof t.id === 'string' && t.id && typeof t.providerBibleId === 'string' && t.providerBibleId)
+          .map(t => ({ id: t.id, providerBibleId: t.providerBibleId, name: String(t.name || t.id), abbreviation: t.abbreviation ? String(t.abbreviation) : '', default: !!t.default }));
+        cb({ provider: list.provider, translations: tr, key: (kd && kd.key && kd.provider === list.provider) ? kd.key : '' });
+      });
+  },
   subscribeChurchRunsheets(churchNpub, cb) { return window.Fellowship._subChurchAddr(churchNpub, 'trinityone/runsheet:', (c, id) => ({ service: id, items: Array.isArray(c.items) ? c.items : [] }), cb); },
   subscribeChurchRotas(churchNpub, cb) { return window.Fellowship._subChurchAddr(churchNpub, 'trinityone/rota:', (c, id) => ({ service: id, published: !!c.published, assign: c.assign || {} }), cb); },
   // UNION of both lines: rosters keep `pods` (console pod-filter feature, from integration); events take the

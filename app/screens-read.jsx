@@ -996,14 +996,37 @@ function AbbrTile({ abbr, on }) {
     </div>
   );
 }
+// Licensed (online) translations — the church's own API key; see engine.js "LICENSED". These two are pure so a test can run them.
+// The member is never told WHY a licensed chapter failed (a bad or expired key reads the same as an outage): offline is the one
+// reason they can act on.
+function licensedMessage(state) {
+  if (state === 'loading') return 'Loading…';
+  if (state === 'offline') return 'This translation requires an internet connection';
+  if (state === 'unavailable') return 'This translation is temporarily unavailable';
+  return '';
+}
+function splitLicensed(versions) {
+  const all = versions || [];
+  return { local: all.filter(v => v.kind !== 'licensed'), licensed: all.filter(v => v.kind === 'licensed') };
+}
+function LicensedNotice({ state, version, onRetry }) {
+  const msg = licensedMessage(state);
+  return (
+    <div data-licensed-state={state} role={state === 'loading' ? 'status' : 'alert'} style={{ textAlign: 'center', padding: state === 'loading' ? '28px 20px' : '40px 20px', color: 'var(--ink-2)' }}>
+      <div style={{ fontSize: state === 'loading' ? 13.5 : 15, lineHeight: 1.55, marginBottom: state === 'loading' ? 0 : 18, opacity: state === 'loading' ? .7 : 1 }}>{state === 'loading' ? 'Loading ' + version + '…' : msg}</div>
+      {state !== 'loading' && onRetry ? <button onClick={onRetry} style={{ padding: '10px 20px', borderRadius: 10, background: 'var(--clay)', color: 'var(--on-clay)', border: 'none', fontWeight: 700, fontSize: 14, fontFamily: 'var(--font-ui)', cursor: 'pointer' }}>Try again</button> : null}
+    </div>
+  );
+}
 function VersionSheet({ open, onClose, version, onPick, onAdd, ctx }) {
   const [, force] = React.useState(0);
   const [cat, setCat] = React.useState(null);
   React.useEffect(() => window.Bible.subscribe(() => force(x => x + 1)), []);
   React.useEffect(() => { if (open && !cat) window.Bible.getCatalog().then(setCat); }, [open, cat]);
 
-  const installed = window.Bible.versions();   // [{abbr,name,kind}] — what's loaded now
-  const owned = new Set(installed.map(v => v.abbr));
+  const allVersions = window.Bible.versions();   // [{abbr,name,kind}] — what's loaded now
+  const { local: installed, licensed: licensedVers } = splitLicensed(allVersions);
+  const owned = new Set(allVersions.map(v => v.abbr));
   const bibles = cat ? (((cat.categories || []).find(c => c.id === 'bibles') || {}).items || []) : [];
   const available = bibles.filter(b => !owned.has(b.abbr) && !(window.Bible.isInstalled(b.url) && window.Bible.isLoaded(b.url)));
 
@@ -1062,6 +1085,31 @@ function VersionSheet({ open, onClose, version, onPick, onAdd, ctx }) {
           );
         })}
       </div>
+
+      {licensedVers.length ? (
+        <React.Fragment>
+          <div data-licensed-section="" style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: '.4px', color: 'var(--ink-3)', textTransform: 'uppercase', margin: '22px 0 9px' }}>Licensed translations</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {licensedVers.map(m => {
+              const on = m.abbr === version;
+              return (
+                <div key={m.abbr} data-licensed-row={m.abbr} onClick={() => onPick(m.abbr)} style={{
+                  display: 'flex', alignItems: 'center', gap: 12, padding: 11, borderRadius: 15, cursor: 'pointer',
+                  background: on ? 'color-mix(in oklab, var(--clay) 9%, var(--surface))' : 'var(--surface)',
+                  border: on ? '1.5px solid color-mix(in oklab, var(--clay) 40%, var(--line))' : '1px solid var(--line)', boxShadow: 'var(--shadow)' }}>
+                  <AbbrTile abbr={m.abbr} on={on} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15 }}>{m.name}</div>
+                    <div style={{ fontSize: 12.5, color: 'var(--ink-2)' }}>{m.abbr} · Online</div>
+                  </div>
+                  {on ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0, fontSize: 11, fontWeight: 800, letterSpacing: '.3px', color: 'var(--on-clay)', background: 'var(--clay)', padding: '5px 11px', borderRadius: 999 }}>
+                    <Icon name="check" size={13} stroke={2.6} color="#fff" /> READING</span> : null}
+                </div>
+              );
+            })}
+          </div>
+        </React.Fragment>
+      ) : null}
 
       {available.length ? (
         <React.Fragment>
@@ -2132,12 +2180,24 @@ function ReadScreen({ ctx }) {
 
   // perf #7: memoize the SQL+regex verse parse — the whole Read screen re-renders on any App state change (every
   // relay event, the periodic tick), and getVerses re-queried + re-parsed the chapter (and the compare pane) each time.
-  const verses = React.useMemo(() => Bible.getVerses(loc.book, loc.chap, version), [loc.book, loc.chap, version]);
+  // A LICENSED translation's text arrives later (engine licensedEnsure -> cache -> notify): licRev is what makes the memos below read the cache again.
+  const licRev = Bible.licensedRev || 0;
+  const verses = React.useMemo(() => Bible.getVerses(loc.book, loc.chap, version), [loc.book, loc.chap, version, licRev]);
+  const [, licForce] = useS(0);
+  const licNow = !!(Bible.isLicensed && Bible.isLicensed(version));
+  useE(() => {
+    if (!licNow) return undefined;
+    if (Bible.isLicensed(version)) Bible.licensedEnsure(version, loc.book, loc.chap);
+    return Bible.subscribe(() => licForce(x => x + 1));
+  }, [licNow, version, loc.book, loc.chap]);
+  const licSt = Bible.licensedState ? Bible.licensedState(version, loc.book, loc.chap) : null;
   const vlist = Bible.versions();
   // 2026-12-08: on a desktop the compare-version chip is shown even with ONE Bible installed (cmpAbbr is then the same version), so the member can still
   // open its sheet and add a translation. 2026-12-09: the phone does the same.
   const cmpAbbr = compare === true ? ((vlist.find(v => v.abbr !== version) || {}).abbr || version) : compare;
-  const cmpVerses = React.useMemo(() => cmpAbbr ? Bible.getVerses(loc.book, loc.chap, cmpAbbr) : [], [loc.book, loc.chap, cmpAbbr]);
+  const cmpVerses = React.useMemo(() => cmpAbbr ? Bible.getVerses(loc.book, loc.chap, cmpAbbr) : [], [loc.book, loc.chap, cmpAbbr, licRev]);
+  const cmpLic = !!(compare && cmpAbbr && cmpAbbr !== version && Bible.isLicensed && Bible.isLicensed(cmpAbbr));
+  useE(() => { if (cmpLic) Bible.licensedEnsure(cmpAbbr, loc.book, loc.chap); }, [cmpLic, cmpAbbr, loc.book, loc.chap]);
   const cmpIdx = React.useMemo(() => { const m = {}; cmpVerses.forEach(v => { const ids = String(v.v).split('-'); ids.forEach(id => { m[id] = v; }); }); return m; }, [cmpVerses]);
 
   const bname = Bible.bookName(loc.book);
@@ -2451,7 +2511,8 @@ function ReadScreen({ ctx }) {
             {storyZoom ? <ImageLightbox src={storyZoom.src} alt={storyZoom.alt} onClose={() => setStoryZoom(null)} /> : null}
           </div>
 
-          {verses.length === 0 ? (() => {
+          {licSt && licSt.state !== 'ok' ? <LicensedNotice state={licSt.state} version={version} onRetry={() => Bible.licensedEnsure(version, loc.book, loc.chap)} />
+          : verses.length === 0 ? (() => {
             // The Bible may lack the whole BOOK (a partial file) or only THIS CHAPTER of a book it has (a draft, a portion, a USFM that
             // starts at chapter 2). Both must say so and offer a way in: a blank page under a chapter heading says nothing at all.
             // The button goes to a passage the Bible REALLY has (engine passageFor: this chapter, else this book's first chapter
@@ -2559,6 +2620,8 @@ function ReadScreen({ ctx }) {
               </div>
             </div>
           )}
+
+          {licSt && licSt.state === 'ok' && licSt.copyright ? <div data-licensed-copyright="" style={{ marginTop: 22, fontSize: 11.5, lineHeight: 1.5, color: 'var(--ink-3)' }}>{licSt.copyright}</div> : null}
 
           {/* footer nav (the phone; a computer has the floating pager) */}
           {ctx.desktop ? null : <div style={{ display: 'flex', gap: 10, marginTop: 26 }}>

@@ -2176,6 +2176,7 @@ window.safeImgUrl = function (v) {
   // contains EVERY word (any order/position), NOT the old phrase-only behaviour (owner-approved 2026-12-05).
   function search(term, cap, version, bookFilter){
     const s = src(version); if(!s) return [];
+    if(s.licensed) return [];     // an online translation is never searched (a generic scan would fetch 1,189 chapters)
     cap = cap || 250;
     const words = String(term || "").trim().split(/\s+/).filter(Boolean);
     if(!words.length) return [];
@@ -2339,6 +2340,124 @@ window.safeImgUrl = function (v) {
     loadingFlag = false; notify();
   }
 
+
+  // ── LICENSED (API-backed) translations: reference/SCOPE-LICENSED-BIBLE-API-2026-12-14.md ──────────────────────────────────────
+  // getVerses() is SYNCHRONOUS and stays so: a licensed source reads a local cache and returns [] on a miss. The async boundary is
+  // licensedEnsure(), which the reader calls when a chapter opens (and for the neighbours); a finished fetch writes the cache and notify()s.
+  // The text is the CHURCH's licensed copy, fetched with the CHURCH's key into this phone's cache only. It is never searched (search()
+  // returns [] for it), never written to a module record, never sent to a relay.
+  // CALLERS (rule 2) of what is added here: app/app.jsx (setLicensed, one effect); app/screens-read.jsx (licensedEnsure, licensedState,
+  // licensedRev, the VersionSheet); app/screens-search.jsx (isLicensed). getVerses/search gained one early branch each; their other callers
+  // (screens-library, screens-plans, screens-today, stew-dashboard) get [] on a miss, exactly as for a book a Bible does not have.
+  const LIC_PFX = "trinityone.bibleCache.", LIC_TTL = 24 * 3600 * 1000, LIC_RETRY = 15000;
+  const LIC_CHAPS = [50,40,27,36,34,24,21,4,31,24,22,25,29,36,10,13,10,42,150,31,12,8,66,52,5,48,12,14,3,9,1,4,7,3,3,3,2,14,4,28,16,24,21,28,16,16,13,6,6,4,4,5,3,6,4,3,1,13,5,5,3,5,1,1,1,22];
+  let licCfg = { provider: "", key: "", translations: [] };
+  let licRev = 0, licPicked = false, licApplied = false;
+  const LIC_PICK_KEY = "trinityone.bible.licensedPick";
+  const licMem = {}, licState = {}, licBusy = {};
+  const _licK = (id, b, c) => LIC_PFX + id + "." + b + "." + c;
+  function _licRead(id, b, c){
+    const k = _licK(id, b, c);
+    let e = licMem[k];
+    if(!e){ try{ e = JSON.parse(localStorage.getItem(k) || "null"); }catch(x){ e = null; } if(e) licMem[k] = e; }
+    if(!e || typeof e.ts !== "number" || !Array.isArray(e.verses)) return null;
+    if(Date.now() - e.ts > LIC_TTL) return null;
+    return e;
+  }
+  function _licWrite(id, b, c, e){
+    const k = _licK(id, b, c); licMem[k] = e;
+    try{ localStorage.setItem(k, JSON.stringify(e)); }catch(x){}   // quota: the in-memory copy still serves this session
+  }
+  function _licSweep(){
+    try{
+      const dead = [];
+      for(let i = 0; i < localStorage.length; i++){
+        const k = localStorage.key(i);
+        if(!k || k.indexOf(LIC_PFX) !== 0) continue;
+        let e = null; try{ e = JSON.parse(localStorage.getItem(k) || "null"); }catch(x){}
+        if(!e || typeof e.ts !== "number" || Date.now() - e.ts > LIC_TTL) dead.push(k);
+      }
+      dead.forEach(k => { try{ localStorage.removeItem(k); }catch(x){} delete licMem[k]; });
+    }catch(x){}
+  }
+  function _licSource(t){
+    const books = []; const maxChap = {};
+    for(let b = 1; b <= 66; b++){ books.push(b); maxChap[b] = LIC_CHAPS[b - 1]; }
+    return {
+      abbr: t.id, name: t.name, kind: "licensed", category: "bibles", licensed: true, providerBibleId: t.providerBibleId, books, maxChap,
+      getVerses: (b, c) => {
+        const e = _licRead(t.id, b, c);
+        return e ? e.verses.map(v => ({ v: v.number, html: _storyEscape(v.text), text: String(v.text) })) : [];
+      },
+    };
+  }
+  // Replace the licensed sources with the church's current list. cfg = { provider, key, translations:[{id,providerBibleId,name,default?}] } or null.
+  // A church default becomes the active translation only for a member who has never picked one (no saved translation).
+  function setLicensed(cfg){
+    const tr = cfg && Array.isArray(cfg.translations) ? cfg.translations.filter(t => t && t.id && t.providerBibleId) : [];
+    const prev = licCfg;
+    licCfg = { provider: cfg ? String(cfg.provider || "") : "", key: cfg ? String(cfg.key || "") : "", translations: tr };
+    let changed = false;
+    for(const a of order.slice()){ if(modules[a] && modules[a].licensed && !tr.some(t => t.id === a)){ if(active === a) active = order.find(x => !(modules[x] && modules[x].licensed)) || null; delete modules[a]; order = order.filter(x => x !== a); changed = true; } }
+    for(const t of tr){
+      if(modules[t.id] && !modules[t.id].licensed) continue;       // never shadow a downloaded module of the same name
+      const had = !!modules[t.id];
+      modules[t.id] = _licSource(t); if(!order.includes(t.id)) order.push(t.id);
+      if(!had) changed = true;
+    }
+    if(licCfg.key !== prev.key){ Object.keys(licState).forEach(k => delete licState[k]); changed = true; }
+    // Which licensed translation opens? The member's OWN last pick (a licensed one is remembered here, since it has no module record);
+    // else, for a member who has never picked any translation, the church default. Once per session: a later list change never yanks the reader.
+    if(!licApplied && !licPicked){
+      let pickId = ""; try{ pickId = localStorage.getItem(LIC_PICK_KEY) || ""; }catch(x){}
+      let picked = false; try{ picked = !!localStorage.getItem(TRANSLATION_KEY); }catch(x){}
+      const def = tr.find(t => t.default);
+      const want = (pickId && modules[pickId] && modules[pickId].licensed) ? pickId : ((!pickId && !picked && def && modules[def.id] && modules[def.id].licensed) ? def.id : "");
+      if(want && tr.length){ licApplied = true; if(active !== want){ active = want; changed = true; } }
+    }
+    _licSweep();
+    if(changed){ licRev++; notify(); }
+  }
+  const isLicensed = (version) => { const s = src(version); return !!(s && s.licensed); };
+  // -> null for a normal Bible; else { state: "ok"|"loading"|"offline"|"unavailable", copyright }
+  function licensedState(version, b, c){
+    const s = src(version); if(!s || !s.licensed) return null;
+    const e = _licRead(s.abbr, b, c);
+    if(e && e.verses.length) return { state: "ok", copyright: String(e.copyright || "") };
+    const st = licState[s.abbr + "|" + b + "|" + c];
+    if(st && st.state !== "loading") return { state: st.state, copyright: "" };
+    return { state: "loading", copyright: "" };
+  }
+  // Start the (async) fetch for one chapter unless it is cached, in flight, or failed a moment ago. Resolves when settled.
+  function _licFetch(s, b, c){
+    const id = s.abbr, sk = id + "|" + b + "|" + c;
+    if(_licRead(id, b, c)) return Promise.resolve();
+    const prev = licState[sk];
+    if(licBusy[sk]) return licBusy[sk];
+    if(prev && prev.state !== "loading" && Date.now() - prev.at < LIC_RETRY) return Promise.resolve();
+    const P = window.BibleProviders && window.BibleProviders.providers && window.BibleProviders.providers[licCfg.provider];
+    if(!P || !licCfg.key){ licState[sk] = { state: "unavailable", at: Date.now() }; licRev++; notify(); return Promise.resolve(); }
+    licState[sk] = { state: "loading", at: Date.now() };
+    licBusy[sk] = Promise.resolve(P.fetchChapter(licCfg.key, s.providerBibleId, b, c)).then(r => {
+      if(r && !r.error && Array.isArray(r.verses) && r.verses.length){
+        _licWrite(id, b, c, { ts: Date.now(), verses: r.verses, copyright: String(r.copyright || "") });
+        delete licState[sk];
+      }else{
+        licState[sk] = { state: (r && r.error === "network") ? "offline" : "unavailable", at: Date.now() };
+      }
+    }, () => { licState[sk] = { state: "offline", at: Date.now() }; }).then(() => { delete licBusy[sk]; licRev++; notify(); });
+    return licBusy[sk];
+  }
+  // The reader calls this when a chapter opens: this chapter first, then the next and previous within the book (background).
+  function licensedEnsure(version, b, c){
+    const s = src(version); if(!s || !s.licensed) return Promise.resolve();
+    const main = _licFetch(s, b, c);
+    const mc = s.maxChap[b] || 1;
+    if(c < mc) main.then(() => _licFetch(s, b, c + 1));
+    if(c > 1) main.then(() => _licFetch(s, b, c - 1));
+    return main;
+  }
+
   window.Bible = {
     BOOK_NAMES, bookName, bookAbbr, bookGroup, bookNum, parseRef,
     parseVerse, lex,
@@ -2353,8 +2472,9 @@ window.safeImgUrl = function (v) {
     // read?" must not answer by comparing names: names are unique per category, not across the phone, and
     // a record written by an older build can carry a name no loaded module has.
     get activeUrl(){ return (active && urlOf[urlKey("bibles", active)]) || null; },
-    setActive(v){ if(modules[v]){ active = v; _saveTranslation(v); notify(); } },   // a member's pick: the only writer of active that saves it
+    setActive(v){ if(modules[v]){ active = v; licPicked = true; _saveTranslation(v); try{ if(modules[v].licensed) localStorage.setItem(LIC_PICK_KEY, v); else localStorage.removeItem(LIC_PICK_KEY); }catch(e){} notify(); } },   // a member's pick: the only writer of active that saves it
     versions, books, maxChapter, getVerses, firstChapter, passageFor, getCommentary, commentaryList, getCrossRefs, crossrefLicense, crossrefList, getOriginal, originalList, hasOriginal, getDefinition, defineText, worddefsLicense, worddefsState, retryWorddefs, bookMeta, defaultLoc, step, refLabel, refKey, storyRefs, storyTitle, storyImage, search, searchDict,
+    setLicensed, licensedEnsure, licensedState, isLicensed, get licensedRev(){ return licRev; },
     _error: null
   };
 

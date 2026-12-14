@@ -1719,6 +1719,15 @@ function App() {
     if (!np || !(window.Fellowship && window.Fellowship.subscribeChurchEvents)) return;
     return window.Fellowship.subscribeChurchEvents(np, x => { setChurchEvents(x); lsSet('trinityone.serv.events.' + np, x); });
   }, [activeChurch, churches, connTick, lazyReady]);
+  // The church's LICENSED Bibles (NLT, NIV, ... through the church's own API key). The key goes straight into the engine and is never put in
+  // React state or localStorage; leaving the church (or removing the list) takes the licensed translations out of the reader again.
+  useAE(() => {
+    if (!lazyReady) return;
+    const np = (churches.find(c => c.id === activeChurch) || {}).npub;
+    if (!np || !window.Fellowship || !window.Fellowship.subscribeChurchBibleApi || !Bible.setLicensed) { if (Bible.setLicensed) Bible.setLicensed(null); return; }
+    const un = window.Fellowship.subscribeChurchBibleApi(np, cfg => Bible.setLicensed(cfg));
+    return () => { try { un && un(); } catch {} };
+  }, [activeChurch, churches, connTick, lazyReady]);
   // the church's published rota/rosters/services — lets a member see who else is on the team that
   // day, who they can ask to swap, and a month view of services + events.
   const [churchRotas, setChurchRotas] = useA([]);
