@@ -1,10 +1,11 @@
 // A DISMISSED DM CARD STAYS GONE AFTER THE APP IS REOPENED, until that person messages AGAIN.
 // Run: node --test scripts/a-dismissed-dm-card-stays-gone-after-reopen.test.mjs
 //
-// THE BUG: the X on a Messages-preview card stored thread.lastTs (the newest created_at streamed in SO FAR).
-// The DM inbox has no persisted cache and is rebuilt live from relays on every open, so on reopen a later-arriving
-// OLDER message raised lastTs above the stored value and the card came back with nothing new sent.
-// THE FIX: store the wall-clock second of the tap; a message sent by you (preview 'You: ') never resurrects it.
+// THE BUG: dismissed cards reappeared on app reopen / church switch. The original fix (a373a456) stored the
+// wall-clock second of the tap, but clock skew between sender and receiver still let a message whose created_at
+// was ahead of the receiver's Date.now() resurrect the card.
+// THE FIX: store the event ID (thread.cid) of the newest message. The card stays dismissed as long as the
+// newest message hasn't changed. For threads without cid (old kind-4), store max(now, lastTs+1).
 //
 // Drives the REAL ChatScreen (app/screens-chat.jsx) through render-jsx-screen.mjs and reads the rendered tree.
 // Reds if the `.filter(t => !isDmDismissed(t))` at the point of use is removed, or the old store is restored.
@@ -60,8 +61,8 @@ function setup() {
   return { render };
 }
 const ADA = pk('ada'), BEN = pk('ben');
-const adaRow = (lastTs, preview) => ({ peer: ADA, lastTs, preview });
-const benRow = () => ({ peer: BEN, lastTs: NOW - 500, preview: 'Ben says hi' });
+const adaRow = (lastTs, preview, cid) => ({ peer: ADA, lastTs, preview, cid });
+const benRow = () => ({ peer: BEN, lastTs: NOW - 500, preview: 'Ben says hi', cid: 'ben_cid_1' });
 const has = (tree, t) => texts(tree).some(x => x.includes(t));
 const tap = (tree, preview) => {
   const card = find(tree, n => n.props && n.props.onClick && n.type === 'div' && texts(n).some(x => x.includes(preview)));
@@ -75,7 +76,7 @@ test('CONTROL: an undismissed card renders (a green here means the screen draws 
   Date.now = () => NOW * 1000;
   try {
     const { render } = setup();
-    const t = render([adaRow(NOW - 1000, 'Ada: older'), benRow()]);
+    const t = render([adaRow(NOW - 1000, 'Ada: older', 'ada_cid_1'), benRow()]);
     assert.ok(has(t, 'Ada: older') && has(t, 'Ben says hi'));
   } finally { Date.now = realNow; }
 });
@@ -84,9 +85,9 @@ test('dismiss then quiescent reopen: the card is gone, an untouched neighbour st
   Date.now = () => NOW * 1000;
   try {
     const { render } = setup();
-    const t = render([adaRow(NOW - 1000, 'Ada: older'), benRow()]);
+    const t = render([adaRow(NOW - 1000, 'Ada: older', 'ada_cid_1'), benRow()]);
     tap(t, 'Ada: older');
-    const re = render([adaRow(NOW - 1000, 'Ada: older'), benRow()]);
+    const re = render([adaRow(NOW - 1000, 'Ada: older', 'ada_cid_1'), benRow()]);
     assert.ok(!has(re, 'Ada: older'), 'dismissed card came back on reopen');
     assert.ok(has(re, 'Ben says hi'), 'the other person\'s card vanished');
   } finally { Date.now = realNow; }
@@ -96,11 +97,12 @@ test('HEADLINE: dismiss on a partial inbox, reopen when a late-arriving older me
   const { render } = setup();
   try {
     Date.now = () => NOW * 1000;
-    const t = render([adaRow(NOW - 5000, 'Ada: partial')]);
+    const t = render([adaRow(NOW - 5000, 'Ada: partial', 'ada_cid_1')]);
     tap(t, 'Ada: partial');
     // reopen: the true newest (NOW-2000) existed before the tap but streamed in late -> newer than the old lastTs
+    // cid is UNCHANGED — same message, same event ID — so the cid match keeps it dismissed
     Date.now = () => (NOW + 3600) * 1000;
-    const re = render([adaRow(NOW - 2000, 'Ada: late-delivered')]);
+    const re = render([adaRow(NOW - 2000, 'Ada: late-delivered', 'ada_cid_1')]);
     assert.ok(!has(re, 'Ada: late-delivered'), 'card resurrected with no new message sent');
   } finally { Date.now = realNow; }
 });
@@ -109,9 +111,9 @@ test('a genuinely newer INBOUND message after the tap brings the card back', () 
   const { render } = setup();
   try {
     Date.now = () => NOW * 1000;
-    const t = render([adaRow(NOW - 1000, 'Ada: old')]);
+    const t = render([adaRow(NOW - 1000, 'Ada: old', 'ada_cid_1')]);
     tap(t, 'Ada: old');
-    const re = render([adaRow(NOW + 60, 'Ada: are you there?')]);
+    const re = render([adaRow(NOW + 60, 'Ada: are you there?', 'ada_cid_2')]);
     assert.ok(has(re, 'Ada: are you there?'), 'a new message from them did not resurface the card');
   } finally { Date.now = realNow; }
 });
@@ -120,9 +122,39 @@ test('a message YOU send afterwards (preview begins "You: ") does not bring the 
   const { render } = setup();
   try {
     Date.now = () => NOW * 1000;
-    const t = render([adaRow(NOW - 1000, 'Ada: old')]);
+    const t = render([adaRow(NOW - 1000, 'Ada: old', 'ada_cid_1')]);
     tap(t, 'Ada: old');
-    const re = render([adaRow(NOW + 60, 'You: sent from my other phone')]);
+    const re = render([adaRow(NOW + 60, 'You: sent from my other phone', 'ada_cid_2')]);
     assert.ok(!has(re, 'sent from my other phone'), 'own later message resurfaced the dismissed card');
+  } finally { Date.now = realNow; }
+});
+
+// ── clock-skew tests (the cid fix) ──
+
+test('CLOCK SKEW: sender clock 10s ahead — dismissed card stays gone on reopen (cid path)', () => {
+  const { render } = setup();
+  try {
+    // Sender's created_at is 10s AHEAD of my wall clock — the scenario that broke the old code
+    Date.now = () => NOW * 1000;
+    const senderTs = NOW + 10;
+    const t = render([adaRow(senderTs, 'Ada: from the future', 'ada_cid_future')]);
+    tap(t, 'Ada: from the future');
+    // Reopen: same message replays with the same cid and the same ahead-of-clock lastTs
+    const re = render([adaRow(senderTs, 'Ada: from the future', 'ada_cid_future')]);
+    assert.ok(!has(re, 'Ada: from the future'), 'clock-skew resurrected a dismissed card (cid path)');
+  } finally { Date.now = realNow; }
+});
+
+test('CLOCK SKEW: sender clock 10s ahead — dismissed card stays gone on reopen (timestamp fallback, no cid)', () => {
+  const { render } = setup();
+  try {
+    // Kind-4 thread without cid — falls to max(now, lastTs+1) timestamp
+    Date.now = () => NOW * 1000;
+    const senderTs = NOW + 10;
+    const t = render([adaRow(senderTs, 'Ada: from the future')]);  // no cid
+    tap(t, 'Ada: from the future');
+    // Reopen: same ahead-of-clock lastTs, still no cid
+    const re = render([adaRow(senderTs, 'Ada: from the future')]);
+    assert.ok(!has(re, 'Ada: from the future'), 'clock-skew resurrected a dismissed card (timestamp fallback)');
   } finally { Date.now = realNow; }
 });
