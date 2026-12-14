@@ -30,6 +30,7 @@ const BUNDLES = [
   ['build-steward.sh',      'vendor/steward.js'],
   ['build-steward-meals.sh', 'vendor/steward-meals.js'],
   ['build-steward-manna.sh', 'vendor/steward-manna.js'],
+  ['build-bible-providers.sh', 'vendor/bible-providers.js'],
   ['build-finance.sh',      'vendor/finance-ledger.js'],
   ['build-wallet.sh',       'vendor/wallet.js'],
 ];

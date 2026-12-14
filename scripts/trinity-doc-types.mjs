@@ -210,6 +210,8 @@ export const DOC_TYPES = Object.freeze({
 
   // ── care / meal trains ───────────────────────────────────────────────────────────────────────────────
   'trinityone/meals-settings': { write: 'steward',  read: 'members', scope: 'author' },
+  'trinityone/bible-api':     { write: 'steward',   read: 'members', scope: 'author', gatedBy: "authed === cp || stewardCan(authed, cp, 'any') || careAdmin(authed, cp)", note: 'licensed Bible translations the church offers {provider, translations[]}; CLEARTEXT, bare singleton per church. Writes: church key / content steward; reads: default-deny member rule' },
+  'trinityone/bible-api-key': { write: 'steward',   read: 'members', scope: 'author', gatedBy: "authed === cp || stewardCan(authed, cp, 'any') || careAdmin(authed, cp)", note: 'the church\'s own API.Bible key {provider, key}, SEALED under the church NAME key (fellowship CHURCH_SEALED_PFXS). Bare singleton per church' },
   'trinityone/care:':         { write: 'mixed',     read: 'members', scope: 'tag',    note: 'church/steward/care-admin, or any member when openedBy=member' },
   'trinityone/careslot:':     { write: 'member',    read: 'members', scope: 'tag' },
   'trinityone/careskip:':     { write: 'recipient', read: 'members', scope: 'tag',    note: 'RECIPIENT-only, enforced by a sealed token' },
@@ -587,6 +589,8 @@ export const D = Object.freeze({
   STEWARDREQ:     k('trinityone/stewardreq:'),
   STEWARDREVOKE:  k('trinityone/stewardrevoke:'),
   MEALS_SETTINGS: k('trinityone/meals-settings'),
+  BIBLE_API:      k('trinityone/bible-api'),
+  BIBLE_API_KEY:  k('trinityone/bible-api-key'),
   ROTA_SETTINGS:  k('trinityone/rota-settings'),
   VERSE_PROMPT:   k('trinityone/verse-prompt'),
   NEED:           k('trinityone/care:'),

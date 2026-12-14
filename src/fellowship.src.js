@@ -3521,7 +3521,10 @@ const CHURCH_SEALED_PFXS = ['trinityone/event:', 'trinityone/service:', 'trinity
   // Without this a member whose name key lands AFTER the document stays on "locked" until the app restarts.
   'trinityone/netkeyc:',
   // planning: is sealed under the same name key (steward.src.js publishPlanningDoc) — a late key must re-open it too.
-  'trinityone/planning:'];
+  'trinityone/planning:',
+  // bible-api-key: the church's licensed-Bible API key (steward.src.js publishBibleApi), sealed under this same name key. The
+  // translation LIST (trinityone/bible-api) is cleartext and deliberately NOT here. A late name key must re-open the key too.
+  'trinityone/bible-api-key'];
 
 // Re-open every sealed CALENDAR document already buffered for a church, once its name key is usable.
 //

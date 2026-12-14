@@ -154,6 +154,11 @@ const PLAN_D = 'trinityone/plan:';
 const DEVO_D = 'trinityone/devotional:';
 const PLANNING_D = 'trinityone/planning:';   // a steward-authored planning document; optionally tagged to one group
 const VERSE_PROMPT_D = 'trinityone/verse-prompt';
+// LICENSED BIBLE TRANSLATIONS (church-owned API key). The translation LIST is cleartext (which Bibles a church offers is not
+// secret); the API KEY is a separate document sealed under the church NAME key (_sealChurchDoc), so any admitted member can
+// read it and nobody else can. Member side: CHURCH_SEALED_PFXS in fellowship.src.js carries the key doc's d-tag.
+const BIBLE_API_D = 'trinityone/bible-api';
+const BIBLE_API_KEY_D = 'trinityone/bible-api-key';
 const ROSTER_D = 'trinityone/roster:';      // per-team roles + people (church)
 const SERVICE_D = 'trinityone/service:';    // a dated gathering (church)
 const RUNSHEET_D = 'trinityone/runsheet:';  // a service's order-of-service + songs (church) — d=runsheet:<serviceId>
@@ -10025,6 +10030,7 @@ const STEWARD_CARRY = Object.freeze({
     'trinityone/pinsermon:', 'trinityone/sermon:', 'trinityone/event:', 'trinityone/pin:', 'trinityone/hidden:',
     'trinityone/nophoto:', 'trinityone/joinpolicy:', 'trinityone/reseat:', 'trinityone/careteam:',
     'trinityone/meals-settings', 'trinityone/carereqstatus:', 'trinityone/planning:',
+    'trinityone/bible-api', 'trinityone/bible-api-key',
   ]),
   // carried with the skip part RE-MADE under the church (owner answer g): a need's skip secret is sealed to its AUTHOR,
   // so a verbatim church copy would break the recipient's "I don't need help that day". Days already marked are forgotten.
@@ -10046,7 +10052,7 @@ const STEWARD_CARRY = Object.freeze({
 });
 // d-tags with no id or church suffix: the SAME string in every church, so another church's own (untagged) copy is
 // not a copy of this one's
-const _CARRY_BARE = ['trinityone/rota-settings', 'trinityone/verse-prompt', 'trinityone/meals-settings', 'trinityone/msgtags'];
+const _CARRY_BARE = ['trinityone/rota-settings', 'trinityone/verse-prompt', 'trinityone/meals-settings', 'trinityone/msgtags', 'trinityone/bible-api', 'trinityone/bible-api-key'];
 const STEWARD_CARRY_LIMIT_MS = 20000;   // owner answer (a): a SHORT limit, then the removal goes ahead regardless
 const _CARRY_WORDS = {
   'trinityone/group:': 'a group', 'trinityone/category:': 'a group category', 'trinityone/plan:': 'a reading plan',
@@ -10058,7 +10064,7 @@ const _CARRY_WORDS = {
   'trinityone/pin:': 'a pinned message', 'trinityone/hidden:': 'a hidden message', 'trinityone/nophoto:': 'a photo setting',
   'trinityone/joinpolicy:': 'the joining setting', 'trinityone/reseat:': 'a reconnected member',
   'trinityone/careteam:': 'the care team', 'trinityone/meals-settings': 'the meals setting',
-  'trinityone/carereqstatus:': 'a help request', 'trinityone/care:': 'a care need'
+  'trinityone/carereqstatus:': 'a help request', 'trinityone/bible-api': 'the licensed Bible list', 'trinityone/bible-api-key': 'the licensed Bible key', 'trinityone/care:': 'a care need'
 };
 function _carryPrefix(d, list) { for (const p of list) if (d === p || d.startsWith(p)) return p; return ''; }
 function _carryLabel(d, content) {
@@ -16947,6 +16953,61 @@ window.Steward = {
     return this._subAddr(PLANNING_D, (c, id) => ({ id, groupId: c.groupId || '', title: c.title || '', subtitle: c.subtitle || '', text: c.text || '', draft: !!c.draft, created: c.created || 0 }),
       (arr) => onDocs(arr.slice().sort((a, b) => (b.created || b.ts || 0) - (a.created || a.ts || 0))),
       (id) => ({ id, groupId: '', title: '', subtitle: '', text: '' }));
+  },
+  // Licensed translations. cfg = { provider, key, translations: [{ id, providerBibleId, name, abbreviation?, default? }] }.
+  // Publishes the sealed KEY first, then the cleartext LIST, so a half-failure never shows members a list with no key behind it.
+  // Returns { provider, translations, ts } or null (NOT SAVED; Steward.lastSaveFailure says why: 'nokey' = name key not yet here).
+  // CALLERS (rule 2): app/stew-dashboard.jsx DashLicensedBibles only.
+  async publishBibleApi(cfg) {
+    _lastSaveFail = '';
+    if (!sk || !cfg) return null;
+    const provider = String(cfg.provider || '').slice(0, 40);
+    const key = String(cfg.key || '').trim().slice(0, 200);
+    const tr = (Array.isArray(cfg.translations) ? cfg.translations : []).filter(t => t && t.id && t.providerBibleId).slice(0, 60).map(t => {
+      const o = { id: String(t.id).slice(0, 40), providerBibleId: String(t.providerBibleId).slice(0, 80), name: String(t.name || t.id).slice(0, 120) };
+      if (t.abbreviation) o.abbreviation = String(t.abbreviation).slice(0, 20);
+      if (t.default) o.default = true;
+      return o;
+    });
+    if (!provider || !key || !tr.length) return null;
+    if (!tr.some(t => t.default)) tr[0].default = true;          // exactly one default, always
+    else { let seen = false; for (const t of tr) { if (t.default) { if (seen) delete t.default; seen = true; } } }
+    if (_addrLocked(BIBLE_API_KEY_D)) return _saveFailed('locked');
+    const sealed = await _sealChurchDocReady({ provider, key });
+    if (sealed == null) return _saveFailed('nokey');           // never in the clear
+    const po = {};
+    const okKey = await publish(feChurch({ kind: 30078, created_at: now(), tags: [['d', BIBLE_API_KEY_D], ['t', NET]], content: sealed }), po);
+    if (!okKey) return _saveFailed(/newer version/i.test(po.reason || '') ? 'clash' : 'relay');
+    const okList = await publish(feChurch({ kind: 30078, created_at: now(), tags: [['d', BIBLE_API_D], ['t', NET]], content: JSON.stringify({ provider, translations: tr }) }), po);
+    if (!okList) return _saveFailed(/newer version/i.test(po.reason || '') ? 'clash' : 'relay');
+    return { provider, translations: tr, ts: now() };
+  },
+  // Remove the integration: tombstone BOTH documents. Resolves true only when both went out.
+  async removeBibleApi() {
+    if (!sk) return false;
+    const a = await publish(feChurch({ kind: 30078, created_at: now(), tags: [['d', BIBLE_API_D], ['t', NET], ['deleted', '1']], content: '' }));
+    const b = await publish(feChurch({ kind: 30078, created_at: now(), tags: [['d', BIBLE_API_KEY_D], ['t', NET], ['deleted', '1']], content: '' }));
+    return !!(a && b);
+  },
+  // What the church has saved: cb({ provider, translations, hasKey, ts }) or cb(null). Newest copy of each document wins,
+  // withdrawals included. The key itself is NEVER passed to the UI; only whether one is held.
+  subscribeBibleApi(cb) {
+    const newest = {}; let list = null, hasKey = false;
+    const emit = () => cb(list ? { provider: list.provider, translations: list.translations, hasKey, ts: list.ts } : null);
+    const sub = pool.subscribeMany(relays(), [{ kinds: [30078], authors: [pub], '#d': [BIBLE_API_D, BIBLE_API_KEY_D] }, { kinds: [30078], '#church': [pub], '#d': [BIBLE_API_D, BIBLE_API_KEY_D] }], {
+      onevent(e) {
+        const d = (e.tags.find(t => t[0] === 'd') || [])[1] || '';
+        const n = newest[d];
+        if (n && (n.ts > e.created_at || (n.ts === e.created_at && String(n.id || '') <= String(e.id || '')))) return;
+        newest[d] = { ts: e.created_at, id: e.id };
+        const gone = e.tags.some(t => t[0] === 'deleted') || !e.content;
+        if (d === BIBLE_API_KEY_D) { hasKey = !gone && !!_openChurchDoc(e.content); }
+        else { list = null; if (!gone) { try { const j = JSON.parse(e.content); if (j && Array.isArray(j.translations)) list = { provider: j.provider || '', translations: j.translations, ts: e.created_at }; } catch {} } }
+        emit();
+      },
+      oneose() { emit(); },
+    });
+    return () => { try { sub.close(); } catch {} };
   },
   publishVersePrompt(ref, note, schedule) {
     if (!sk) return Promise.resolve(null);
