@@ -157,7 +157,7 @@ function threadHarness({ deleted = () => false } = {}) {
     _dmIdxNote: () => ({}), _dmDeletedHas: deleted, _wrapSenderAllowed: async () => true,
   };
   F._dmSeen = () => {};
-  const sub = lift(fnSrc(BUNDLE, 'subscribeThread(peerPub, onMsg) {', 'subscribeThread'), sc);
+  const sub = lift(fnSrc(BUNDLE, 'subscribeThread(peerPub, onMsg, onEose) {', 'subscribeThread'), sc);
   sub(PEER, (m) => out.push(m));
   const k4 = (id, from, to, body, ts, cid) => ({ id, kind: 4, pubkey: from, created_at: ts, content: body, tags: [['p', to], ...(cid ? [['cid', cid]] : [])] });
   const deliver = async (e) => { await handlers[0].onevent(e); await new Promise(r => setTimeout(r, 5)); };

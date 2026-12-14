@@ -210,7 +210,7 @@ function phone({ relays, canonical, pins, activeChurch, followed, netdoc, who, r
   const methods = [
     fnBody(src, 'async sendDM(peerPub, content, replyTo, meta) {', 'sendDM'),
     fnBody(src, 'async reactDM(peerPub, msgId, emoji) {', 'reactDM'),
-    fnBody(src, 'subscribeThread(peerPub, onMsg) {', 'subscribeThread'),
+    fnBody(src, 'subscribeThread(peerPub, onMsg, onEose) {', 'subscribeThread'),
     fnBody(src, 'subscribeDMs(onConvos) {', 'subscribeDMs'),
   ].join(',\n');
   const scope = scopeOf({
@@ -295,7 +295,7 @@ test('point of use: sendDM / reactDM / the outbox use the DM relay sets, never t
   const fl = fnBody(FELLOW, 'async function _outboxFlush', '_outboxFlush');
   assert.equal(fl.split('_publishBounded(_outboxRelays(item), item.evt)').length - 1, 1);
   assert.equal(fl.split('window.Fellowship.relays').length - 1, 0, 'the flush still falls back to the whole list');
-  for (const [n, a] of [['subscribeThread', 'subscribeThread(peerPub, onMsg) {'], ['subscribeDMs', 'subscribeDMs(onConvos) {']]) {
+  for (const [n, a] of [['subscribeThread', 'subscribeThread(peerPub, onMsg, onEose) {'], ['subscribeDMs', 'subscribeDMs(onConvos) {']]) {
     const f = fnBody(FELLOW, a, n);
     assert.equal(f.split('pool.subscribeMany(dmReadRelays(),').length - 1, 1, n + ' does not read over dmReadRelays()');
     assert.equal(f.split('window.Fellowship.relays').length - 1, 0, n + ' still names the whole candidate list');

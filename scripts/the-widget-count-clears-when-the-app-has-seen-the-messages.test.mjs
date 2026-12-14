@@ -159,7 +159,7 @@ test('POINT OF USE in the shipped bundle: each SaveNow persist path calls the sh
 // ── the DM ingest chokepoints reach the writer through window.Fellowship._dmSeen (the _dmUnwrap pattern;
 // the call sites guard on the property, so the WIRING below is load-bearing and pinned here) ──────────────
 test('POINT OF USE: the SHIPPED subscribeThread calls window.Fellowship._dmSeen for an incoming DM, never for my own', async () => {
-  const sub = fnBody(BUNDLE, 'subscribeThread(peerPub, onMsg) {', 'subscribeThread');
+  const sub = fnBody(BUNDLE, 'subscribeThread(peerPub, onMsg, onEose) {', 'subscribeThread');
   const ME = 'a'.repeat(64), PEER = 'b'.repeat(64);
   let handler;
   const pool = { subscribeMany: (_u, _f, h) => { handler = h.onevent; return { close() {} }; } };

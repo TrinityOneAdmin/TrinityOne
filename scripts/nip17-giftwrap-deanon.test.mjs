@@ -193,7 +193,7 @@ function phone(who, { auth = true, needAuth = true, relays = [WS_URL], store = n
   F._dmUnwrap = lift(fnSrc('_dmUnwrap(body) {', '_dmUnwrap'), sc);
   F.sendDM = lift(fnSrc('async sendDM(peerPub, content, replyTo, meta) {', 'sendDM'), sc);
   F.outboxForPeer = lift(fnSrc('outboxForPeer(peerPub) {', 'outboxForPeer'), sc); F.outboxCount = lift(fnSrc('outboxCount() {', 'outboxCount'), sc); F.dropQueued = lift(fnSrc('dropQueued(id) {', 'dropQueued'), sc);
-  F.subscribeThread = lift(fnSrc('subscribeThread(peerPub, onMsg) {', 'subscribeThread'), sc);
+  F.subscribeThread = lift(fnSrc('subscribeThread(peerPub, onMsg, onEose) {', 'subscribeThread'), sc);
   F.reactDM = lift(fnSrc('async reactDM(peerPub, msgId, emoji) {', 'reactDM'), sc); F.deleteOwnDM = lift(fnSrc('async deleteOwnDM(peerPub, msgId) {', 'deleteOwnDM'), sc);
   F.subscribeDMs = lift(fnSrc('subscribeDMs(onConvos) {', 'subscribeDMs'), sc);
   return { sc, F, close() { for (const e of socks.values()) try { e.ws.close(); } catch {} } };

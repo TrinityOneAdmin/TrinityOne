@@ -187,7 +187,7 @@ test('an open room re-subscribes on reconnect, without blinking itself empty', (
   const roomEnd = CHAT.indexOf('\n}\n', roomAt);
   assert.ok(roomEnd > roomAt + 20000, 'ChatRoom slice is suspiciously short (' + (roomEnd - roomAt) + ' chars) - it must reach the real end of the function');
   const room = stripComments(CHAT.slice(roomAt, roomEnd + 2));
-  const at = room.indexOf('window.Fellowship.subscribeGroup(group.id, add)');
+  const at = room.indexOf('window.Fellowship.subscribeGroup(group.id, add,');
   assert.notEqual(at, -1, 'the room subscription is gone — re-anchor this test');
   assert.match(room.slice(at), /\}, \[group, ctx\.connTick\]/,
     'a room left open across a signal drop goes permanently deaf — it recovers only if the member closes and reopens it');

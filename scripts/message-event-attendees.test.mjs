@@ -291,7 +291,7 @@ test('B6 CONSOLE: a refused group post (publishPost -> null) shows a NOT-posted 
 
 // ── 3. MEMBER ────────────────────────────────────────────────────────────────────────────────────────────
 const ME = 'a'.repeat(64), CHURCH = 'c'.repeat(64);
-const subSrc = fnBody(FEL, 'subscribeThread(peerPub, onMsg) {', 'subscribeThread');
+const subSrc = fnBody(FEL, 'subscribeThread(peerPub, onMsg, onEose) {', 'subscribeThread');
 function memberThread(bodies, churchEvents = []) {
   // The REAL subscribeThread + REAL _dmUnwrap: each body is what the church's sendDM put inside the ciphertext.
   let handler;

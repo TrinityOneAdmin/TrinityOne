@@ -263,7 +263,7 @@ function phone({ relays, canonical, pins, activeChurch, followed, netdoc, who, r
     fnBody(src, 'leaveQueued(npubOrHex) {', 'leaveQueued'),
     fnBody(src, 'outboxCount() {', 'outboxCount'),
     fnBody(src, 'async setProfile(meta) {', 'setProfile'),
-    fnBody(src, 'subscribeThread(peerPub, onMsg) {', 'subscribeThread'),
+    fnBody(src, 'subscribeThread(peerPub, onMsg, onEose) {', 'subscribeThread'),
     fnBody(src, 'subscribeDMs(onConvos) {', 'subscribeDMs'),
   ].join(',\n');
   const scope = scopeOf({

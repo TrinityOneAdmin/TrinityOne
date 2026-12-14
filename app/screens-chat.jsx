@@ -3326,6 +3326,7 @@ function DMThread({ peer, open, onClose, ctx, docked }) {
     return FS.subscribeThread(peer, (m) => setMsgs(prev => {
       const i = prev.findIndex(x => x.id === m.id);
       if (i === -1) {
+        if (!m._realTs) m._realTs = m.ts;
         if (dmEose && prev.length && (m.ts || 0) < (prev[prev.length - 1].ts || 0)) m.ts = (prev[prev.length - 1].ts || 0) + 1;
         return [...prev, m].sort((a, b) => (a.ts || 0) - (b.ts || 0));
       }
@@ -3497,7 +3498,7 @@ function DMThread({ peer, open, onClose, ctx, docked }) {
                 safe now, but the member is told they went. Mirrors the group bubble's footer above; the two
                 should be read together and changed together. Owner's decision, 2026-08-26: "queue and retry,
                 but show it." */}
-            {!m._pending && !m._failed ? <span style={{ fontSize: 12, color: 'var(--ink-2)', margin: '3px 4px 0' }}>{fmtClock(m.ts)}{m.edited ? ' · edited' : ''}</span> : null}
+            {!m._pending && !m._failed ? <span style={{ fontSize: 12, color: 'var(--ink-2)', margin: '3px 4px 0' }}>{fmtClock(m._realTs || m.ts)}{m.edited ? ' · edited' : ''}</span> : null}
             {m.mine && (m._failed || m._pending) ? (m._failed ? (
               <span style={{ fontSize: 11, color: 'var(--clay-ink)', margin: '3px 4px 0', display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 {/* A message the relay REFUSED BY POLICY will never be accepted, so it says so — in the words

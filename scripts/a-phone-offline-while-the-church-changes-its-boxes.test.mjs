@@ -237,7 +237,7 @@ function phone({ relays, canonical, pins, activeChurch, followed, netdoc, who, r
     fnBody(src, 'async reactDM(peerPub, msgId, emoji) {', 'reactDM'),
     fnBody(src, 'async publishMessage(groupId, content, extraTags = [], opts = {}) {', 'publishMessage'),
     fnBody(src, 'async leaveMembership(npubOrHex) {', 'leaveMembership'),
-    fnBody(src, 'subscribeThread(peerPub, onMsg) {', 'subscribeThread'),
+    fnBody(src, 'subscribeThread(peerPub, onMsg, onEose) {', 'subscribeThread'),
     fnBody(src, 'subscribeDMs(onConvos) {', 'subscribeDMs'),
   ].join(',\n');
   const scope = scopeOf({
