@@ -8540,7 +8540,7 @@ function DashLicensedBibles() {
   cards.forEach(function(c) {
     if (c.provId === '_other') { if (c.otherName) allRequests.push({ name: c.otherName, detail: c.otherDetail || '' }); return; }
     (c.list || []).filter(function(t) { return c.picked[t.providerBibleId]; }).forEach(function(t) {
-      allChosen.push({ id: t.id, providerBibleId: t.providerBibleId, name: t.name, abbreviation: t.abbreviation, provider: c.provId, key: c.key });
+      allChosen.push({ id: t.id, providerBibleId: t.providerBibleId, name: t.name, abbreviation: t.abbreviation, provider: c.provId, key: (c.key || '').trim() });
     });
   });
   var effDef = defId && allChosen.some(function(t) { return t.providerBibleId === defId; }) ? defId : (allChosen[0] ? allChosen[0].providerBibleId : '');

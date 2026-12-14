@@ -2397,6 +2397,7 @@ window.safeImgUrl = function (v) {
     const tr = cfg && Array.isArray(cfg.translations) ? cfg.translations.filter(t => t && t.id && t.providerBibleId) : [];
     const prev = licCfg;
     const keys = (cfg && cfg.keys && typeof cfg.keys === "object") ? cfg.keys : (cfg && cfg.provider && cfg.key ? { [cfg.provider]: cfg.key } : {});
+    if(cfg && cfg.provider && typeof cfg.provider === "string"){ for(const t of tr) if(!t.provider) t.provider = cfg.provider; }
     licCfg = { keys, translations: tr };
     let changed = false;
     for(const a of order.slice()){ if(modules[a] && modules[a].licensed && !tr.some(t => t.id === a)){ if(active === a) active = order.find(x => !(modules[x] && modules[x].licensed)) || null; delete modules[a]; order = order.filter(x => x !== a); changed = true; } }

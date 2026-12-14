@@ -210,11 +210,11 @@ test('L11 — the member subscription: list in the clear + sealed key, key withh
   const listDoc = { id: '', ...mapper({ provider: 'api-bible', translations: [{ id: 'NLT', providerBibleId: 'b', name: 'N', default: true }, { id: '', providerBibleId: 'x' }] }, '') };
   const keyDoc = { id: '-key', ...mapper({ provider: 'api-bible', key: 'K' }, '-key') };
   docsCb([listDoc, keyDoc]);
-  assert.deepEqual(plain(got[0]), { provider: 'api-bible', translations: [{ id: 'NLT', providerBibleId: 'b', name: 'N', abbreviation: '', default: true }], key: 'K' });
+  assert.deepEqual(plain(got[0]), { translations: [{ id: 'NLT', providerBibleId: 'b', name: 'N', abbreviation: '', default: true, provider: 'api-bible' }], keys: { 'api-bible': 'K' } });
   docsCb([listDoc, { id: '-key', ...mapper({ provider: 'dbp', key: 'K' }, '-key') }]);
-  assert.equal(got[1].key, '', 'a key for another provider was used');
+  assert.equal(got[1].keys['api-bible'] || '', '', 'a key for another provider was used');
   docsCb([listDoc, { id: '-key', _locked: true }]);
-  assert.equal(got[2].key, '', 'a locked key produced a key');
+  assert.deepEqual(got[2].keys, {}, 'a locked key produced a key');
   docsCb([{ id: '-key', ...mapper({ provider: 'api-bible', key: 'K' }, '-key') }]);
   assert.equal(got[3], null, 'a key with no list produced a church config');
   docsCb([{ id: '-other', ...mapper({ x: 1 }, '-other') }]);

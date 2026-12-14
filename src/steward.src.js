@@ -17003,7 +17003,7 @@ window.Steward = {
   // withdrawals included. The key itself is NEVER passed to the UI; only whether one is held.
   subscribeBibleApi(cb) {
     const newest = {}; let list = null, hasKey = false;
-    const emit = () => cb(list ? { provider: list.provider, translations: list.translations, hasKey, ts: list.ts } : null);
+    const emit = () => cb(list ? { provider: list.provider, translations: list.translations, requests: list.requests, hasKey, ts: list.ts } : null);
     const sub = pool.subscribeMany(relays(), [{ kinds: [30078], authors: [pub], '#d': [BIBLE_API_D, BIBLE_API_KEY_D] }, { kinds: [30078], '#church': [pub], '#d': [BIBLE_API_D, BIBLE_API_KEY_D] }], {
       onevent(e) {
         const d = (e.tags.find(t => t[0] === 'd') || [])[1] || '';
@@ -17012,7 +17012,7 @@ window.Steward = {
         newest[d] = { ts: e.created_at, id: e.id };
         const gone = e.tags.some(t => t[0] === 'deleted') || !e.content;
         if (d === BIBLE_API_KEY_D) { hasKey = !gone && !!_openChurchDoc(e.content); }
-        else { list = null; if (!gone) { try { const j = JSON.parse(e.content); if (j && Array.isArray(j.translations)) list = { provider: j.provider || '', translations: j.translations, ts: e.created_at }; } catch {} } }
+        else { list = null; if (!gone) { try { const j = JSON.parse(e.content); if (j && Array.isArray(j.translations)) list = { provider: j.provider || '', translations: j.translations, requests: Array.isArray(j.requests) ? j.requests : [], ts: e.created_at }; } catch {} } }
         emit();
       },
       oneose() { emit(); },

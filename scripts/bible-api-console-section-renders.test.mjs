@@ -19,7 +19,7 @@ async function section({ saved = null, validate = async () => ({ valid: true, tr
   const Steward = { subscribeBibleApi: (cb) => { cb(saved); return () => {}; }, lastSaveFailure: () => '',
     publishBibleApi: (...a) => { calls.push(['publish', ...a]); return publish(...a); }, removeBibleApi: () => { calls.push(['remove']); return Promise.resolve(true); } };
   const BibleProviders = { providers: { 'api-bible': { id: 'api-bible', name: 'API.Bible', validateKey: (k) => { calls.push(['validate', k]); return validate(k); } } } };
-  const mod = await loadComponent('app/stew-dashboard.jsx', ['function DashLicensedBibles() {'], { React, window: { Steward, BibleProviders } });
+  const mod = await loadComponent('app/stew-dashboard.jsx', ['function _BibleProviderCard(', 'function DashLicensedBibles() {'], { React, window: { Steward, BibleProviders } });
   let tree = draw(mod.DashLicensedBibles, {});
   const paint = () => (tree = draw(mod.DashLicensedBibles, {}));
   paint();
@@ -46,12 +46,11 @@ test('Resources has a Bibles tab and choosing it puts the section on the screen'
   assert.equal(find(tree, n => n.type && n.type.name === 'DashLicensedBibles').length, 1, 'the Bibles tab does not render the Licensed Translations section');
 });
 
-test('first visit: onboarding explainer, a DISABLED API.Bible provider dropdown, a key field and a Validate button', async () => {
+test('first visit: onboarding explainer, a provider dropdown, a key field and a Validate button', async () => {
   const s = await section();
-  assert.match(said(s.tree()), /Add licensed Bible translations/); assert.match(said(s.tree()), /api\.bible/);
-  assert.match(said(s.tree()), /The free plan includes 3 copyrighted translations/);
+  assert.match(said(s.tree()), /Add licensed Bible translations/); assert.match(said(s.tree()), /API\.Bible/);
   const sel = find(s.tree(), n => n.type === 'select')[0];
-  assert.ok(sel && sel.props.disabled, 'provider dropdown missing or not disabled'); assert.match(said(s.tree()), /API\.Bible/);
+  assert.ok(sel, 'provider dropdown missing');
   assert.ok(s.keyInput(), 'no key input'); assert.ok(s.btn(/^Validate$/), 'no Validate button');
   assert.equal(find(s.tree(), n => n.type === 'input' && n.props.type === 'checkbox').length, 0, 'translations shown before a key was validated');
 });
@@ -61,7 +60,6 @@ test('Validate calls the provider with the typed key, then lists the translation
   s.type('abc123'); await s.validateNow();
   assert.deepEqual(s.calls.filter(c => c[0] === 'validate'), [['validate', 'abc123']]);
   assert.equal(find(s.tree(), n => n.type === 'input' && n.props.type === 'checkbox').length, 2);
-  assert.equal(find(s.tree(), n => n.type === 'input' && n.props.type === 'radio').length, 2);
   assert.match(said(s.tree()), /New Living Translation/);
 });
 
@@ -87,11 +85,17 @@ test('Save publishes exactly the ticked translations, key and default through St
   assert.equal(s.btn(/^Save$/).props.disabled, true, 'Save enabled with nothing ticked');
   const boxes = () => find(s.tree(), n => n.type === 'input' && n.props.type === 'checkbox');
   boxes()[1].props.onChange(); s.paint();               // tick NIV only
-  find(s.tree(), n => n.type === 'input' && n.props.type === 'radio' && n.props['aria-label'] === 'Default: New International Version')[0].props.onChange(); s.paint();
   s.btn(/^Save$/).props.onClick(); s.paint(); await flush(); s.paint();
   const p = s.calls.filter(c => c[0] === 'publish');
   assert.equal(p.length, 1, 'Save did not publish');
-  assert.deepEqual(p[0][1], { provider: 'api-bible', key: 'abc123', translations: [{ id: 'NIV', providerBibleId: 'b2', name: 'New International Version', abbreviation: 'NIV', default: true }] });
+  const arg = p[0][1];
+  assert.ok(Array.isArray(arg.configs), 'Save should publish { configs, requests }');
+  assert.equal(arg.configs.length, 1);
+  assert.equal(arg.configs[0].provider, 'api-bible');
+  assert.equal(arg.configs[0].key, 'abc123');
+  assert.equal(arg.configs[0].translations.length, 1);
+  assert.equal(arg.configs[0].translations[0].id, 'NIV');
+  assert.equal(arg.configs[0].translations[0].default, true);
   assert.match(said(s.tree()), /Saved\./);
 });
 test('a Save the relay refused says NOT saved', async () => {
@@ -108,6 +112,6 @@ test('with a saved list: shows it, collapses the explainer behind "How does this
   assert.doesNotMatch(said(s.tree()), /Add licensed Bible translations/, 'explainer still open after a key is saved');
   assert.ok(s.btn(/How does this work\?/));
   assert.equal(s.keyInput(), undefined, 'key field shown before Change');
-  s.btn(/^Remove$/).props.onClick(); await flush();
+  s.btn(/^Remove all$/).props.onClick(); await flush();
   assert.deepEqual(s.calls.filter(c => c[0] === 'remove'), [['remove']]);
 });

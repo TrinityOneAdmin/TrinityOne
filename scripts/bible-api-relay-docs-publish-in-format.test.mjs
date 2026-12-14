@@ -41,11 +41,10 @@ test('publishes the sealed KEY doc first, then the cleartext LIST doc, both kind
   assert.deepEqual(k.tags, [['d', 'trinityone/bible-api-key'], ['t', 'trinityone']]);
   assert.deepEqual(l.tags, [['d', 'trinityone/bible-api'], ['t', 'trinityone']]);
   assert.doesNotMatch(k.content, /sekret/, 'the API key is legible on the wire');
-  assert.deepEqual(JSON.parse(nip44v2.decrypt(JSON.parse(k.content).e, unhex(KEY))), { provider: 'api-bible', key: 'sekret-key' });
+  assert.deepEqual(JSON.parse(nip44v2.decrypt(JSON.parse(k.content).e, unhex(KEY))), { keys: { 'api-bible': 'sekret-key' } });
   const list = JSON.parse(l.content);
-  assert.equal(list.provider, 'api-bible');
   assert.doesNotMatch(l.content, /sekret/, 'the key leaked into the cleartext list');
-  assert.deepEqual(list.translations.map(t => [t.id, t.providerBibleId, !!t.default]), [['NLT', 'b1', false], ['WEB', 'b3', true]]);
+  assert.deepEqual(list.translations.map(t => [t.id, t.providerBibleId, t.provider, !!t.default]), [['NLT', 'b1', 'api-bible', false], ['WEB', 'b3', 'api-bible', true]]);
 });
 test('exactly one default: none given -> first; two given -> first kept', async () => {
   let r = rig(); await r.publishBibleApi({ provider: 'api-bible', key: 'k', translations: [{ id: 'A', providerBibleId: '1', name: 'A' }, { id: 'B', providerBibleId: '2', name: 'B' }] });
