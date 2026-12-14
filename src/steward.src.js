@@ -6867,6 +6867,28 @@ async function enrolRelayNet(opts) {
   const proven = [], unproven = [];
   const shared = sharedRelayKeys();
   const own = relayNetCandidates()[0] || '';      // the serving box's own address, if this console has one
+  let _dirByPub = {};
+  try {
+    const base = (relayNetCandidates()[0] || '').replace(/^wss:\/\//i, 'https://').replace(/^ws:\/\//i, 'http://').replace(/\/relay\/?$/i, '');
+    if (base) {
+      const _dctrl = new AbortController();
+      const _dto = setTimeout(() => { try { _dctrl.abort(); } catch (e) {} }, 8000);
+      const _dr = await fetch(base + '/relay-names/sync?since=0', { cache: 'no-store', signal: _dctrl.signal });
+      clearTimeout(_dto);
+      if (_dr && _dr.ok) {
+        const _dj = await _dr.json();
+        for (const _dev of (Array.isArray(_dj.records) ? _dj.records : [])) {
+          const _dtags = (_dev && Array.isArray(_dev.tags) ? _dev.tags : []);
+          const _dh = (_dtags.find(t => t[0] === 'handle') || [])[1];
+          const _dpub = String(_dev.pubkey || '').toLowerCase();
+          if (_dh && _RELAY_NAME_RE.test(_dh) && /^[0-9a-f]{64}$/.test(_dpub)) {
+            const _dex = _dirByPub[_dpub];
+            if (!_dex || (_dev.created_at || 0) > (_dex.at || 0)) _dirByPub[_dpub] = { handle: _dh, at: _dev.created_at || 0 };
+          }
+        }
+      }
+    }
+  } catch (e) {}
   for (const url of relayNetCandidates(o.extra)) {
     let proof = null;
     try { proof = await verifyRelayIdentity(url); } catch { proof = null; }
@@ -6880,7 +6902,7 @@ async function enrolRelayNet(opts) {
     if (shared.includes(p)) continue;
     const isOwn = !!own && url === own;
     const hint = _isLoopbackRelay(url) ? (isOwn ? selfPublicRelay() : '') : url;
-    const nm = isOwn ? String(selfRelayName() || '').toLowerCase() : '';
+    const nm = isOwn ? String(selfRelayName() || '').toLowerCase() : ((_dirByPub[p] && _dirByPub[p].handle) || '');
     const cur = entries.find(x => x.pubkey === p);
     // THE URL IS A HINT AND IS REFRESHED; THE PUBKEY IS THE MEMBERSHIP AND IS NEVER MATCHED ON. A box behind
     // a free tunnel arrives here on a new address every restart, and it is the SAME member — so its entry's

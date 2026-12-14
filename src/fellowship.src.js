@@ -1507,6 +1507,7 @@ async function adoptChurchNetDocAddresses(cp, opts) {
     // here enforces that: a future writer that PREPENDED a community key to the relay-net document would make a
     // phone fill its cap community-first and could push the church's own box past slot 8. If that ever matters,
     // sort own-first HERE rather than relying on the document's accidental order.
+    let _syncDirCache = null;
     for (const e of (entries || [])) {
       let u = _netDocDialUrl(e && e.url);
       if (!u) continue;
@@ -1564,6 +1565,36 @@ async function adoptChurchNetDocAddresses(cp, opts) {
             const wantKey = String((e && e.pubkey) || '').toLowerCase();
             for (const [, rec] of Object.entries(dir.byHandle || {})) {
               if (String(rec.pub || '').toLowerCase() === wantKey && rec.url && rec.url !== u) { resolvedUrl = rec.url; break; }
+            }
+          } catch (err) {}
+        }
+        if (!resolvedUrl) {
+          try {
+            const wantKey = String((e && e.pubkey) || '').toLowerCase();
+            if (!_syncDirCache) {
+              for (const cu of CANONICAL_RELAYS) {
+                const base = cu.replace(/^wss:\/\//i, 'https://').replace(/^ws:\/\//i, 'http://').replace(/\/relay\/?$/i, '');
+                const ctrl2 = new AbortController();
+                const to2 = setTimeout(() => { try { ctrl2.abort(); } catch (e2) {} }, 8000);
+                try {
+                  const r2 = await fetch(base + '/relay-names/sync?since=0', { cache: 'no-store', signal: ctrl2.signal });
+                  clearTimeout(to2);
+                  if (r2 && r2.ok) { _syncDirCache = await r2.json(); break; }
+                } catch (e2) { clearTimeout(to2); }
+              }
+              if (!_syncDirCache) _syncDirCache = { records: [] };
+            }
+            for (const ev of (Array.isArray(_syncDirCache.records) ? _syncDirCache.records : [])) {
+              const evPub = String(ev.pubkey || '').toLowerCase();
+              if (evPub !== wantKey) continue;
+              const tags = (ev && Array.isArray(ev.tags) ? ev.tags : []);
+              const relUrl = (tags.find(t => t[0] === 'relay') || [])[1];
+              const h = (tags.find(t => t[0] === 'handle') || [])[1];
+              if (relUrl && relUrl !== u) {
+                resolvedUrl = relUrl;
+                if (h && !e.name) e.name = h;
+                break;
+              }
             }
           } catch (err) {}
         }
