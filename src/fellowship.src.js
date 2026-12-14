@@ -7190,7 +7190,7 @@ window.Fellowship = {
   },
   // a 1:1 thread with one peer; onMsg({ id, mine, content, ts, pubkey, reactions, myReaction }).
   // kind-7 reactions on either side are folded in and re-emitted against their target message.
-  subscribeThread(peerPub, onMsg) {
+  subscribeThread(peerPub, onMsg, onEose) {
     if (!pub) return () => {};
     const seen = new Set();
     const msgs = new Map();          // id -> message
@@ -7294,7 +7294,7 @@ window.Fellowship = {
       { kinds: [7], authors: [pub], '#p': [peerPub] },   // my reactions to their DMs (legacy bare kind-7)
       { kinds: [7], authors: [peerPub], '#p': [pub] },   // their reactions to my DMs (legacy bare kind-7)
       { kinds: [1059], '#p': [pub] },                    // gift wraps to me (their messages AND my own self-copies, AND wrapped reactions); the sender is hidden, so scoped after unwrap
-    ], { onevent(e) { if (e.kind === 7) deliverRx(e); else if (e.kind === 1059) deliverWrap(e); else deliver(e); }, oneose() {} });
+    ], { onevent(e) { if (e.kind === 7) deliverRx(e); else if (e.kind === 1059) deliverWrap(e); else deliver(e); }, oneose() { try { if (onEose) onEose(); } catch {} } });
     return () => { try { sub.close(); } catch {} };
   },
   // react to a DM from a peer. A REACTION IS DOUBLE-SENT, exactly like a message (kind-4 <-> kind-7, 1059 <-> wrapped kind-7):
@@ -7469,7 +7469,7 @@ window.Fellowship = {
   },
 
   // live subscription to a group's messages; returns an unsubscribe fn
-  subscribeGroup(groupId, onEvent) {
+  subscribeGroup(groupId, onEvent, onEose) {
     const sub = pool.subscribeMany(groupReadRelays(window.Fellowship.churchPub), [{ kinds: [1, 5, KIND_EDIT], '#t': [groupId], limit: 200 }], {
       onevent(e) {
         // belt-and-suspenders: only deliver events actually tagged for this group
@@ -7481,7 +7481,7 @@ window.Fellowship = {
         const dec = _decEvt(cp, e); if (!dec) return;   // encrypted + I'm not a member (no key) → don't show
         try { onEvent(dec); } catch (err) { console.error(err); }
       },
-      oneose() {},
+      oneose() { try { if (onEose) onEose(); } catch {} },
     });
     return () => { try { sub.close(); } catch {} };
   },

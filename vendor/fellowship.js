@@ -13466,7 +13466,7 @@
     },
     // a 1:1 thread with one peer; onMsg({ id, mine, content, ts, pubkey, reactions, myReaction }).
     // kind-7 reactions on either side are folded in and re-emitted against their target message.
-    subscribeThread(peerPub, onMsg) {
+    subscribeThread(peerPub, onMsg, onEose) {
       if (!pub) return () => {
       };
       const seen = /* @__PURE__ */ new Set();
@@ -13621,6 +13621,10 @@
         else if (e.kind === 1059) deliverWrap(e);
         else deliver(e);
       }, oneose() {
+        try {
+          if (onEose) onEose();
+        } catch {
+        }
       } });
       return () => {
         try {
@@ -13887,7 +13891,7 @@
       };
     },
     // live subscription to a group's messages; returns an unsubscribe fn
-    subscribeGroup(groupId, onEvent) {
+    subscribeGroup(groupId, onEvent, onEose) {
       const sub = pool.subscribeMany(groupReadRelays(window.Fellowship.churchPub), [{ kinds: [1, 5, KIND_EDIT], "#t": [groupId], limit: 200 }], {
         onevent(e) {
           if (!e.tags.some((t) => t[0] === "t" && t[1] === groupId)) return;
@@ -13910,6 +13914,10 @@
           }
         },
         oneose() {
+          try {
+            if (onEose) onEose();
+          } catch {
+          }
         }
       });
       return () => {

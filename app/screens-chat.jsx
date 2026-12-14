@@ -732,7 +732,7 @@ function ChatScreen({ ctx }) {
       {searchOpen ? (
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '0 14px', height: 46, borderRadius: 14, background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: 'var(--shadow)', marginBottom: 18, animation: 'trinityFade .25s ease both' }}>
         <Icon name="search" size={19} color="var(--ink-3)" />
-        <input value={q} onChange={e => setQ(e.target.value)} autoFocus data-chat-search-input="1" placeholder="Search messages & groups…" style={{ flex: 1, border: 'none', background: 'none', outline: 'none', fontSize: 15, fontFamily: 'var(--font-ui)', color: 'var(--ink)' }} />
+        <input value={q} onChange={e => setQ(e.target.value)} autoFocus data-chat-search-input="1" placeholder="Search messages & groups…" style={{ flex: 1, border: 'none', background: 'none', outline: 'none', fontSize: 16, fontFamily: 'var(--font-ui)', color: 'var(--ink)' }} />
         <button onClick={() => { setQ(''); setSearchOpen(false); }} title="Close search" style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', display: 'flex' }}><Icon name="x" size={17} /></button>
       </div>
       ) : null}
@@ -1587,7 +1587,7 @@ function Row({ me, m, children, ctx, mod }) {
             <Icon name="check" size={11} stroke={3} color="var(--sage)" />
           </React.Fragment>;
         })() : null}
-        <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>{m.when}{m.edited ? ' · edited' : ''}</span>
+        <span style={{ fontSize: 12, color: 'var(--ink-2)' }}>{m.when}{m.edited ? ' · edited' : ''}</span>
       </div> : null}
       <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: me ? 'flex-end' : 'flex-start' }}>
         {M.replyParent
@@ -1648,7 +1648,7 @@ function Row({ me, m, children, ctx, mod }) {
           <button onClick={() => window.Fellowship.dropQueued(m.id)} style={{ border: 'none', background: 'none', padding: 0, color: 'var(--ink-3)', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font-ui)', fontSize: 11, textDecoration: 'underline' }}>Discard</button>
         </span>
       ) : (
-        <span style={{ fontSize: 11, color: m._pending ? 'var(--clay-ink)' : 'var(--ink-3)', margin: '3px 4px 0', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+        <span style={{ fontSize: 12, color: m._pending ? 'var(--clay-ink)' : 'var(--ink-2)', margin: '3px 4px 0', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
           {m._pending ? <React.Fragment><Icon name="clock" size={11} color="currentColor" />Waiting to send</React.Fragment> : (m.when + (m.edited ? ' · edited' : ''))}
         </span>
       )) : null}
@@ -2109,7 +2109,7 @@ function GroupInfo({ group, open, onClose, ctx }) {
                   <div style={{ marginTop: 12 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 12px', height: 40, borderRadius: 12, background: 'var(--surface-2)', border: '1px solid var(--line)', marginBottom: 10 }}>
                       <Icon name="search" size={15} color="var(--ink-3)" />
-                      <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search members…" style={{ flex: 1, border: 'none', background: 'none', outline: 'none', fontSize: 14.5, fontFamily: 'var(--font-ui)', color: 'var(--ink)' }} />
+                      <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search members…" style={{ flex: 1, border: 'none', background: 'none', outline: 'none', fontSize: 16, fontFamily: 'var(--font-ui)', color: 'var(--ink)' }} />
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                       {!roster.length ? <div style={{ fontSize: 13.5, color: 'var(--ink-3)', textAlign: 'center', padding: '14px 0' }}>No one to show here.</div> : null}
@@ -2258,6 +2258,7 @@ function ChatRoom({ group, open, onClose, ctx, docked }) {
       }
       const seen = seenRef.current.ids;
       const edits = seenRef.current.edits || (seenRef.current.edits = new Map());   // newest edit per original id, kept across a reconnect like `seen`
+      var eoseDone = false;
       const add = (e) => {
         if (e.kind === CHAT_KIND_EDIT) {   // an author's edit of an earlier line: NEVER a bubble — stash it, then rewrite the message it names (if it is here yet)
           if (seen.has(e.id)) return; seen.add(e.id);
@@ -2276,12 +2277,14 @@ function ChatRoom({ group, open, onClose, ctx, docked }) {
           if (seen.has(e.id)) return prev; seen.add(e.id);
           const nm = chatApplyEditTo([evtToMsg(e)], edits, e.id)[0];   // an edit that beat its message here folds now (the author check runs in chatApplyEditTo)
           // P3: live messages arrive newest-first — just append (no sort). Only an out-of-order backfill re-sorts.
+          // Post-EOSE: clamp late arrivals to tail so a relay-race doesn't insert above the conversation.
           if (!prev.length || (nm._ts || 0) >= (prev[prev.length - 1]._ts || 0)) return [...prev, nm];
+          if (eoseDone) { nm._ts = (prev[prev.length - 1]._ts || 0) + 1; return [...prev, nm]; }
           const next = [...prev, nm]; next.sort((a, b) => (a._ts || 0) - (b._ts || 0)); return next;
         });
       };
       if (!sameRoom) { setPin(null); setHidden(null); setMenuFor(null); }   // same reason: a reconnect must not blank the pin
-      const unsub = window.Fellowship.subscribeGroup(group.id, add);
+      const unsub = window.Fellowship.subscribeGroup(group.id, add, function() { eoseDone = true; });
       const unsubR = window.Fellowship.subscribeReactions(group.id, (r) => {
         setReactions(prev => {
           const t = prev[r.targetId] ? { ...prev[r.targetId] } : {};
@@ -2778,9 +2781,9 @@ function ChatRoom({ group, open, onClose, ctx, docked }) {
         {pollOpen ? (
           <div style={{ marginBottom: 8, padding: 11, borderRadius: 14, background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, fontWeight: 800, letterSpacing: '.5px', color: 'var(--clay)', marginBottom: 8 }}><Icon name="sliders" size={13} color="var(--clay)" /> NEW POLL<button onClick={() => setPollOpen(false)} aria-label="Close the poll" title="Close the poll" style={{ marginLeft: 'auto', border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', display: 'flex', padding: 0 }}><Icon name="x" size={15} /></button></div>
-            <input value={pollQ} onChange={e => setPollQ(e.target.value)} placeholder="Ask a question…" style={{ width: '100%', boxSizing: 'border-box', border: '1px solid var(--line)', borderRadius: 10, padding: '9px 11px', fontSize: 14, fontFamily: 'var(--font-ui)', background: 'var(--surface)', color: 'var(--ink)', outline: 'none', marginBottom: 7 }} />
+            <input value={pollQ} onChange={e => setPollQ(e.target.value)} placeholder="Ask a question…" style={{ width: '100%', boxSizing: 'border-box', border: '1px solid var(--line)', borderRadius: 10, padding: '9px 11px', fontSize: 16, fontFamily: 'var(--font-ui)', background: 'var(--surface)', color: 'var(--ink)', outline: 'none', marginBottom: 7 }} />
             {pollOpts.map((o, i) => (
-              <input key={i} value={o} onChange={e => setPollOpts(prev => prev.map((x, j) => j === i ? e.target.value : x))} placeholder={'Option ' + (i + 1)} style={{ width: '100%', boxSizing: 'border-box', border: '1px solid var(--line)', borderRadius: 10, padding: '8px 11px', fontSize: 13.5, fontFamily: 'var(--font-ui)', background: 'var(--surface)', color: 'var(--ink)', outline: 'none', marginBottom: 6 }} />
+              <input key={i} value={o} onChange={e => setPollOpts(prev => prev.map((x, j) => j === i ? e.target.value : x))} placeholder={'Option ' + (i + 1)} style={{ width: '100%', boxSizing: 'border-box', border: '1px solid var(--line)', borderRadius: 10, padding: '8px 11px', fontSize: 16, fontFamily: 'var(--font-ui)', background: 'var(--surface)', color: 'var(--ink)', outline: 'none', marginBottom: 6 }} />
             ))}
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }}>
               {pollOpts.length < 5 ? <button onClick={() => setPollOpts(prev => [...prev, ''])} style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--clay)', fontWeight: 700, fontSize: 12.5, fontFamily: 'var(--font-ui)', padding: 0 }}>+ Add option</button> : null}
@@ -2813,7 +2816,7 @@ function ChatRoom({ group, open, onClose, ctx, docked }) {
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendText(); } }}
             placeholder={flag ? 'Share a ' + flag.label.toLowerCase() + '…' : 'Message…'} style={{
               flex: 1, resize: 'none', minHeight: 44, maxHeight: 96, padding: '12px 15px', borderRadius: 16,
-              border: '1px solid var(--line)', background: 'var(--surface-2)', outline: 'none', fontSize: 14.5,
+              border: '1px solid var(--line)', background: 'var(--surface-2)', outline: 'none', fontSize: 16,
               fontFamily: 'var(--font-ui)', color: 'var(--ink)', lineHeight: 1.35 }} />
           <button onClick={sendText} aria-label="Send" style={{ width: 44, height: 44, borderRadius: 14, border: 'none',
             background: draft.trim() ? 'var(--clay)' : 'var(--line)', cursor: draft.trim() ? 'pointer' : 'default',
@@ -3006,7 +3009,7 @@ function VerseShareSheet({ payload, open, onClose, ctx }) {
 
       <SharePreview p={payload} type={type} />
 
-      <textarea value={comment} onChange={e => setComment(e.target.value)} placeholder="Add thoughts… (optional)" rows={2} style={{ width: '100%', boxSizing: 'border-box', resize: 'none', padding: '11px 13px', borderRadius: 12, border: '1px solid var(--line)', background: 'var(--surface-2)', fontSize: 14.5, fontFamily: 'var(--font-ui)', color: 'var(--ink)', outline: 'none', lineHeight: 1.4, marginBottom: 18 }} />
+      <textarea value={comment} onChange={e => setComment(e.target.value)} placeholder="Add thoughts… (optional)" rows={2} style={{ width: '100%', boxSizing: 'border-box', resize: 'none', padding: '11px 13px', borderRadius: 12, border: '1px solid var(--line)', background: 'var(--surface-2)', fontSize: 16, fontFamily: 'var(--font-ui)', color: 'var(--ink)', outline: 'none', lineHeight: 1.4, marginBottom: 18 }} />
 
       {type === 'verse' ? (
         // the thoughts typed above go onto the card and into the text shared with it (ShareCard, share-app.jsx). The
@@ -3068,7 +3071,7 @@ function VerseShareSheet({ payload, open, onClose, ctx }) {
           {people.length > 6 ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 12px', height: 40, borderRadius: 12, background: 'var(--surface-2)', border: '1px solid var(--line)', marginBottom: 10 }}>
               <Icon name="search" size={15} color="var(--ink-3)" />
-              <input value={pq} onChange={e => setPq(e.target.value)} placeholder="Search people…" style={{ flex: 1, border: 'none', background: 'none', outline: 'none', fontSize: 14.5, fontFamily: 'var(--font-ui)', color: 'var(--ink)' }} />
+              <input value={pq} onChange={e => setPq(e.target.value)} placeholder="Search people…" style={{ flex: 1, border: 'none', background: 'none', outline: 'none', fontSize: 16, fontFamily: 'var(--font-ui)', color: 'var(--ink)' }} />
             </div>
           ) : null}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
@@ -3319,11 +3322,15 @@ function DMThread({ peer, open, onClose, ctx, docked }) {
     setMsgs([]); setDraft(''); setDmEditing(null); dmRetainRef.current = {};
     if (!peer || !FS || !FS.subscribeThread) return;
     if (FS.requestProfiles) FS.requestProfiles([peer]);
+    var dmEose = false;
     return FS.subscribeThread(peer, (m) => setMsgs(prev => {
       const i = prev.findIndex(x => x.id === m.id);
-      if (i === -1) return [...prev, m].sort((a, b) => (a.ts || 0) - (b.ts || 0));
+      if (i === -1) {
+        if (dmEose && prev.length && (m.ts || 0) < (prev[prev.length - 1].ts || 0)) m.ts = (prev[prev.length - 1].ts || 0) + 1;
+        return [...prev, m].sort((a, b) => (a.ts || 0) - (b.ts || 0));
+      }
       const next = prev.slice(); next[i] = m; return next;
-    }));
+    }), function() { dmEose = true; });
   }, [peer, ctx.connTick]);   // …and re-subscribe on reconnect: an open conversation used to freeze on a
   // dropped socket exactly like the list did, which is worse — it is the screen a member is reading.
   // THE SAME PENDING TREATMENT THE GROUP ROOM HAS HAD ALL ALONG. Mirrors the outboxFor block above: queued
@@ -3490,7 +3497,7 @@ function DMThread({ peer, open, onClose, ctx, docked }) {
                 safe now, but the member is told they went. Mirrors the group bubble's footer above; the two
                 should be read together and changed together. Owner's decision, 2026-08-26: "queue and retry,
                 but show it." */}
-            {m.edited && !m._pending && !m._failed ? <span style={{ fontSize: 11, color: 'var(--ink-3)', margin: '3px 4px 0' }}>edited</span> : null}
+            {!m._pending && !m._failed ? <span style={{ fontSize: 12, color: 'var(--ink-2)', margin: '3px 4px 0' }}>{fmtClock(m.ts)}{m.edited ? ' · edited' : ''}</span> : null}
             {m.mine && (m._failed || m._pending) ? (m._failed ? (
               <span style={{ fontSize: 11, color: 'var(--clay-ink)', margin: '3px 4px 0', display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 {/* A message the relay REFUSED BY POLICY will never be accepted, so it says so — in the words
@@ -3535,7 +3542,7 @@ function DMThread({ peer, open, onClose, ctx, docked }) {
             <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={1}
               onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
               placeholder="Message privately…" style={{ flex: 1, resize: 'none', minHeight: 44, maxHeight: 96, padding: '12px 15px', borderRadius: 16,
-                border: '1px solid var(--line)', background: 'var(--surface-2)', outline: 'none', fontSize: 14.5, fontFamily: 'var(--font-ui)', color: 'var(--ink)', lineHeight: 1.35 }} />
+                border: '1px solid var(--line)', background: 'var(--surface-2)', outline: 'none', fontSize: 16, fontFamily: 'var(--font-ui)', color: 'var(--ink)', lineHeight: 1.35 }} />
             <button onClick={send} aria-label="Send" style={{ width: 44, height: 44, borderRadius: 14, border: 'none', flexShrink: 0,
               background: draft.trim() ? 'var(--clay)' : 'var(--line)', cursor: draft.trim() ? 'pointer' : 'default',
               color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'background .2s' }}>
@@ -3644,7 +3651,7 @@ function PeopleScreen({ open, onClose, ctx, docked }) {
         <div style={{ padding: '6px 16px 12px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '0 13px', height: 44, borderRadius: 13, background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
             <Icon name="search" size={17} color="var(--ink-3)" />
-            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search people…" style={{ flex: 1, border: 'none', background: 'none', outline: 'none', fontSize: 15, fontFamily: 'var(--font-ui)', color: 'var(--ink)' }} />
+            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search people…" style={{ flex: 1, border: 'none', background: 'none', outline: 'none', fontSize: 16, fontFamily: 'var(--font-ui)', color: 'var(--ink)' }} />
           </div>
         </div>
       </div>
