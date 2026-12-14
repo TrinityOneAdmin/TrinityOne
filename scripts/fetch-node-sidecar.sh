@@ -53,7 +53,7 @@ else ACTUAL="$(shasum -a 256 "$TMP/node.${EXT}" | awk '{print $1}')"; fi   # mac
 echo "fetch-node-sidecar: sha256 verified ($EXPECT)"
 
 if [ "$EXT" = "zip" ]; then
-  ( cd "$TMP" && { unzip -q "node.zip" || tar -xf "node.zip"; } )   # bsdtar (win/mac) reads zip; unzip if present
+  ( cd "$TMP" && { unzip -q "node.zip" 2>/dev/null || tar -xf "node.zip" 2>/dev/null || powershell -NoProfile -Command "Expand-Archive -Path node.zip -DestinationPath ."; } )
   cp "$TMP/$STEM/node.exe" "$OUT"
 else
   tar -xf "$TMP/node.${EXT}" -C "$TMP"
