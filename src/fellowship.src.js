@@ -8440,14 +8440,19 @@ window.Fellowship = {
   // hands the key to Bible.setLicensed and must NOT put it in UI state. CALLERS (rule 2): app/app.jsx (one effect) only.
   subscribeChurchBibleApi(churchNpub, cb) {
     return window.Fellowship._subChurchAddr(churchNpub, 'trinityone/bible-api',
-      (c, id) => (id === '' || id === '-key') ? { provider: String(c.provider || ''), translations: Array.isArray(c.translations) ? c.translations : [], key: typeof c.key === 'string' ? c.key : '' } : { _other: true },
+      (c, id) => {
+        if (id === '') return { translations: Array.isArray(c.translations) ? c.translations : [], provider: c.provider || '' };
+        if (id === '-key') return { keys: (c.keys && typeof c.keys === 'object') ? c.keys : (c.provider && c.key ? { [c.provider]: c.key } : {}) };
+        return { _other: true };
+      },
       (docs) => {
         const list = docs.find(d => d.id === '' && !d._locked && !d._other);
         if (!list) { cb(null); return; }
         const kd = docs.find(d => d.id === '-key' && !d._locked && !d._other);
+        const keysMap = (kd && kd.keys) ? kd.keys : {};
         const tr = list.translations.filter(t => t && typeof t.id === 'string' && t.id && typeof t.providerBibleId === 'string' && t.providerBibleId)
-          .map(t => ({ id: t.id, providerBibleId: t.providerBibleId, name: String(t.name || t.id), abbreviation: t.abbreviation ? String(t.abbreviation) : '', default: !!t.default }));
-        cb({ provider: list.provider, translations: tr, key: (kd && kd.key && kd.provider === list.provider) ? kd.key : '' });
+          .map(t => ({ id: t.id, providerBibleId: t.providerBibleId, name: String(t.name || t.id), abbreviation: t.abbreviation ? String(t.abbreviation) : '', default: !!t.default, provider: String(t.provider || list.provider || '') }));
+        cb({ translations: tr, keys: keysMap });
       });
   },
   subscribeChurchRunsheets(churchNpub, cb) { return window.Fellowship._subChurchAddr(churchNpub, 'trinityone/runsheet:', (c, id) => ({ service: id, items: Array.isArray(c.items) ? c.items : [] }), cb); },

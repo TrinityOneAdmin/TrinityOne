@@ -8431,77 +8431,144 @@ function BulkUploadModal({ kind, onClose }) {
   );
 }
 
-// LICENSED TRANSLATIONS (Resources > Bibles). A church brings its OWN API.Bible key; the console validates it, lists what the key
-// unlocks, and publishes the chosen translations (cleartext list) and the key (sealed under the church name key). Docs and
-// reasoning: reference/SCOPE-LICENSED-BIBLE-API-2026-12-14.md. Engine: Steward.publishBibleApi / removeBibleApi / subscribeBibleApi
-// (src/steward.src.js); provider: window.BibleProviders (src/bible-providers.src.js). The key is never read back into this screen.
-function DashLicensedBibles() {
-  var _s = React.useState, _e = React.useEffect;
-  var savedS = _s(undefined), saved = savedS[0], setSaved = savedS[1];       // undefined = not heard yet; null = nothing saved
-  var keyS = _s(''), keyText = keyS[0], setKeyText = keyS[1];
+// LICENSED TRANSLATIONS (Resources > Bibles). A church brings its OWN API key from one or more providers; the console validates
+// each, the steward picks translations, and the console publishes a merged list (cleartext) + sealed keys map. Multiple providers
+// are supported: a church can use API.Bible for NLT+NIV AND ESV API for ESV simultaneously. "Other" saves a request note.
+// Docs: reference/SCOPE-LICENSED-BIBLE-API-2026-12-14.md. Engine: Steward.publishBibleApi / removeBibleApi / subscribeBibleApi.
+function _BibleProviderCard(props) {
+  var _s = React.useState;
+  var idx = props.idx, card = props.card, onUpdate = props.onUpdate, onRemove = props.onRemove, allProviders = props.allProviders, inp = props.inp, savedTr = props.savedTr;
   var checkS = _s(false), checking = checkS[0], setChecking = checkS[1];
   var errS = _s(''), err = errS[0], setErr = errS[1];
-  var listS = _s(null), list = listS[0], setList = listS[1];                 // translations the key unlocks, after Validate
-  var pickS = _s({}), picked = pickS[0], setPicked = pickS[1];               // providerBibleId -> true
-  var defS = _s(''), defId = defS[0], setDefId = defS[1];                    // providerBibleId of the church default
+  var provider = allProviders[card.provId];
+  var validate = function() {
+    var k = card.key.trim();
+    if (!k || checking || !provider) return;
+    setChecking(true); setErr('');
+    provider.validateKey(k).then(function(r) {
+      if (!r || !r.valid) {
+        onUpdate(idx, { list: null });
+        setErr(r && r.error === 'badkey' ? provider.name + ' did not accept that key. Check it and try again.' : 'Could not reach ' + provider.name + '. Check your connection and try again.');
+        return;
+      }
+      var tr = r.translations || [];
+      var had = {}; savedTr.forEach(function(t) { if (t.provider === card.provId) had[t.providerBibleId] = true; });
+      var pk = {}; tr.forEach(function(t) { if (had[t.providerBibleId]) pk[t.providerBibleId] = true; });
+      onUpdate(idx, { list: tr, picked: pk });
+      if (!tr.length) setErr('That key is valid but unlocks no English translations.');
+    }).catch(function() { onUpdate(idx, { list: null }); setErr('Could not reach ' + provider.name + '. Check your connection and try again.'); })
+    .then(function() { setChecking(false); });
+  };
+  var toggle = function(id) {
+    var pk = Object.assign({}, card.picked); if (pk[id]) delete pk[id]; else pk[id] = true;
+    onUpdate(idx, { picked: pk });
+  };
+  var chosen = (card.list || []).filter(function(t) { return card.picked[t.providerBibleId]; });
+  return (
+    <div style={{ border: '1px solid var(--line)', borderRadius: 12, padding: 14, marginBottom: 10, background: 'var(--surface)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+        <select value={card.provId} aria-label="Provider" style={Object.assign({}, inp, { flex: 1 })} onChange={function(ev) { onUpdate(idx, { provId: ev.target.value, key: '', list: null, picked: {} }); setErr(''); }}>
+          {Object.keys(allProviders).map(function(k) { return <option key={k} value={k}>{allProviders[k].name}</option>; })}
+          <option value="_other">Other (request a provider)</option>
+        </select>
+        <button onClick={function() { onRemove(idx); }} className="sk-btn sk-btn--ghost" style={{ padding: '6px 10px', fontSize: 12.5 }} title="Remove this provider">✕</button>
+      </div>
+      {card.provId === '_other' ? (
+        <div>
+          <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--ink-2)', marginBottom: 4 }}>Provider name or website</label>
+          <input type="text" value={card.otherName || ''} placeholder="e.g. Logos, Digital Bible Platform" aria-label="Provider name" style={inp}
+            onChange={function(ev) { onUpdate(idx, { otherName: ev.target.value }); }} />
+          <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--ink-2)', marginBottom: 4, marginTop: 10 }}>Details (optional)</label>
+          <textarea value={card.otherDetail || ''} placeholder="Which translations would you like? Any other details." aria-label="Details" rows={2}
+            style={Object.assign({}, inp, { resize: 'vertical' })} onChange={function(ev) { onUpdate(idx, { otherDetail: ev.target.value }); }} />
+          <div style={{ fontSize: 12.5, color: 'var(--ink-2)', marginTop: 6 }}>We'll add support for this provider in a future update.</div>
+        </div>
+      ) : (
+        <div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input type="text" value={card.key} placeholder={'Paste your ' + (provider ? provider.name : '') + ' key'} aria-label="API key" autoComplete="off" spellCheck={false}
+              onChange={function(ev) { onUpdate(idx, { key: ev.target.value, list: null }); setErr(''); }} style={Object.assign({}, inp, { flex: 1 })} />
+            <button onClick={validate} disabled={checking || !card.key.trim()} className="sk-btn sk-btn--clay" style={{ padding: '9px 16px', fontSize: 13.5, opacity: (checking || !card.key.trim()) ? .5 : 1 }}>Validate</button>
+          </div>
+          {checking ? <div role="status" style={{ marginTop: 8, fontSize: 13, color: 'var(--ink-2)' }}>Checking your key…</div> : null}
+          {err ? <div role="alert" style={{ marginTop: 8, fontSize: 13.5, color: 'var(--rose, #b4533f)' }}>{err}</div> : null}
+          {card.list && card.list.length ? (
+            <div style={{ marginTop: 10 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)', marginBottom: 4 }}>Tick translations to offer:</div>
+              <div style={{ maxHeight: 200, overflowY: 'auto', border: '1px solid var(--line)', borderRadius: 10, padding: '4px 10px' }}>
+              {card.list.map(function(t) {
+                var on = !!card.picked[t.providerBibleId];
+                return (
+                  <div key={t.providerBibleId} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '5px 0', borderBottom: '1px solid var(--line)' }}>
+                    <input type="checkbox" checked={on} aria-label={'Offer ' + t.name} onChange={function() { toggle(t.providerBibleId); }} />
+                    <span style={{ flex: 1, fontSize: 13.5, color: 'var(--ink)' }}>{t.name}{t.abbreviation ? ' (' + t.abbreviation + ')' : ''}</span>
+                  </div>
+                );
+              })}
+              </div>
+              <div style={{ fontSize: 12.5, color: 'var(--ink-2)', marginTop: 4 }}>{chosen.length} selected</div>
+            </div>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
+function DashLicensedBibles() {
+  var _s = React.useState, _e = React.useEffect;
+  var savedS = _s(undefined), saved = savedS[0], setSaved = savedS[1];
   var busyS = _s(false), busy = busyS[0], setBusy = busyS[1];
   var msgS = _s(''), msg = msgS[0], setMsg = msgS[1];
   var helpS = _s(false), help = helpS[0], setHelp = helpS[1];
   var editS = _s(false), editing = editS[0], setEditing = editS[1];
+  var defS = _s(''), defId = defS[0], setDefId = defS[1];
+  var allProviders = (window.BibleProviders && window.BibleProviders.providers) || {};
+  var emptyCard = function(provId) { return { provId: provId || 'api-bible', key: '', list: null, picked: {}, otherName: '', otherDetail: '' }; };
+  var cardsS = _s([emptyCard()]), cards = cardsS[0], setCards = cardsS[1];
   _e(function() {
     if (!window.Steward || !window.Steward.subscribeBibleApi) { setSaved(null); return; }
     var unsub = window.Steward.subscribeBibleApi(function(v) { setSaved(v || null); });
     return function() { try { unsub && unsub(); } catch (e) {} };
   }, []);
-  var provider = window.BibleProviders && window.BibleProviders.providers && window.BibleProviders.providers['api-bible'];
-  var validate = function() {
-    var k = keyText.trim();
-    if (!k || checking) return;
-    if (!provider) { setErr('Licensed translations are not available in this build.'); return; }
-    setChecking(true); setErr(''); setMsg('');
-    provider.validateKey(k).then(function(r) {
-      if (!r || !r.valid) {
-        setList(null);
-        setErr(r && r.error === 'badkey' ? 'API.Bible did not accept that key. Check it and try again.' : 'Could not reach API.Bible. Check your connection and try again.');
-        return;
-      }
-      var tr = r.translations || [];
-      var had = {}; var hadDef = '';
-      if (saved && saved.translations) saved.translations.forEach(function(t) { had[t.providerBibleId] = true; if (t.default) hadDef = t.providerBibleId; });
-      var pk = {}; tr.forEach(function(t) { if (had[t.providerBibleId]) pk[t.providerBibleId] = true; });
-      setList(tr); setPicked(pk);
-      setDefId(hadDef && pk[hadDef] ? hadDef : '');
-      if (!tr.length) setErr('That key is valid but unlocks no English translations.');
-    }).catch(function() {
-      setList(null); setErr('Could not reach API.Bible. Check your connection and try again.');
-    }).then(function() { setChecking(false); });
+  var updateCard = function(idx, patch) {
+    setCards(function(prev) { var n = prev.slice(); n[idx] = Object.assign({}, n[idx], patch); return n; });
   };
-  var toggle = function(id) {
-    setPicked(function(prev) { var n = Object.assign({}, prev); if (n[id]) delete n[id]; else n[id] = true; return n; });
-    if (picked[id] && defId === id) setDefId('');
-  };
-  var chosen = (list || []).filter(function(t) { return picked[t.providerBibleId]; });
-  var effDef = defId && picked[defId] ? defId : (chosen[0] ? chosen[0].providerBibleId : '');
+  var removeCard = function(idx) { setCards(function(prev) { var n = prev.slice(); n.splice(idx, 1); return n.length ? n : [emptyCard()]; }); };
+  var addCard = function() { setCards(function(prev) { return prev.concat([emptyCard()]); }); };
+  var savedTr = (saved && saved.translations) || [];
+  var allChosen = []; var allRequests = [];
+  cards.forEach(function(c) {
+    if (c.provId === '_other') { if (c.otherName) allRequests.push({ name: c.otherName, detail: c.otherDetail || '' }); return; }
+    (c.list || []).filter(function(t) { return c.picked[t.providerBibleId]; }).forEach(function(t) {
+      allChosen.push({ id: t.id, providerBibleId: t.providerBibleId, name: t.name, abbreviation: t.abbreviation, provider: c.provId, key: c.key });
+    });
+  });
+  var effDef = defId && allChosen.some(function(t) { return t.providerBibleId === defId; }) ? defId : (allChosen[0] ? allChosen[0].providerBibleId : '');
   var save = function() {
-    if (busy || !chosen.length) return;
-    setBusy(true); setErr(''); setMsg('');
-    var tr = chosen.map(function(t) { return { id: t.id, providerBibleId: t.providerBibleId, name: t.name, abbreviation: t.abbreviation, default: t.providerBibleId === effDef }; });
-    window.Steward.publishBibleApi({ provider: 'api-bible', key: keyText.trim(), translations: tr }).then(function(r) {
+    if (busy || (!allChosen.length && !allRequests.length)) return;
+    setBusy(true); setMsg('');
+    var byProv = {};
+    allChosen.forEach(function(t) {
+      if (!byProv[t.provider]) byProv[t.provider] = { provider: t.provider, key: t.key, translations: [] };
+      byProv[t.provider].translations.push({ id: t.id, providerBibleId: t.providerBibleId, name: t.name, abbreviation: t.abbreviation, default: t.providerBibleId === effDef });
+    });
+    var configs = Object.keys(byProv).map(function(k) { return byProv[k]; });
+    window.Steward.publishBibleApi({ configs: configs, requests: allRequests }).then(function(r) {
       if (!r) {
         var why = window.Steward.lastSaveFailure();
-        setErr(why === 'nokey' ? 'Not saved. This console does not have your church key yet, so nothing left it. Try again in a moment.' : 'Not saved. Nothing reached your church. Check your connection and try again.');
+        setMsg(why === 'nokey' ? 'Not saved. This console does not have your church key yet.' : 'Not saved. Check your connection and try again.');
         return;
       }
-      setList(null); setKeyText(''); setPicked({}); setEditing(false); setMsg('Saved. Members will see these translations.');
-    }).catch(function() { setErr('Not saved. Nothing reached your church. Check your connection and try again.'); }).then(function() { setBusy(false); });
+      setEditing(false); setCards([emptyCard()]); setMsg('Saved. Members will see these translations.');
+    }).catch(function() { setMsg('Not saved. Check your connection and try again.'); }).then(function() { setBusy(false); });
   };
   var remove = function() {
     if (busy) return;
-    setBusy(true); setErr(''); setMsg('');
+    setBusy(true); setMsg('');
     window.Steward.removeBibleApi().then(function(ok) {
-      if (ok) { setMsg('Removed. Licensed translations are off for your church.'); setEditing(false); setList(null); }
-      else setErr('Not removed. Check your connection and try again.');
-    }).catch(function() { setErr('Not removed. Check your connection and try again.'); }).then(function() { setBusy(false); });
+      if (ok) { setMsg('Removed. Licensed translations are off for your church.'); setEditing(false); setCards([emptyCard()]); }
+      else setMsg('Not removed. Check your connection and try again.');
+    }).catch(function() { setMsg('Not removed. Check your connection and try again.'); }).then(function() { setBusy(false); });
   };
   var have = !!(saved && saved.translations && saved.translations.length);
   var showSetup = !have || editing;
@@ -8513,12 +8580,15 @@ function DashLicensedBibles() {
         <div style={{ fontWeight: 800, fontSize: 16, color: 'var(--ink)', marginBottom: 8 }}>Licensed Translations</div>
         {have ? (
           <div style={{ marginBottom: 12 }}>
-            <div style={{ fontSize: 13.5, color: 'var(--ink-2)', marginBottom: 6 }}>Your church offers these translations{saved.hasKey ? '' : ' (no key is saved, so members cannot read them yet)'}:</div>
+            <div style={{ fontSize: 13.5, color: 'var(--ink-2)', marginBottom: 6 }}>Your church offers these translations:</div>
             {saved.translations.map(function(t) { return <div key={t.providerBibleId} style={{ fontSize: 14, color: 'var(--ink)', padding: '3px 0' }}>{t.name}{t.default ? ' (default)' : ''}</div>; })}
+            {saved.requests && saved.requests.length ? (
+              <div style={{ marginTop: 8, fontSize: 13, color: 'var(--ink-2)' }}>Requested: {saved.requests.map(function(r) { return r.name; }).join(', ')}</div>
+            ) : null}
             {!editing ? (
               <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
                 <button onClick={function() { setEditing(true); setMsg(''); }} className="sk-btn sk-btn--ghost" style={{ padding: '8px 13px', fontSize: 13 }}>Change</button>
-                <button onClick={remove} disabled={busy} className="sk-btn sk-btn--ghost" style={{ padding: '8px 13px', fontSize: 13, opacity: busy ? .5 : 1 }}>Remove</button>
+                <button onClick={remove} disabled={busy} className="sk-btn sk-btn--ghost" style={{ padding: '8px 13px', fontSize: 13, opacity: busy ? .5 : 1 }}>Remove all</button>
               </div>
             ) : null}
           </div>
@@ -8527,51 +8597,38 @@ function DashLicensedBibles() {
         {(!have || help) ? (
           <div style={{ fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 14 }}>
             <div style={{ fontWeight: 700, color: 'var(--ink)', marginBottom: 4 }}>Add licensed Bible translations</div>
-            <div>Your church can offer copyrighted translations like NIV, NLT, and NASB to your members. Each translation is streamed from the publisher. Your church holds the account, not TrinityOne.</div>
+            <div>Your church can offer copyrighted translations like NIV, NLT, ESV, and NASB to your members. Each translation is streamed from the publisher. Your church holds the account, not TrinityOne.</div>
             <div style={{ fontWeight: 700, marginTop: 8 }}>How to set up:</div>
             <ol style={{ margin: '4px 0 6px 18px', padding: 0 }}>
-              <li>Visit <b>api.bible</b> and create a free account</li>
-              <li>Copy your API key from the dashboard</li>
-              <li>Paste it here and pick which translations to offer</li>
+              <li>Sign up with <b>API.Bible</b>, <b>ESV API</b>, or your preferred Bible host</li>
+              <li>Copy your API key from their dashboard</li>
+              <li>Add a provider below, paste your key, and pick which translations to offer</li>
             </ol>
-            <div>The free plan includes 3 copyrighted translations. Your members will see them alongside your church's downloaded Bibles.</div>
+            <div>You can add multiple providers — for example, API.Bible for NLT and ESV API for ESV. Your members will see them all alongside your church's downloaded Bibles.</div>
           </div>
         ) : null}
         {showSetup ? (
           <div>
-            <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--ink-2)', marginBottom: 4 }}>Provider</label>
-            <select disabled value="api-bible" aria-label="Provider" style={Object.assign({}, inp, { opacity: .6, marginBottom: 12 })} onChange={function() {}}>
-              <option value="api-bible">API.Bible</option>
-            </select>
-            <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: 'var(--ink-2)', marginBottom: 4 }}>API key</label>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input type="text" value={keyText} placeholder="Paste your API.Bible key" aria-label="API key" autoComplete="off" spellCheck={false}
-                onChange={function(ev) { setKeyText(ev.target.value); setList(null); setErr(''); }} style={Object.assign({}, inp, { flex: 1 })} />
-              <button onClick={validate} disabled={checking || !keyText.trim()} title="Check this key with API.Bible" className="sk-btn sk-btn--clay" style={{ padding: '9px 16px', fontSize: 13.5, opacity: (checking || !keyText.trim()) ? .5 : 1 }}>Validate</button>
-            </div>
-            {checking ? <div role="status" style={{ marginTop: 10, fontSize: 13, color: 'var(--ink-2)' }}>Checking your key…</div> : null}
-            {err ? <div role="alert" style={{ marginTop: 10, fontSize: 13.5, color: 'var(--rose, #b4533f)' }}>{err}</div> : null}
-            {list && list.length ? (
-              <div style={{ marginTop: 14 }}>
-                <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--ink)', marginBottom: 6 }}>Tick the translations to offer. Pick one as the default.</div>
-                {list.map(function(t) {
-                  var on = !!picked[t.providerBibleId];
+            {cards.map(function(c, i) {
+              return <_BibleProviderCard key={i} idx={i} card={c} onUpdate={updateCard} onRemove={removeCard} allProviders={allProviders} inp={inp} savedTr={savedTr} />;
+            })}
+            <button onClick={addCard} className="sk-btn sk-btn--ghost" style={{ padding: '8px 14px', fontSize: 13, marginBottom: 12 }}>+ Add another provider</button>
+            {allChosen.length > 1 ? (
+              <div style={{ marginBottom: 12 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)', marginBottom: 4 }}>Pick one default for new members:</div>
+                {allChosen.map(function(t) {
                   return (
-                    <div key={t.providerBibleId} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0', borderBottom: '1px solid var(--line)' }}>
-                      <input type="checkbox" checked={on} aria-label={'Offer ' + t.name} onChange={function() { toggle(t.providerBibleId); }} />
-                      <span style={{ flex: 1, fontSize: 14, color: 'var(--ink)' }}>{t.name}{t.abbreviation ? ' (' + t.abbreviation + ')' : ''}</span>
-                      <label style={{ fontSize: 12.5, color: 'var(--ink-2)', display: 'flex', alignItems: 'center', gap: 4, opacity: on ? 1 : .4 }}>
-                        <input type="radio" name="licensed-default" disabled={!on} checked={on && effDef === t.providerBibleId} aria-label={'Default: ' + t.name} onChange={function() { setDefId(t.providerBibleId); }} /> Default
-                      </label>
-                    </div>
+                    <label key={t.providerBibleId} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '3px 0', fontSize: 13.5, color: 'var(--ink)', cursor: 'pointer' }}>
+                      <input type="radio" name="licensed-default" checked={effDef === t.providerBibleId} onChange={function() { setDefId(t.providerBibleId); }} /> {t.name}
+                    </label>
                   );
                 })}
-                <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
-                  <button onClick={save} disabled={busy || !chosen.length} title="Save these translations for your church" className="sk-btn sk-btn--clay" style={{ padding: '9px 18px', fontSize: 13.5, opacity: (busy || !chosen.length) ? .5 : 1 }}>{busy ? 'Saving…' : 'Save'}</button>
-                  {editing ? <button onClick={function() { setEditing(false); setList(null); setKeyText(''); setErr(''); }} className="sk-btn sk-btn--ghost" style={{ padding: '9px 14px', fontSize: 13.5 }}>Cancel</button> : null}
-                </div>
               </div>
             ) : null}
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button onClick={save} disabled={busy || (!allChosen.length && !allRequests.length)} className="sk-btn sk-btn--clay" style={{ padding: '9px 18px', fontSize: 13.5, opacity: (busy || (!allChosen.length && !allRequests.length)) ? .5 : 1 }}>{busy ? 'Saving…' : 'Save'}</button>
+              {editing ? <button onClick={function() { setEditing(false); setCards([emptyCard()]); setMsg(''); }} className="sk-btn sk-btn--ghost" style={{ padding: '9px 14px', fontSize: 13.5 }}>Cancel</button> : null}
+            </div>
           </div>
         ) : null}
         {msg ? <div role="status" style={{ marginTop: 10, fontSize: 13.5, color: 'var(--ink)', fontWeight: 700 }}>{msg}</div> : null}

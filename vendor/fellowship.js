@@ -5965,7 +5965,106 @@
       return { verses: splitVerses(d.content), copyright: String(d.copyright || "") };
     }
   };
-  window.BibleProviders = { providers: { "api-bible": apiBible }, usfmOf };
+  var ESV_BASE = "https://api.esv.org/v3/passage/text";
+  var esvApi = {
+    id: "esv-api",
+    name: "ESV API (Crossway)",
+    async validateKey(key) {
+      const k = String(key || "").trim();
+      if (!k) return { valid: false, error: "empty" };
+      let r;
+      try {
+        r = await fetch(ESV_BASE + "/?q=John+3:16", { headers: { Authorization: "Token " + k } });
+      } catch (e) {
+        return { valid: false, error: "network" };
+      }
+      if (r.status === 401 || r.status === 403) return { valid: false, error: "badkey", status: r.status };
+      if (!r.ok) return { valid: false, error: "http", status: r.status };
+      try {
+        await r.json();
+      } catch (e) {
+        return { valid: false, error: "badresponse" };
+      }
+      return { valid: true, translations: [{ id: "ESV", providerBibleId: "ESV", name: "English Standard Version", abbreviation: "ESV" }] };
+    },
+    async fetchChapter(key, _providerBibleId, book, chapter) {
+      const code = usfmOf(book), ch = parseInt(chapter, 10);
+      if (!code || !(ch >= 1)) return { verses: [], copyright: "", error: "badref" };
+      const name = NAMES[USFM.indexOf(code)] || code;
+      const q = encodeURIComponent(name + " " + ch);
+      let r;
+      try {
+        r = await fetch(ESV_BASE + "/?q=" + q + "&include-headings=false&include-footnotes=false&include-verse-numbers=true&include-passage-references=false&indent-paragraphs=0", { headers: { Authorization: "Token " + String(key || "") } });
+      } catch (e) {
+        return { verses: [], copyright: "", error: "network" };
+      }
+      if (r.status === 401 || r.status === 403) return { verses: [], copyright: "", error: "badkey" };
+      if (!r.ok) return { verses: [], copyright: "", error: "http" };
+      let j;
+      try {
+        j = await r.json();
+      } catch (e) {
+        return { verses: [], copyright: "", error: "badresponse" };
+      }
+      const text = Array.isArray(j.passages) ? j.passages.join("\n") : "";
+      return { verses: splitVerses(text), copyright: "Scripture quotations are from the ESV\xAE Bible, copyright \xA9 2001 by Crossway." };
+    }
+  };
+  var BIBLIA_BASE = "https://api.biblia.com/v1/bible";
+  var bibliaApi = {
+    id: "biblia",
+    name: "Biblia (Faithlife)",
+    async validateKey(key) {
+      const k = String(key || "").trim();
+      if (!k) return { valid: false, error: "empty" };
+      let r;
+      try {
+        r = await fetch(BIBLIA_BASE + "/find?key=" + encodeURIComponent(k));
+      } catch (e) {
+        return { valid: false, error: "network" };
+      }
+      if (r.status === 401 || r.status === 403) return { valid: false, error: "badkey", status: r.status };
+      if (!r.ok) return { valid: false, error: "http", status: r.status };
+      let j;
+      try {
+        j = await r.json();
+      } catch (e) {
+        return { valid: false, error: "badresponse" };
+      }
+      const bibles = Array.isArray(j.bibles) ? j.bibles : [];
+      const translations = bibles.filter((b) => b && b.bible).map((b) => ({
+        id: String(b.abbreviation || b.bible),
+        providerBibleId: String(b.bible),
+        name: String(b.title || b.bible),
+        abbreviation: String(b.abbreviation || "")
+      }));
+      return { valid: true, translations };
+    },
+    async fetchChapter(key, providerBibleId, book, chapter) {
+      const code = usfmOf(book), ch = parseInt(chapter, 10);
+      if (!code || !(ch >= 1) || !providerBibleId) return { verses: [], copyright: "", error: "badref" };
+      const name = NAMES[USFM.indexOf(code)] || code;
+      const passage = encodeURIComponent(name + " " + ch);
+      let r;
+      try {
+        r = await fetch(BIBLIA_BASE + "/content/" + encodeURIComponent(providerBibleId) + ".txt?key=" + encodeURIComponent(String(key || "")) + "&passage=" + passage + "&style=oneVersePerLine");
+      } catch (e) {
+        return { verses: [], copyright: "", error: "network" };
+      }
+      if (r.status === 401 || r.status === 403) return { verses: [], copyright: "", error: "badkey" };
+      if (!r.ok) return { verses: [], copyright: "", error: "http" };
+      let text;
+      try {
+        text = await r.text();
+      } catch (e) {
+        return { verses: [], copyright: "", error: "badresponse" };
+      }
+      const lines = text.split("\n").filter((l) => l.trim());
+      const verses = lines.map((l, i3) => ({ number: i3 + 1, text: l.trim() }));
+      return { verses, copyright: "" };
+    }
+  };
+  window.BibleProviders = { providers: { "api-bible": apiBible, "esv-api": esvApi, "biblia": bibliaApi }, usfmOf };
 
   // node_modules/nostr-tools/lib/esm/nip19.js
   var utf8Decoder5 = new TextDecoder("utf-8");
@@ -14854,7 +14953,11 @@
       return window.Fellowship._subChurchAddr(
         churchNpub,
         "trinityone/bible-api",
-        (c, id) => id === "" || id === "-key" ? { provider: String(c.provider || ""), translations: Array.isArray(c.translations) ? c.translations : [], key: typeof c.key === "string" ? c.key : "" } : { _other: true },
+        (c, id) => {
+          if (id === "") return { translations: Array.isArray(c.translations) ? c.translations : [], provider: c.provider || "" };
+          if (id === "-key") return { keys: c.keys && typeof c.keys === "object" ? c.keys : c.provider && c.key ? { [c.provider]: c.key } : {} };
+          return { _other: true };
+        },
         (docs) => {
           const list = docs.find((d) => d.id === "" && !d._locked && !d._other);
           if (!list) {
@@ -14862,8 +14965,9 @@
             return;
           }
           const kd = docs.find((d) => d.id === "-key" && !d._locked && !d._other);
-          const tr = list.translations.filter((t) => t && typeof t.id === "string" && t.id && typeof t.providerBibleId === "string" && t.providerBibleId).map((t) => ({ id: t.id, providerBibleId: t.providerBibleId, name: String(t.name || t.id), abbreviation: t.abbreviation ? String(t.abbreviation) : "", default: !!t.default }));
-          cb({ provider: list.provider, translations: tr, key: kd && kd.key && kd.provider === list.provider ? kd.key : "" });
+          const keysMap = kd && kd.keys ? kd.keys : {};
+          const tr = list.translations.filter((t) => t && typeof t.id === "string" && t.id && typeof t.providerBibleId === "string" && t.providerBibleId).map((t) => ({ id: t.id, providerBibleId: t.providerBibleId, name: String(t.name || t.id), abbreviation: t.abbreviation ? String(t.abbreviation) : "", default: !!t.default, provider: String(t.provider || list.provider || "") }));
+          cb({ translations: tr, keys: keysMap });
         }
       );
     },

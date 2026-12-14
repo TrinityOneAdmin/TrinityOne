@@ -75,4 +75,81 @@ const apiBible = {
   },
 };
 
-window.BibleProviders = { providers: { 'api-bible': apiBible }, usfmOf };
+// ESV API (api.esv.org) — Crossway's official API. Free tier with key. ESV only.
+const ESV_BASE = 'https://api.esv.org/v3/passage/text';
+
+const esvApi = {
+  id: 'esv-api',
+  name: 'ESV API (Crossway)',
+  async validateKey(key) {
+    const k = String(key || '').trim();
+    if (!k) return { valid: false, error: 'empty' };
+    let r;
+    try { r = await fetch(ESV_BASE + '/?q=John+3:16', { headers: { Authorization: 'Token ' + k } }); }
+    catch (e) { return { valid: false, error: 'network' }; }
+    if (r.status === 401 || r.status === 403) return { valid: false, error: 'badkey', status: r.status };
+    if (!r.ok) return { valid: false, error: 'http', status: r.status };
+    try { await r.json(); } catch (e) { return { valid: false, error: 'badresponse' }; }
+    return { valid: true, translations: [{ id: 'ESV', providerBibleId: 'ESV', name: 'English Standard Version', abbreviation: 'ESV' }] };
+  },
+  async fetchChapter(key, _providerBibleId, book, chapter) {
+    const code = usfmOf(book), ch = parseInt(chapter, 10);
+    if (!code || !(ch >= 1)) return { verses: [], copyright: '', error: 'badref' };
+    const name = NAMES[USFM.indexOf(code)] || code;
+    const q = encodeURIComponent(name + ' ' + ch);
+    let r;
+    try { r = await fetch(ESV_BASE + '/?q=' + q + '&include-headings=false&include-footnotes=false&include-verse-numbers=true&include-passage-references=false&indent-paragraphs=0', { headers: { Authorization: 'Token ' + String(key || '') } }); }
+    catch (e) { return { verses: [], copyright: '', error: 'network' }; }
+    if (r.status === 401 || r.status === 403) return { verses: [], copyright: '', error: 'badkey' };
+    if (!r.ok) return { verses: [], copyright: '', error: 'http' };
+    let j;
+    try { j = await r.json(); } catch (e) { return { verses: [], copyright: '', error: 'badresponse' }; }
+    const text = Array.isArray(j.passages) ? j.passages.join('\n') : '';
+    return { verses: splitVerses(text), copyright: 'Scripture quotations are from the ESV® Bible, copyright © 2001 by Crossway.' };
+  },
+};
+
+// Biblia API (biblia.com) — Faithlife/Logos. Several translations. Free tier with key.
+const BIBLIA_BASE = 'https://api.biblia.com/v1/bible';
+
+const bibliaApi = {
+  id: 'biblia',
+  name: 'Biblia (Faithlife)',
+  async validateKey(key) {
+    const k = String(key || '').trim();
+    if (!k) return { valid: false, error: 'empty' };
+    let r;
+    try { r = await fetch(BIBLIA_BASE + '/find?key=' + encodeURIComponent(k)); }
+    catch (e) { return { valid: false, error: 'network' }; }
+    if (r.status === 401 || r.status === 403) return { valid: false, error: 'badkey', status: r.status };
+    if (!r.ok) return { valid: false, error: 'http', status: r.status };
+    let j;
+    try { j = await r.json(); } catch (e) { return { valid: false, error: 'badresponse' }; }
+    const bibles = Array.isArray(j.bibles) ? j.bibles : [];
+    const translations = bibles.filter(b => b && b.bible).map(b => ({
+      id: String(b.abbreviation || b.bible),
+      providerBibleId: String(b.bible),
+      name: String(b.title || b.bible),
+      abbreviation: String(b.abbreviation || ''),
+    }));
+    return { valid: true, translations };
+  },
+  async fetchChapter(key, providerBibleId, book, chapter) {
+    const code = usfmOf(book), ch = parseInt(chapter, 10);
+    if (!code || !(ch >= 1) || !providerBibleId) return { verses: [], copyright: '', error: 'badref' };
+    const name = NAMES[USFM.indexOf(code)] || code;
+    const passage = encodeURIComponent(name + ' ' + ch);
+    let r;
+    try { r = await fetch(BIBLIA_BASE + '/content/' + encodeURIComponent(providerBibleId) + '.txt?key=' + encodeURIComponent(String(key || '')) + '&passage=' + passage + '&style=oneVersePerLine'); }
+    catch (e) { return { verses: [], copyright: '', error: 'network' }; }
+    if (r.status === 401 || r.status === 403) return { verses: [], copyright: '', error: 'badkey' };
+    if (!r.ok) return { verses: [], copyright: '', error: 'http' };
+    let text;
+    try { text = await r.text(); } catch (e) { return { verses: [], copyright: '', error: 'badresponse' }; }
+    const lines = text.split('\n').filter(l => l.trim());
+    const verses = lines.map((l, i) => ({ number: i + 1, text: l.trim() }));
+    return { verses, copyright: '' };
+  },
+};
+
+window.BibleProviders = { providers: { 'api-bible': apiBible, 'esv-api': esvApi, 'biblia': bibliaApi }, usfmOf };

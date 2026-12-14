@@ -2351,7 +2351,7 @@ window.safeImgUrl = function (v) {
   // (screens-library, screens-plans, screens-today, stew-dashboard) get [] on a miss, exactly as for a book a Bible does not have.
   const LIC_PFX = "trinityone.bibleCache.", LIC_TTL = 24 * 3600 * 1000, LIC_RETRY = 15000;
   const LIC_CHAPS = [50,40,27,36,34,24,21,4,31,24,22,25,29,36,10,13,10,42,150,31,12,8,66,52,5,48,12,14,3,9,1,4,7,3,3,3,2,14,4,28,16,24,21,28,16,16,13,6,6,4,4,5,3,6,4,3,1,13,5,5,3,5,1,1,1,22];
-  let licCfg = { provider: "", key: "", translations: [] };
+  let licCfg = { keys: {}, translations: [] };
   let licRev = 0, licPicked = false, licApplied = false;
   const LIC_PICK_KEY = "trinityone.bible.licensedPick";
   const licMem = {}, licState = {}, licBusy = {};
@@ -2384,7 +2384,7 @@ window.safeImgUrl = function (v) {
     const books = []; const maxChap = {};
     for(let b = 1; b <= 66; b++){ books.push(b); maxChap[b] = LIC_CHAPS[b - 1]; }
     return {
-      abbr: t.id, name: t.name, kind: "licensed", category: "bibles", licensed: true, providerBibleId: t.providerBibleId, books, maxChap,
+      abbr: t.id, name: t.name, kind: "licensed", category: "bibles", licensed: true, provider: t.provider || "", providerBibleId: t.providerBibleId, books, maxChap,
       getVerses: (b, c) => {
         const e = _licRead(t.id, b, c);
         return e ? e.verses.map(v => ({ v: v.number, html: _storyEscape(v.text), text: String(v.text) })) : [];
@@ -2396,7 +2396,8 @@ window.safeImgUrl = function (v) {
   function setLicensed(cfg){
     const tr = cfg && Array.isArray(cfg.translations) ? cfg.translations.filter(t => t && t.id && t.providerBibleId) : [];
     const prev = licCfg;
-    licCfg = { provider: cfg ? String(cfg.provider || "") : "", key: cfg ? String(cfg.key || "") : "", translations: tr };
+    const keys = (cfg && cfg.keys && typeof cfg.keys === "object") ? cfg.keys : (cfg && cfg.provider && cfg.key ? { [cfg.provider]: cfg.key } : {});
+    licCfg = { keys, translations: tr };
     let changed = false;
     for(const a of order.slice()){ if(modules[a] && modules[a].licensed && !tr.some(t => t.id === a)){ if(active === a) active = order.find(x => !(modules[x] && modules[x].licensed)) || null; delete modules[a]; order = order.filter(x => x !== a); changed = true; } }
     for(const t of tr){
@@ -2405,7 +2406,7 @@ window.safeImgUrl = function (v) {
       modules[t.id] = _licSource(t); if(!order.includes(t.id)) order.push(t.id);
       if(!had) changed = true;
     }
-    if(licCfg.key !== prev.key){ Object.keys(licState).forEach(k => delete licState[k]); changed = true; }
+    if(JSON.stringify(licCfg.keys) !== JSON.stringify(prev.keys)){ Object.keys(licState).forEach(k => delete licState[k]); changed = true; }
     // Which licensed translation opens? The member's OWN last pick (a licensed one is remembered here, since it has no module record);
     // else, for a member who has never picked any translation, the church default. Once per session: a later list change never yanks the reader.
     if(!licApplied && !licPicked){
@@ -2435,10 +2436,12 @@ window.safeImgUrl = function (v) {
     const prev = licState[sk];
     if(licBusy[sk]) return licBusy[sk];
     if(prev && prev.state !== "loading" && Date.now() - prev.at < LIC_RETRY) return Promise.resolve();
-    const P = window.BibleProviders && window.BibleProviders.providers && window.BibleProviders.providers[licCfg.provider];
-    if(!P || !licCfg.key){ licState[sk] = { state: "unavailable", at: Date.now() }; licRev++; notify(); return Promise.resolve(); }
+    const prov = s.provider || "";
+    const P = window.BibleProviders && window.BibleProviders.providers && window.BibleProviders.providers[prov];
+    const pKey = licCfg.keys[prov] || "";
+    if(!P || !pKey){ licState[sk] = { state: "unavailable", at: Date.now() }; licRev++; notify(); return Promise.resolve(); }
     licState[sk] = { state: "loading", at: Date.now() };
-    licBusy[sk] = Promise.resolve(P.fetchChapter(licCfg.key, s.providerBibleId, b, c)).then(r => {
+    licBusy[sk] = Promise.resolve(P.fetchChapter(pKey, s.providerBibleId, b, c)).then(r => {
       if(r && !r.error && Array.isArray(r.verses) && r.verses.length){
         _licWrite(id, b, c, { ts: Date.now(), verses: r.verses, copyright: String(r.copyright || "") });
         delete licState[sk];

@@ -16961,26 +16961,36 @@ window.Steward = {
   async publishBibleApi(cfg) {
     _lastSaveFail = '';
     if (!sk || !cfg) return null;
-    const provider = String(cfg.provider || '').slice(0, 40);
-    const key = String(cfg.key || '').trim().slice(0, 200);
-    const tr = (Array.isArray(cfg.translations) ? cfg.translations : []).filter(t => t && t.id && t.providerBibleId).slice(0, 60).map(t => {
-      const o = { id: String(t.id).slice(0, 40), providerBibleId: String(t.providerBibleId).slice(0, 80), name: String(t.name || t.id).slice(0, 120) };
-      if (t.abbreviation) o.abbreviation = String(t.abbreviation).slice(0, 20);
-      if (t.default) o.default = true;
-      return o;
-    });
-    if (!provider || !key || !tr.length) return null;
-    if (!tr.some(t => t.default)) tr[0].default = true;          // exactly one default, always
-    else { let seen = false; for (const t of tr) { if (t.default) { if (seen) delete t.default; seen = true; } } }
+    const configs = Array.isArray(cfg.configs) ? cfg.configs : [cfg];
+    const allTr = []; const keysMap = {};
+    for (const c of configs) {
+      const provider = String(c.provider || '').slice(0, 40);
+      const key = String(c.key || '').trim().slice(0, 200);
+      const tr = (Array.isArray(c.translations) ? c.translations : []).filter(t => t && t.id && t.providerBibleId).slice(0, 60).map(t => {
+        const o = { id: String(t.id).slice(0, 40), providerBibleId: String(t.providerBibleId).slice(0, 80), name: String(t.name || t.id).slice(0, 120), provider };
+        if (t.abbreviation) o.abbreviation = String(t.abbreviation).slice(0, 20);
+        if (t.default) o.default = true;
+        return o;
+      });
+      if (!provider || !key || !tr.length) continue;
+      keysMap[provider] = key;
+      allTr.push(...tr);
+    }
+    if (!allTr.length || !Object.keys(keysMap).length) return null;
+    if (!allTr.some(t => t.default)) allTr[0].default = true;
+    else { let seen = false; for (const t of allTr) { if (t.default) { if (seen) delete t.default; seen = true; } } }
+    const requests = Array.isArray(cfg.requests) ? cfg.requests.filter(r => r && r.name).slice(0, 10).map(r => ({ name: String(r.name).slice(0, 80), detail: String(r.detail || '').slice(0, 400) })) : [];
     if (_addrLocked(BIBLE_API_KEY_D)) return _saveFailed('locked');
-    const sealed = await _sealChurchDocReady({ provider, key });
-    if (sealed == null) return _saveFailed('nokey');           // never in the clear
+    const sealed = await _sealChurchDocReady({ keys: keysMap });
+    if (sealed == null) return _saveFailed('nokey');
     const po = {};
     const okKey = await publish(feChurch({ kind: 30078, created_at: now(), tags: [['d', BIBLE_API_KEY_D], ['t', NET]], content: sealed }), po);
     if (!okKey) return _saveFailed(/newer version/i.test(po.reason || '') ? 'clash' : 'relay');
-    const okList = await publish(feChurch({ kind: 30078, created_at: now(), tags: [['d', BIBLE_API_D], ['t', NET]], content: JSON.stringify({ provider, translations: tr }) }), po);
+    const listContent = { translations: allTr };
+    if (requests.length) listContent.requests = requests;
+    const okList = await publish(feChurch({ kind: 30078, created_at: now(), tags: [['d', BIBLE_API_D], ['t', NET]], content: JSON.stringify(listContent) }), po);
     if (!okList) return _saveFailed(/newer version/i.test(po.reason || '') ? 'clash' : 'relay');
-    return { provider, translations: tr, ts: now() };
+    return { translations: allTr, requests, ts: now() };
   },
   // Remove the integration: tombstone BOTH documents. Resolves true only when both went out.
   async removeBibleApi() {
