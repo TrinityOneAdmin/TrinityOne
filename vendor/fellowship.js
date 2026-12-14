@@ -7880,7 +7880,7 @@
       }
       const added = [];
       for (const e of entries || []) {
-        const u = _netDocDialUrl(e && e.url);
+        let u = _netDocDialUrl(e && e.url);
         if (!u) continue;
         if (/^ws:/i.test(u) && !/^ws:\/\/(127\.\d{1,3}\.\d{1,3}\.\d{1,3}|localhost|\[::1\])(:\d+)?\/relay$/i.test(u)) continue;
         if (CANONICAL_RELAYS.includes(u) || DEFAULT_RELAYS.includes(u)) continue;
@@ -7910,7 +7910,43 @@
         } catch (err) {
           detail = { proof: null, reached: false };
         }
-        const proof = detail && detail.proof;
+        let proof = detail && detail.proof;
+        if (!proof && !detail.reached) {
+          let resolvedUrl = null;
+          if (e.name) {
+            try {
+              const resolved = await window.Fellowship.resolveRelayName(e.name);
+              if (resolved && resolved.url && resolved.url !== u) resolvedUrl = resolved.url;
+            } catch (err) {
+            }
+          }
+          if (!resolvedUrl) {
+            try {
+              const dir = _loadRelayDir();
+              const wantKey2 = String(e && e.pubkey || "").toLowerCase();
+              for (const [, rec] of Object.entries(dir.byHandle || {})) {
+                if (String(rec.pub || "").toLowerCase() === wantKey2 && rec.url && rec.url !== u) {
+                  resolvedUrl = rec.url;
+                  break;
+                }
+              }
+            } catch (err) {
+            }
+          }
+          if (resolvedUrl) {
+            const normalized = _netDocDialUrl(resolvedUrl);
+            if (normalized) {
+              moved.push(u);
+              u = normalized;
+              try {
+                detail = await verifyRelayIdentityDetailed(u);
+              } catch (err2) {
+                detail = { proof: null, reached: false };
+              }
+              proof = detail && detail.proof;
+            }
+          }
+        }
         if (!proof) continue;
         if (String(proof.relayPub || "").toLowerCase() !== String(e && e.pubkey || "").toLowerCase()) continue;
         const ok = await isNetworkRelay(cp, u, {
@@ -7937,6 +7973,14 @@
           for (const x of moved) delete mine.rows[x];
           rec[cp] = mine;
           writeRec(rec);
+          if (e.name && _relayHandle(e.name)) {
+            try {
+              const ns = JSON.parse(localStorage.getItem("trinityone.relaynames") || "{}");
+              ns[cp] = _relayHandle(e.name);
+              localStorage.setItem("trinityone.relaynames", JSON.stringify(ns));
+            } catch (err) {
+            }
+          }
           if (moved.length) for (const x of _dropRevokedNetDocRows(cp, moved, rec)) {
             try {
               _gate.forget(x);

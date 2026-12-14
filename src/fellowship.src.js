@@ -1508,7 +1508,7 @@ async function adoptChurchNetDocAddresses(cp, opts) {
     // phone fill its cap community-first and could push the church's own box past slot 8. If that ever matters,
     // sort own-first HERE rather than relying on the document's accidental order.
     for (const e of (entries || [])) {
-      const u = _netDocDialUrl(e && e.url);
+      let u = _netDocDialUrl(e && e.url);
       if (!u) continue;
       // NO CLEARTEXT. Every other route a phone learns a box by refuses anything but wss:// (adoptInviteRelays,
       // resolveRelayName, kind-10002 `r` tags); a console served over plain http signs a ws:// origin, and dialling
@@ -1549,7 +1549,34 @@ async function adoptChurchNetDocAddresses(cp, opts) {
       // is proved and admitted in ONE round trip (the invite-path idiom, adoptInviteRelays).
       let detail;
       try { detail = await verifyRelayIdentityDetailed(u); } catch (err) { detail = { proof: null, reached: false }; }
-      const proof = detail && detail.proof;
+      let proof = detail && detail.proof;
+      if (!proof && !detail.reached) {
+        let resolvedUrl = null;
+        if (e.name) {
+          try {
+            const resolved = await window.Fellowship.resolveRelayName(e.name);
+            if (resolved && resolved.url && resolved.url !== u) resolvedUrl = resolved.url;
+          } catch (err) {}
+        }
+        if (!resolvedUrl) {
+          try {
+            const dir = _loadRelayDir();
+            const wantKey = String((e && e.pubkey) || '').toLowerCase();
+            for (const [, rec] of Object.entries(dir.byHandle || {})) {
+              if (String(rec.pub || '').toLowerCase() === wantKey && rec.url && rec.url !== u) { resolvedUrl = rec.url; break; }
+            }
+          } catch (err) {}
+        }
+        if (resolvedUrl) {
+          const normalized = _netDocDialUrl(resolvedUrl);
+          if (normalized) {
+            moved.push(u);
+            u = normalized;
+            try { detail = await verifyRelayIdentityDetailed(u); } catch (err2) { detail = { proof: null, reached: false }; }
+            proof = detail && detail.proof;
+          }
+        }
+      }
       if (!proof) continue;
       if (String(proof.relayPub || '').toLowerCase() !== String((e && e.pubkey) || '').toLowerCase()) continue;
       // ADMIT via the member predicate, reusing the proof. Same roots as every other add route.
@@ -1575,6 +1602,9 @@ async function adoptChurchNetDocAddresses(cp, opts) {
         for (const x of moved) delete mine.rows[x];
         rec[cp] = mine;
         writeRec(rec);
+        if (e.name && _relayHandle(e.name)) {
+          try { const ns = JSON.parse(localStorage.getItem('trinityone.relaynames') || '{}'); ns[cp] = _relayHandle(e.name); localStorage.setItem('trinityone.relaynames', JSON.stringify(ns)); } catch (err) {}
+        }
         // …and off the phone, unless something else still needs the old address (_dropRevokedNetDocRows refuses
         // the shared pool, another church's row, and any church's invite or kind-10002 box). The gate forgets
         // what was dropped, so a dead address is not kept as "proved" for the rest of its 30 days.
