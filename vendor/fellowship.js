@@ -7961,14 +7961,11 @@
                 if (!_syncDirCache) _syncDirCache = { records: [] };
               }
               for (const ev of Array.isArray(_syncDirCache.records) ? _syncDirCache.records : []) {
-                const evPub = String(ev.pubkey || "").toLowerCase();
-                if (evPub !== wantKey2) continue;
-                const tags = ev && Array.isArray(ev.tags) ? ev.tags : [];
-                const relUrl = (tags.find((t) => t[0] === "relay") || [])[1];
-                const h = (tags.find((t) => t[0] === "handle") || [])[1];
-                if (relUrl && relUrl !== u) {
-                  resolvedUrl = relUrl;
-                  if (h && !e.name) e.name = h;
+                const rec = _verifyDirRecord(ev);
+                if (!rec || rec.pub !== wantKey2) continue;
+                if (rec.url && rec.url !== u) {
+                  resolvedUrl = rec.url;
+                  if (rec.handle && !e.name) e.name = rec.handle;
                   break;
                 }
               }
