@@ -5187,7 +5187,13 @@
   function NostrBackend(cache) {
     var KIND = 30078;
     var SYNC = {
-      "data/chatseen": { d: "trinityone/chatseen", priv: true }
+      "data/chatseen": { d: "trinityone/chatseen", priv: true },
+      "data/highlights": { d: "trinityone/highlights", priv: true },
+      "data/bookmarks": { d: "trinityone/bookmarks", priv: true },
+      "data/notes": { d: "trinityone/notes", priv: true },
+      "data/journal": { d: "trinityone/journal", priv: true },
+      "data/prayer": { d: "trinityone/prayer", priv: true },
+      "settings": { d: "trinityone/settings", priv: true }
     };
     var D_TO_KEY = {};
     Object.keys(SYNC).forEach(function(k) {

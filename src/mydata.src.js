@@ -54,12 +54,18 @@ function NostrBackend(cache) {
   // Nothing is lost by encrypting: pull() only ever reads authors:[pub] — your own docs — and no other
   // code in the tree subscribes to these d-tags. The relay-side default-deny gate (ea203ec) is the other
   // half of this fix; encrypting here means a non-enforcing relay in the pool can't leak them either.
-  // Personal documents (highlights, bookmarks, notes, journal, prayer, settings) are DEVICE-ONLY.
-  // Owner decision 2026-09-27 (D1): they stay on the phone, carried by the member's own backup file.
-  // They are NOT synced to relays. Only chatseen (unread marks) syncs — it is wiped at every lock
-  // and the relay copy is the only thing that restores it.
+  // Personal documents (highlights, bookmarks, notes, journal, prayer, settings) SYNC across the member's
+  // devices, encrypted (NIP-44, self-sealed; the relay admits author-only reads). Owner decision 2026-12-15
+  // REVERSES D1 (2026-09-27, device-only). chatseen is also wiped at lock and restores from here.
+  // NOTE the key shapes: the five list types are 'data/' + type; settings is the bare key 'settings'.
   var SYNC = {
-    'data/chatseen':   { d: 'trinityone/chatseen',  priv: true  },
+    'data/chatseen':    { d: 'trinityone/chatseen',    priv: true },
+    'data/highlights':  { d: 'trinityone/highlights',  priv: true },
+    'data/bookmarks':   { d: 'trinityone/bookmarks',   priv: true },
+    'data/notes':       { d: 'trinityone/notes',       priv: true },
+    'data/journal':     { d: 'trinityone/journal',     priv: true },
+    'data/prayer':      { d: 'trinityone/prayer',      priv: true },
+    'settings':         { d: 'trinityone/settings',    priv: true },
   };
   var D_TO_KEY = {};
   Object.keys(SYNC).forEach(function (k) { D_TO_KEY[SYNC[k].d] = k; });
