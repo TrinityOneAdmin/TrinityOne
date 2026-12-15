@@ -110,3 +110,79 @@ test('endBrowserLink drops the key: a later await is refused', async () => {
   browser.endBrowserLink();
   await assert.rejects(browser.awaitBrowserLink(RELAY, b.pub, 100), /Start the sign-in/);
 });
+
+// ── THE SCREEN: rendered, not text-matched (CLAUDE.md rules 1 and 3) ─────────────────────────────────────────
+import { loadScreen, miniReact, texts, button, reads } from './render-jsx-screen.mjs';
+
+function onboarding(extra = {}) {
+  const { React, draw } = miniReact();
+  const calls = { begin: [], end: 0 };
+  const globals = {
+    React, console, setTimeout, clearTimeout, setInterval, clearInterval,
+    useDialogA11y: () => {},
+    Icon: ({ name }) => React.createElement('i', { 'data-icon': name }),
+    document: { addEventListener() {}, removeEventListener() {}, querySelector: () => null, createElement: () => ({ style: {} }) },
+    navigator: { userAgent: '', clipboard: null },
+    location: { search: '', hostname: 'x', href: 'https://localhost/' },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {}, key: () => null, length: 0 },
+    fetch: async () => ({ ok: false, json: async () => ({}) }),
+    cx: (...a) => a.filter(Boolean).join(' '),
+    Sheet: () => null, IconBtn: () => null, Halo: () => null, SectionLabel: () => null, QRScanner: () => null,
+    lsGet: (k, d) => d, lsSet: () => {},
+    window: {
+      addEventListener() {}, removeEventListener() {}, innerWidth: 360,
+      TrinityIdentity: {
+        current: null, locked: false, hasPin: () => false, isLocked: () => false, canRemember: () => false, rememberDays: 30,
+        beginTransfer: () => ({ qr: 'trinityone:xfer:' + 'a'.repeat(64) }), endTransfer() {},
+        beginBrowserLink: (relay) => { calls.begin.push(relay); return { pub: 'b'.repeat(64), relay, qr: 'trinityone/link#' + 'b'.repeat(64) + '@' + relay }; },
+        endBrowserLink: () => { calls.end++; },
+        awaitBrowserLink: () => new Promise(() => {}),
+        qrSVG: (t) => '<svg data-qr="' + t + '"/>',
+      },
+      Fellowship: { ready: Promise.resolve(), churchRelays: () => ['wss://relay.example/ws'], relays: [], CANONICAL_RELAYS: [] },
+      ...extra,
+    },
+  };
+  const { IdentityOnboarding } = loadScreen('app/identity.jsx', ['IdentityOnboarding'], globals);
+  const props = { open: true, initialRestore: true, onDone() {}, onSkip() {} };
+  return { draw: () => draw(IdentityOnboarding, props), calls };
+}
+
+test('screen: the restore choices say "and your notes", offer "Sign in with my phone", and no longer say "not your notes"', () => {
+  const { draw } = onboarding();
+  const said = reads(draw());
+  assert.match(said, /Sign in with my phone/, 'the browser sign-in choice is not on the screen');
+  assert.match(said, /Scan a code with your phone — one scan, nothing to type/);
+  assert.match(said, /and your notes/, 'the 12-words choice does not say it brings your notes back');
+  assert.doesNotMatch(said, /not your notes/, 'the 12-words choice still says it does NOT bring your notes back');
+});
+
+test('screen: tapping "Sign in with my phone" shows the QR for the throwaway key and relay, and Back drops the key', () => {
+  const { draw, calls } = onboarding();
+  button(draw(), 'Sign in with my phone')[0].props.onClick();
+  const tree = draw();
+  assert.deepEqual(calls.begin, ['wss://relay.example/ws'], 'the sign-in did not start on the church relay');
+  const said = reads(tree);
+  assert.match(said, /Connect a browser/, 'the screen does not tell the member where to scan from');
+  assert.match(JSON.stringify(tree), /trinityone\/link#b{64}@wss:\/\/relay\.example\/ws/, 'the QR does not carry the throwaway key and relay');
+  button(tree, 'Back')[0].props.onClick();
+  assert.equal(calls.end, 1, 'Back left the throwaway key alive');
+  assert.match(reads(draw()), /Sign in with my phone/, 'Back did not return to the choices');
+});
+
+test('screen: the 12-words route no longer says notes stay on the old phone', () => {
+  const { draw } = onboarding();
+  button(draw(), 'I have my 12 words')[0].props.onClick();
+  const said = reads(draw());
+  assert.match(said, /Restore your account/, 'not the words screen — re-anchor this test');
+  assert.doesNotMatch(said, /kept only on your old phone/);
+});
+
+test('screen: the phone-to-phone instructions say "Use on another phone", not "Move to a new phone"', () => {
+  const { draw } = onboarding();
+  button(draw(), 'I still have my old phone')[0].props.onClick();
+  const said = reads(draw());
+  assert.match(said, /Show this to your old phone/, 'not the transfer screen — re-anchor this test');
+  assert.match(said, /Use on another phone/);
+  assert.doesNotMatch(said, /Move to a new phone/);
+});
