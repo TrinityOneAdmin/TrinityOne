@@ -184,7 +184,7 @@ function BackupCard({ ctx }) {
   { ic: 'pen', label: 'Journals & notes' },
   { ic: 'marker', label: 'Highlights' },
   { ic: 'bookmark', label: 'Bookmarks' },
-  { ic: 'shield', label: 'Your notes stay on this phone', sub: 'back them up here so they travel with you' }];
+  { ic: 'shield', label: 'Your notes, encrypted', sub: 'a backup keeps a copy even if you lose every device' }];
 
   // NO "OK" RUNG. This file holds the member's twelve words, so it is not a document that a six-character
   // code protects — an attacker who has it guesses offline, on their own hardware, for as long as they like.
