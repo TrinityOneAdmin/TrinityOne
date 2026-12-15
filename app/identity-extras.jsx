@@ -493,7 +493,7 @@ function MovePhoneSheet({ open, onClose, ctx }) {
   return (
     <BottomSheet open={open} onClose={onClose} maxHeight="88%" z={60}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-        <div style={{ fontFamily: 'var(--font-display)', fontSize: 19, fontWeight: 700 }}>Move to a new phone</div>
+        <div style={{ fontFamily: 'var(--font-display)', fontSize: 19, fontWeight: 700 }}>Use on another phone</div>
         <IconBtn name="x" onClick={onClose} />
       </div>
       {stage === 'intro' ? (<React.Fragment>
@@ -548,6 +548,69 @@ function MovePhoneSheet({ open, onClose, ctx }) {
     </BottomSheet>
   );
 }
+
+// ── PHONE: connect a BROWSER ──────────────────────────────────────────────────────────────────────────
+// The browser's "Sign in with my phone" screen shows a QR (a throwaway PUBLIC key + a relay). This phone scans it,
+// seals its 12 words to that key and sends them through the relay as an ephemeral event (never stored). Both screens
+// then show the same check code; the member compares them, and only the BROWSER adopts the account on "They match".
+// The relay named in the QR must be one this phone already uses: a code that points somewhere else is refused, so
+// a swapped QR cannot make this phone dial an arbitrary address (and no relay list is widened by this).
+function _linkRelayKnown(relay) {
+  const F = window.Fellowship || {};
+  const norm = (u) => String(u || '').trim().replace(/\/+$/, '').toLowerCase();
+  let known = [];
+  try { known = [].concat(typeof F.churchRelays === 'function' ? F.churchRelays() : [], F.relays || [], F.CANONICAL_RELAYS || []); } catch (e) {}
+  return known.some(u => norm(u) === norm(relay));
+}
+function ConnectBrowserSheet({ open, onClose, ctx }) {
+  const [stage, setStage] = useIx('intro');   // intro | scan | busy | check
+  const [sas, setSas] = useIx('');
+  const [err, setErr] = useIx('');
+  useIxE(() => { if (!open) { setStage('intro'); setSas(''); setErr(''); } }, [open]);
+  const onScan = async (text) => {
+    setErr(''); setStage('busy');
+    try {
+      const m = /^trinityone\/link#[0-9a-f]{64}@(\S+)$/i.exec(String(text || '').trim());
+      if (m && !_linkRelayKnown(m[1])) throw new Error('That code is for a relay this phone doesn’t use, so it wasn’t sent anything.');
+      const r = await window.TrinityIdentity.sendBrowserLink(text);
+      setSas(r.sas); setStage('check');
+    } catch (e) { setErr((e && e.message) || 'That wasn’t a TrinityOne sign-in code.'); setStage('scan'); }
+  };
+  return (
+    <BottomSheet open={open} onClose={onClose} maxHeight="88%" z={60}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+        <div style={{ fontFamily: 'var(--font-display)', fontSize: 19, fontWeight: 700 }}>Connect a browser</div>
+        <IconBtn name="x" onClick={onClose} />
+      </div>
+      {stage === 'intro' ? (<React.Fragment>
+        <p style={{ fontFamily: 'var(--font-read)', fontSize: 15.5, lineHeight: 1.55, color: 'var(--ink-2)', margin: '4px 0 16px', textWrap: 'pretty' }}>
+          On the computer, open TrinityOne and choose <b>“I’ve used it before” → “Sign in with my phone”</b>. It will show a code. Scan it with this phone.
+        </p>
+        <p style={{ fontSize: 13, color: 'var(--ink-3)', lineHeight: 1.5, margin: '0 0 16px' }}>
+          Afterwards both screens show a check code. Compare them before you finish — they must be identical. Your 12 words are sealed so only that one browser can open them, and you’ll stay signed in here too.
+        </p>
+        <button onClick={() => { setErr(''); setStage('scan'); }} style={{ width: '100%', padding: 15, borderRadius: 15, border: 'none', cursor: 'pointer', background: 'var(--clay)', color: 'var(--on-clay)', fontFamily: 'var(--font-ui)', fontSize: 16, fontWeight: 700 }}>Scan the code</button>
+      </React.Fragment>) : stage === 'scan' ? (<React.Fragment>
+        {err ? <div role="alert" style={{ fontSize: 13.5, color: 'var(--clay-ink)', fontWeight: 700, marginBottom: 10 }}>{err}</div> : null}
+        <QRScanner onResult={onScan} onCancel={() => setStage('intro')} prompt="Point at the code on the computer"
+          onManual={onScan} manualPrompt="Paste the code from the computer" />
+      </React.Fragment>) : stage === 'busy' ? (
+        <p style={{ textAlign: 'center', fontSize: 15, color: 'var(--ink-2)', fontWeight: 600, margin: '20px 0' }}>Sending…</p>
+      ) : (<React.Fragment>
+        <p style={{ fontFamily: 'var(--font-read)', fontSize: 15.5, lineHeight: 1.55, color: 'var(--ink-2)', margin: '4px 0 14px', textWrap: 'pretty' }}>
+          The computer is showing a check code. Does it match this one?
+        </p>
+        <div style={{ textAlign: 'center', marginBottom: 14, border: '1px solid var(--line)', borderRadius: 16, background: 'var(--surface)', padding: '14px 12px' }}>
+          <div style={{ fontSize: 12.5, color: 'var(--ink-3)', fontWeight: 700, letterSpacing: '.5px' }}>CHECK CODE</div>
+          <div style={{ fontFamily: 'var(--mono)', fontSize: 25, fontWeight: 700, letterSpacing: '3px', color: 'var(--ink)', margin: '4px 0 2px' }}>{sas}</div>
+        </div>
+        <button onClick={() => { onClose(); ctx.toast('Connected'); }} style={{ width: '100%', padding: 15, borderRadius: 15, border: 'none', cursor: 'pointer', background: 'var(--clay)', color: 'var(--on-clay)', fontFamily: 'var(--font-ui)', fontSize: 16, fontWeight: 700 }}>They match</button>
+        <button onClick={() => { setSas(''); setErr('Stopped — if the codes differ, the code you scanned was read by another computer. Scan the fresh code it shows, and tell a steward if it happens again.'); setStage('scan'); }} style={{ width: '100%', padding: 13, borderRadius: 14, border: '1px solid var(--line)', cursor: 'pointer', background: 'var(--surface)', fontFamily: 'var(--font-ui)', fontSize: 15, fontWeight: 700, color: 'var(--ink)', marginTop: 8 }}>They’re different</button>
+      </React.Fragment>)}
+    </BottomSheet>
+  );
+}
+window.ConnectBrowserSheet = ConnectBrowserSheet;
 
 function InviteSheet({ open, onClose, identity, ctx }) {
   // L4: a friend invite is a JOIN LINK — no identity handed over. They open it, their app mints its own key,

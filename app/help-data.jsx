@@ -200,7 +200,7 @@ window.HelpData = {
           // so the relay — which for a self-hosting church IS the church — can see WHO messaged whom and when.
           // For a congregation where the social graph is the danger, someone could act on the old sentence in a
           // way that gets them hurt. Say exactly what is and isn't hidden, and where to ask.
-          { lead: 'What you write stays between you.', text: 'Your notes stay on your phone. What’s inside a direct message can only be read by you and the person you’re writing to — not your church, not us. The server that carries it can still see that you messaged someone, and when. If that matters where you live, ask your leaders how your church’s server is run.' },
+          { lead: 'What you write stays between you.', text: 'Your notes are encrypted — only you can read them, even on the relay. What’s inside a direct message can only be read by you and the person you’re writing to — not your church, not us. The server that carries it can still see that you messaged someone, and when. If that matters where you live, ask your leaders how your church’s server is run.' },
           // WHERE THE ROOM DISCLOSURE LIVES NOW. Until 2026-08-13 every church room carried the sentence
           // "Church room · not end-to-end encrypted, so the relay can read messages here" across the top,
           // every time it was opened. The owner removed it: a permanent warning on a screen you open twenty
@@ -390,14 +390,14 @@ window.HelpData = {
         // the backup FILE is the only way back — and that became wrong on 2026-07-26, when the member app got
         // the three routes below. Copy that denies a capability is as costly as copy that invents one: it sends
         // a member who has their words to "start fresh" as a stranger to their own church.
-        { type: 'steps', label: 'Move to a new phone', items: [
+        { type: 'steps', label: 'Use on another phone', items: [
           'Install the Study Bible on the new phone and open it.',
           'Choose “I’ve used it before”.',
           'Still have the old phone? Pick “I still have my old phone” and hold the two together — nothing to type. Otherwise type your 12 words.',
           'Compare the check code on both phones before you finish — all eight characters must match.',
           'You’re back — same account, same church, same groups.',
         ] },
-        { type: 'note', text: 'Your notes, journal and highlights live only on the old phone. Restore your backup file afterwards to bring those across too — the 12 words bring back who you are, the file brings back what you wrote. One more thing the words don’t bring back: which churches you followed. Nothing is lost, but you’ll need to follow each one again with its link or QR code — it takes a moment.' },
+        { type: 'note', text: 'Your notes, journal and highlights sync automatically — they’ll appear on your new phone once it connects to your church. One more thing the words don’t bring back: which churches you followed. Nothing is lost, but you’ll need to follow each one again with its link or QR code — it takes a moment.' },
         { type: 'callout', tone: 'sage', text: 'Lost the words AND the old phone? Ask a steward. Choose “I’ve lost my 12 words”, show them the code on your screen, and your church can put you back in your place. Your old private messages stay locked — nobody can open those, which is the point of them being private.' },
         { type: 'tech', text: 'The backup file holds your BIP-39 identity plus your local study data, encrypted with your passphrase (AES-GCM, key stretched with memory-hard Argon2id; older files still open with the PBKDF2 they were made with). Restoring re-derives the same key, so you are the same person to your church. Note that your followed churches are stored on this device, so re-following is a manual step today.' },
       ],
