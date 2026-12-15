@@ -7758,7 +7758,7 @@ window.Fellowship = {
         } catch {}
       },
       onroster() { _reduceAll(versions, byId, _trust); emit(); },   // a revocation must promote the church's copy, not just hide theirs   // the church-signed steward roster arrived/changed — re-filter
-      oneose() { eosed = true; if (byId.size) emit(); },   // sticky: don't blank cards on a reconnect's EOSE-before-events; genuine removals come via the delete path
+      oneose() { eosed = true; emit(); },   // emit() guards on eosed internally; safe on reconnect because cache+replay fill byId before this fires
     });
   },
 
@@ -7785,7 +7785,7 @@ window.Fellowship = {
         try { const c = JSON.parse(e.content); _absorbById(versions, byId, id, { id, ...c, ts: e.created_at, _by: e.pubkey }, _trust); emit(); } catch {}
       },
       onroster() { _reduceAll(versions, byId, _trust); emit(); },   // a revocation must promote the church's copy, not just hide theirs   // re-filter once the steward roster lands (steward-authored categories)
-      oneose() { eosed = true; if (byId.size) emit(); },   // sticky: don't blank cards on a reconnect's EOSE-before-events; genuine removals come via the delete path
+      oneose() { eosed = true; emit(); },   // emit() guards on eosed internally; safe on reconnect because cache+replay fill byId before this fires
     });
   },
 
@@ -8348,7 +8348,7 @@ window.Fellowship = {
         try { _absorbById(versions, byId, id, { id, ...JSON.parse(e.content), ts: e.created_at, _by: e.pubkey }, _trust); emit(); } catch {}
       },
       onroster() { _reduceAll(versions, byId, _trust); emit(); },   // a revocation must promote the church's copy, not just hide theirs
-      oneose() { eosed = true; if (byId.size) emit(); },   // sticky: don't blank cards on a reconnect's EOSE-before-events; genuine removals come via the delete path
+      oneose() { eosed = true; emit(); },   // emit() guards on eosed internally; safe on reconnect because cache+replay fill byId before this fires
     });
     return () => { stop(); if (timer) clearTimeout(timer); };
   },
@@ -8384,7 +8384,7 @@ window.Fellowship = {
         try { _absorbById(versions, byId, id, { id, ...JSON.parse(e.content), ts: e.created_at, _by: e.pubkey }, _trust); emit(); } catch {}
       },
       onroster() { _reduceAll(versions, byId, _trust); emit(); },   // a revocation must promote the church's copy, not just hide theirs
-      oneose() { eosed = true; if (byId.size) emit(); },   // sticky: don't blank cards on a reconnect's EOSE-before-events; genuine removals come via the delete path
+      oneose() { eosed = true; emit(); },   // emit() guards on eosed internally; safe on reconnect because cache+replay fill byId before this fires
     });
     return () => { stop(); if (timer) clearTimeout(timer); };
   },
@@ -8416,7 +8416,7 @@ window.Fellowship = {
         } catch {}
       },
       onroster() { _reduceAll(versions, byId, _trust); emit(); },   // a revocation must promote the church's copy, not just hide theirs
-      oneose() { eosed = true; if (byId.size) emit(); },   // sticky: don't blank cards on a reconnect's EOSE-before-events; genuine removals come via the delete path
+      oneose() { eosed = true; emit(); },   // emit() guards on eosed internally; safe on reconnect because cache+replay fill byId before this fires
     });
   },
   // ── serving: services, per-service rotas, rosters, events the church publishes ──
@@ -9555,7 +9555,7 @@ window.Fellowship = {
         } catch {}
       },
       onroster() { _reduceAll(versions, byId, _trust); emit(); },   // a revocation must promote the church's copy, not just hide theirs
-      oneose() { eosed = true; if (byId.size) emit(); },   // sticky: never blank live needs on a reconnect's EOSE-before-events; genuine closes come via the delete path
+      oneose() { eosed = true; emit(); },   // emit() guards on eosed internally; safe on reconnect because cache+replay fill byId before this fires
     });
   },
   // member offers to help (careslot:) + recipient skip-days (careskip:) — both member-signed, church-tagged.
@@ -9583,7 +9583,7 @@ window.Fellowship = {
         if (e.tags.some(t => t[0] === 'deleted') || !e.content) { byKey.delete(key); emit(); return; }
         try { byKey.set(key, { needId, isoDate, meal, pubkey: e.pubkey, ts: e.created_at, ...map(JSON.parse(e.content || '{}')) }); emit(); } catch {}
       },
-      oneose() { eosed = true; if (byKey.size) emit(); },   // sticky: don't blank slots/skips on a reconnect's empty EOSE; genuine clears come via the delete path
+      oneose() { eosed = true; emit(); },   // emit() guards on eosed internally; safe on reconnect because cache+replay fill byKey before this fires
     });
   },
   subscribeCareSlots(churchNpub, cb) { return window.Fellowship._subCareTagged(churchNpub, CARESLOT_D, (o) => ({ note: String(o.note || '').trim() }), cb); },
@@ -10315,7 +10315,7 @@ window.Fellowship = {
           emit();
         } catch {}
       },
-      oneose() { eosed = true; if (byPub.size) emit(); },   // sticky: don't blank the "ready to help" list on a reconnect's empty EOSE
+      oneose() { eosed = true; emit(); },   // emit() guards on eosed internally; safe on reconnect because cache+replay fill byPub before this fires
     });
   },
   // publish (or refresh) my availability. tags = short list like ['meals','lifts','visits','prayer','childcare'].
@@ -10390,7 +10390,7 @@ window.Fellowship = {
         if (e.tags.some(t => t[0] === 'deleted') || !e.content) { if (_groupEventTrusted(cp, _gidOf(e), e.pubkey)) { _forgetById(versions, byId, id, e.pubkey, e.created_at, _evTrust, { churchPub: cp, targets: _tombstoneTargets(e) }); emit(); } return; }
         try { const c = JSON.parse(e.content); _absorbById(versions, byId, id, { id, date: c.date, time: c.time, title: c.title, where: c.where, blurb: c.blurb, accent: c.accent, image: c.image || '', imgPos: (c.imgPos && typeof c.imgPos === 'object') ? c.imgPos : null, imgZoom: (typeof c.imgZoom === 'number' && c.imgZoom > 1) ? c.imgZoom : 1, groupId: c.groupId || '', exceptions: _evExceptions(c.exceptions), noRsvp: !!c.noRsvp, byMember: e.pubkey !== cp, ts: e.created_at, _by: e.pubkey, _gid: gid }, _evTrust); emit(); } catch {}
       },
-      oneose() { eosed = true; if (byId.size) emit(); },   // sticky: don't blank cards on a reconnect's EOSE-before-events; genuine removals come via the delete path
+      oneose() { eosed = true; emit(); },   // emit() guards on eosed internally; safe on reconnect because cache+replay fill byId before this fires
     });
     return () => { window.removeEventListener('trinity-church-trust', onTrust); try { sub.close(); } catch {} };
   },
