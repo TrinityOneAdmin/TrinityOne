@@ -8453,7 +8453,7 @@ function _BibleProviderCard(props) {
       }
       var tr = r.translations || [];
       var had = {}; savedTr.forEach(function(t) { if (t.provider === card.provId) had[t.providerBibleId] = true; });
-      var pk = {}; tr.forEach(function(t) { if (had[t.providerBibleId]) pk[t.providerBibleId] = true; });
+      var pk = Object.assign({}, card.picked); tr.forEach(function(t) { if (had[t.providerBibleId] && !(t.providerBibleId in pk)) pk[t.providerBibleId] = true; });
       onUpdate(idx, { list: tr, picked: pk });
       if (!tr.length) setErr('That key is valid but unlocks no English translations.');
     }).catch(function() { onUpdate(idx, { list: null }); setErr('Could not reach ' + provider.name + '. Check your connection and try again.'); })
@@ -8492,6 +8492,15 @@ function _BibleProviderCard(props) {
           </div>
           {checking ? <div role="status" style={{ marginTop: 8, fontSize: 13, color: 'var(--ink-2)' }}>Checking your key…</div> : null}
           {err ? <div role="alert" style={{ marginTop: 8, fontSize: 13.5, color: 'var(--rose, #b4533f)' }}>{err}</div> : null}
+          {!card.list && Object.keys(card.picked).length ? (
+            <div style={{ marginTop: 8, fontSize: 13, color: 'var(--ink-2)' }}>
+              <div style={{ fontWeight: 700, marginBottom: 2 }}>Previously offered:</div>
+              {savedTr.filter(function(t) { return t.provider === card.provId && card.picked[t.providerBibleId]; }).map(function(t) {
+                return <div key={t.providerBibleId} style={{ padding: '2px 0' }}>{t.name}{t.abbreviation ? ' (' + t.abbreviation + ')' : ''}</div>;
+              })}
+              <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 4 }}>Paste your key and validate to change selections.</div>
+            </div>
+          ) : null}
           {card.list && card.list.length ? (
             <div style={{ marginTop: 10 }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)', marginBottom: 4 }}>Tick translations to offer:</div>
@@ -8513,6 +8522,26 @@ function _BibleProviderCard(props) {
       )}
     </div>
   );
+}
+function _cardsFromSaved(saved, emptyCard) {
+  if (!saved || !saved.translations || !saved.translations.length) return [emptyCard()];
+  var byProv = {};
+  saved.translations.forEach(function(t) {
+    var p = t.provider || 'api-bible';
+    if (!byProv[p]) byProv[p] = [];
+    byProv[p].push(t);
+  });
+  var cards = Object.keys(byProv).map(function(p) {
+    var pk = {};
+    byProv[p].forEach(function(t) { pk[t.providerBibleId] = true; });
+    return { provId: p, key: '', list: null, picked: pk };
+  });
+  if (saved.requests && saved.requests.length) {
+    saved.requests.forEach(function(r) {
+      cards.push({ provId: '_other', key: '', list: null, picked: {}, otherName: r.name, otherDetail: r.detail || '' });
+    });
+  }
+  return cards.length ? cards : [emptyCard()];
 }
 function DashLicensedBibles() {
   var _s = React.useState, _e = React.useEffect;
@@ -8587,7 +8616,7 @@ function DashLicensedBibles() {
             ) : null}
             {!editing ? (
               <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                <button onClick={function() { setEditing(true); setMsg(''); }} className="sk-btn sk-btn--ghost" style={{ padding: '8px 13px', fontSize: 13 }}>Change</button>
+                <button onClick={function() { setCards(_cardsFromSaved(saved, emptyCard)); var defTr = (saved && saved.translations || []).find(function(t) { return t.default; }); if (defTr) setDefId(defTr.providerBibleId); setEditing(true); setMsg(''); }} className="sk-btn sk-btn--ghost" style={{ padding: '8px 13px', fontSize: 13 }}>Change</button>
                 <button onClick={remove} disabled={busy} className="sk-btn sk-btn--ghost" style={{ padding: '8px 13px', fontSize: 13, opacity: busy ? .5 : 1 }}>Remove all</button>
               </div>
             ) : null}
