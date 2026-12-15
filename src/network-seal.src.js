@@ -135,12 +135,12 @@ export function churchEventBody(ev) {
     date: ev.date || '', time: ev.time || '', title: ev.title || 'Event', where: ev.where || '', blurb: ev.blurb || '',
     accent: ev.accent || 'var(--clay)', image: ev.image || '', groupId: ev.groupId || '', recur: ev.recur || '',
     day: (typeof ev.day === 'number' ? ev.day : null),
-    nth: (typeof ev.nth === 'number' && ((ev.nth >= 1 && ev.nth <= 5) || ev.nth === -1)) ? ev.nth : null,   // -1 = the LAST <day> of the month (app/recur.jsx NTH_LAST)
+    nth: (typeof ev.nth === 'number' && ((ev.nth >= 1 && ev.nth <= 5) || ev.nth === -1)) ? ev.nth : null, until: ev.until || '',   // -1 = the LAST <day> of the month (app/recur.jsx NTH_LAST)
   };
 }
 export function churchEventFields(c) {
   c = c || {};
-  return { date: c.date, time: c.time, title: c.title, where: c.where, blurb: c.blurb, accent: c.accent, image: c.image || '', groupId: c.groupId || '', recur: c.recur || '', day: c.day, nth: c.nth || null };
+  return { date: c.date, time: c.time, title: c.title, where: c.where, blurb: c.blurb, accent: c.accent, image: c.image || '', groupId: c.groupId || '', recur: c.recur || '', day: c.day, nth: c.nth || null, until: c.until || '' };
 }
 export function netEventBody(ev) { const b = churchEventBody(ev); delete b.groupId; return b; }
 export function netEventFields(c) { const f = churchEventFields(c); delete f.groupId; return f; }

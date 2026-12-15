@@ -1907,7 +1907,7 @@ function SchEventModal({ day, onClose }) {
     // a group is church-scoped, so a network-wide event never belongs to a church group
     const gid = asNetwork ? '' : group;
     const out = isSeries
-      ? [await Promise.resolve(window.Steward.publishEvent({ title: title.trim(), date, time, where: where.trim(), blurb: blurb.trim(), accent, image, imgPub, imgPos, imgZoom, groupId: gid, recur: repeat, day: new Date(date + 'T12:00:00').getDay(), ...(repeat === 'monthly' ? { nth } : {}), noRsvp }, asPub))]
+      ? [await Promise.resolve(window.Steward.publishEvent({ title: title.trim(), date, time, where: where.trim(), blurb: blurb.trim(), accent, image, imgPub, imgPos, imgZoom, groupId: gid, recur: repeat, day: new Date(date + 'T12:00:00').getDay(), ...(repeat === 'monthly' ? { nth } : {}), noRsvp, until }, asPub))]
       : await Promise.all(planned.map(d => window.Steward.publishEvent({ title: title.trim(), date: d, time, where: where.trim(), blurb: blurb.trim(), accent, image, imgPub, imgPos, imgZoom, groupId: gid, noRsvp }, asPub)));
     // THE TICK IS RECORDED AFTER THE EVENT EXISTS, by the id publishEvent minted.
     // A church event only: a network-published event has no share: doc.
@@ -2029,7 +2029,7 @@ function SchEventModal({ day, onClose }) {
       <SchCoverField value={{ image, imgPub, imgPos, imgZoom }} history={history.images} onChange={v => { setImage(v.image); setImgPub(v.imgPub); setImgPos(v.imgPos); setImgZoom(v.imgZoom); }} />
       <div style={schLbl}>Note (optional)</div>
       <textarea aria-label="Note (optional)" value={blurb} onChange={e => setBlurb(e.target.value)} rows={3} placeholder="A short description members will read." style={{ ...schFld, height: 'auto', padding: '11px 13px', lineHeight: 1.5, resize: 'vertical', fontFamily: 'var(--font-ui)' }} />
-      <SchRepeatRow repeat={repeat} setRepeat={setRepeat} until={until} setUntil={setUntil} nth={nth} setNth={setNthPick} date={date} planned={planned} hideUntil={isSeries} />
+      <SchRepeatRow repeat={repeat} setRepeat={setRepeat} until={until} setUntil={setUntil} nth={nth} setNth={setNthPick} date={date} planned={planned} />
       {isSeries ? <div style={{ fontSize: 12.5, color: 'var(--ink-2)', marginTop: 8, lineHeight: 1.4 }}>This event repeats {repeat === 'fortnightly' ? 'every 2 weeks' : repeat === 'monthly' ? 'monthly' : 'weekly'}. You can skip or move individual weeks after it’s created.</div> : null}
     </SchModal>
   );
@@ -2328,6 +2328,7 @@ function SchEventEdit({ event, onClose }) {
   const [day, setDay] = React.useState(typeof e.day === 'number' ? e.day : 0);
   const [recur, setRecur] = React.useState(e.recur || 'weekly');
   const [nth, setNth] = React.useState(typeof e.nth === 'number' ? e.nth : 1);
+  const [until, setUntil] = React.useState(e.until || '');
   // COVER IMAGE — this form had NONE: it passed `image: e.image` straight through, so once an event existed its
   // photo (and framing) could never be changed. A (re)picker + the focal/zoom adjuster now live here too.
   const [image, setImage] = React.useState(e.image || '');
@@ -2366,7 +2367,7 @@ function SchEventEdit({ event, onClose }) {
         accent: e.accent || '', image, imgPub, imgPos, imgZoom, groupId: e.groupId || '', noRsvp,
         // CARRY THE PER-OCCURRENCE EXCEPTIONS THROUGH (items 2+4): a plain edit must not wipe the weeks a steward
         // has moved or skipped. Only a series has them; a one-off never does. (CLAUDE.md rule 2 round-trip.)
-        ...(series ? { recur, day, nth, exceptions: e.exceptions || {} } : {}),
+        ...(series ? { recur, day, nth, until, exceptions: e.exceptions || {} } : {}),
         ...(e.serviceId ? { serviceId: e.serviceId } : {}),
       }));
     } catch (x) { r = null; }
@@ -2410,6 +2411,7 @@ function SchEventEdit({ event, onClose }) {
               </select>
             </React.Fragment>
           ) : null}
+          {series ? <React.Fragment><div style={schLbl}>Until</div><div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input aria-label="Until" type="date" value={until} onChange={ev => setUntil(ev.target.value)} style={{ ...schFld, flex: 1 }} />{until ? <button onClick={() => setUntil('')} className="sk-btn sk-btn--ghost" style={{ padding: '8px 10px', fontSize: 12 }}>Clear</button> : null}</div><div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 4, lineHeight: 1.4 }}>{until ? 'The series ends after this date.' : 'No end date — the series repeats indefinitely.'}</div></React.Fragment> : null}
         </React.Fragment>
       ) : (
         <React.Fragment>
@@ -2706,6 +2708,7 @@ function SchEventDetail({ event, onClose }) {
                 {e.time ? <React.Fragment><Icon name="clock" size={13} color="var(--ink-3)" /> {e.time}</React.Fragment> : null}
                 {e.where ? <React.Fragment>{e.time ? <span style={{ opacity: .5 }}>·</span> : null}<Icon name="marker" size={13} color="var(--ink-3)" /> {e.where}</React.Fragment> : null}
                 {e.recur ? <React.Fragment><span style={{ opacity: .5 }}>·</span><Icon name="refresh" size={13} color="var(--ink-3)" /> {e.recur === 'fortnightly' ? 'Every 2 weeks' : e.recur === 'monthly' ? (schNthLabel(e.nth) + ' ' + ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][e.day || 0]) : 'Weekly'}</React.Fragment> : null}
+                {e.recur && e.until ? <React.Fragment><span style={{ opacity: .5 }}>{'·'}</span> Until {e.until}</React.Fragment> : null}
               </div>
             </div>
           </div>

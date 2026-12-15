@@ -63,6 +63,7 @@
       // hand-edited or legacy doc must never spin a loop or relocate to a non-date. `occDate` is stamped on
       // every occurrence so a SECOND drag keys its new exception by the canonical date, not the moved one.
       const exmap = (e.exceptions && typeof e.exceptions === 'object' && !Array.isArray(e.exceptions)) ? e.exceptions : null;
+      const untilDate = (e.until && /^\d{4}-\d{2}-\d{2}$/.test(e.until)) ? new Date(e.until + 'T12:00:00') : null;
       const applyOcc = (isoD) => {
         const ex = exmap ? exmap[isoD] : null;
         if (ex && typeof ex === 'object') {
@@ -76,7 +77,7 @@
         let m = new Date(from.getFullYear(), from.getMonth(), 1, 12);
         while (m <= to) {
           const occ = nthWeekdayOfMonth(m.getFullYear(), m.getMonth(), day, nth);
-          if (occ && inRange(occ) && occ >= anchor) { const canon = iso(occ); const nd = applyOcc(canon); if (nd) out.push({ ...e, date: nd, occDate: canon, seriesDate: e.date, recurring: true }); }
+          if (occ && inRange(occ) && occ >= anchor && (!untilDate || occ <= untilDate)) { const canon = iso(occ); const nd = applyOcc(canon); if (nd) out.push({ ...e, date: nd, occDate: canon, seriesDate: e.date, recurring: true }); }
           m = new Date(m.getFullYear(), m.getMonth() + 1, 1, 12);
         }
       } else {                                          // weekly / fortnightly
@@ -84,7 +85,7 @@
         let cur = new Date(Math.max(from.getTime(), anchor.getTime())); cur.setHours(12, 0, 0, 0);
         while (cur.getDay() !== day) cur.setDate(cur.getDate() + 1);
         if (step === 14) { const weeks = Math.round((cur - anchor) / (7 * 864e5)); if (weeks % 2 !== 0) cur.setDate(cur.getDate() + 7); }   // stay in phase with the anchor
-        for (; cur <= to; cur.setDate(cur.getDate() + step)) if (cur >= anchor) { const canon = iso(cur); const nd = applyOcc(canon); if (nd) out.push({ ...e, date: nd, occDate: canon, seriesDate: e.date, recurring: true }); }
+        for (; cur <= to && (!untilDate || cur <= untilDate); cur.setDate(cur.getDate() + step)) if (cur >= anchor) { const canon = iso(cur); const nd = applyOcc(canon); if (nd) out.push({ ...e, date: nd, occDate: canon, seriesDate: e.date, recurring: true }); }
       }
     }
     return out.sort((a, b) => ((a.date || '') + (a.time || '')).localeCompare((b.date || '') + (b.time || '')));

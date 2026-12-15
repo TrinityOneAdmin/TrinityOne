@@ -127,6 +127,7 @@ export function publicEventFields(ev) {
   const recur = RECUR.has(ev.recur) ? ev.recur : '';
   const day = (recur && DAY_OK(ev.day)) ? ev.day : null;
   const nth = (recur === 'monthly' && NTH_OK(ev.nth)) ? ev.nth : null;
+  const until = (recur && typeof ev.until === 'string' && isoParts(ev.until)) ? ev.until : '';
   const image = (typeof ev.image === 'string' && ev.image.length <= PUB_IMG_MAX && /^data:image\//.test(ev.image)) ? ev.image : '';
   const pn = (v) => (typeof v === 'number' && isFinite(v)) ? Math.max(0, Math.min(100, v)) : null;
   const px = ev.imgPos && typeof ev.imgPos === 'object' ? pn(+ev.imgPos.x) : null;
@@ -138,7 +139,7 @@ export function publicEventFields(ev) {
     title: String(ev.title || '').slice(0, 200),
     where: String(ev.where || '').slice(0, 200),
     blurb: String(ev.blurb || '').slice(0, 2000),
-    recur, day, nth,
+    recur, day, nth, until,
     image, imgPos, imgZoom,
     exceptions: recur ? pubExceptions(ev.exceptions) : {},   // per-occurrence skips/moves; only a repeating event can have them
   };
@@ -242,8 +243,9 @@ function rrule(ev) {
   if (!ev.recur) return '';
   const day = seriesDay(ev);
   const nth = NTH_OK(ev.nth) ? ev.nth : 1;
-  if (ev.recur === 'monthly') return 'RRULE:FREQ=MONTHLY;BYDAY=' + nth + BYDAY[day];
-  return 'RRULE:FREQ=WEEKLY' + (ev.recur === 'fortnightly' ? ';INTERVAL=2' : '') + ';BYDAY=' + BYDAY[day];
+  const untilStr = (ev.until && isoParts(ev.until)) ? ';UNTIL=' + ev.until.replace(/-/g, '') + (ev.time ? 'T235959' : '') : '';
+  if (ev.recur === 'monthly') return 'RRULE:FREQ=MONTHLY;BYDAY=' + nth + BYDAY[day] + untilStr;
+  return 'RRULE:FREQ=WEEKLY' + (ev.recur === 'fortnightly' ? ';INTERVAL=2' : '') + ';BYDAY=' + BYDAY[day] + untilStr;
 }
 
 const p2 = (n) => String(n).padStart(2, '0');
