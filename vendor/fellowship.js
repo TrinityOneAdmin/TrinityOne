@@ -14266,9 +14266,9 @@
         // a revocation must promote the church's copy, not just hide theirs   // the church-signed steward roster arrived/changed — re-filter
         oneose() {
           eosed = true;
-          if (byId.size) emit();
+          emit();
         }
-        // sticky: don't blank cards on a reconnect's EOSE-before-events; genuine removals come via the delete path
+        // emit() guards on eosed internally; safe on reconnect because cache+replay fill byId before this fires
       });
     },
     // ── read the church's group categories (named containers, kind-30078) ──
@@ -14321,9 +14321,9 @@
         // a revocation must promote the church's copy, not just hide theirs   // re-filter once the steward roster lands (steward-authored categories)
         oneose() {
           eosed = true;
-          if (byId.size) emit();
+          emit();
         }
-        // sticky: don't blank cards on a reconnect's EOSE-before-events; genuine removals come via the delete path
+        // emit() guards on eosed internally; safe on reconnect because cache+replay fill byId before this fires
       });
     },
     // ── safeguarding: read the church's minors + approved-adults lists (kind-30078) ──
@@ -14805,9 +14805,9 @@
         // a revocation must promote the church's copy, not just hide theirs
         oneose() {
           eosed = true;
-          if (byId.size) emit();
+          emit();
         }
-        // sticky: don't blank cards on a reconnect's EOSE-before-events; genuine removals come via the delete path
+        // emit() guards on eosed internally; safe on reconnect because cache+replay fill byId before this fires
       });
       return () => {
         stop();
@@ -14864,9 +14864,9 @@
         // a revocation must promote the church's copy, not just hide theirs
         oneose() {
           eosed = true;
-          if (byId.size) emit();
+          emit();
         }
-        // sticky: don't blank cards on a reconnect's EOSE-before-events; genuine removals come via the delete path
+        // emit() guards on eosed internally; safe on reconnect because cache+replay fill byId before this fires
       });
       return () => {
         stop();
@@ -14924,9 +14924,9 @@
         // a revocation must promote the church's copy, not just hide theirs
         oneose() {
           eosed = true;
-          if (byId.size) emit();
+          emit();
         }
-        // sticky: don't blank cards on a reconnect's EOSE-before-events; genuine removals come via the delete path
+        // emit() guards on eosed internally; safe on reconnect because cache+replay fill byId before this fires
       });
     },
     // ── serving: services, per-service rotas, rosters, events the church publishes ──
@@ -16091,9 +16091,9 @@
         // a revocation must promote the church's copy, not just hide theirs
         oneose() {
           eosed = true;
-          if (byId.size) emit();
+          emit();
         }
-        // sticky: never blank live needs on a reconnect's EOSE-before-events; genuine closes come via the delete path
+        // emit() guards on eosed internally; safe on reconnect because cache+replay fill byId before this fires
       });
     },
     // member offers to help (careslot:) + recipient skip-days (careskip:) — both member-signed, church-tagged.
@@ -16137,9 +16137,9 @@
         },
         oneose() {
           eosed = true;
-          if (byKey.size) emit();
+          emit();
         }
-        // sticky: don't blank slots/skips on a reconnect's empty EOSE; genuine clears come via the delete path
+        // emit() guards on eosed internally; safe on reconnect because cache+replay fill byKey before this fires
       });
     },
     subscribeCareSlots(churchNpub, cb) {
@@ -16893,9 +16893,9 @@
         },
         oneose() {
           eosed = true;
-          if (byPub.size) emit();
+          emit();
         }
-        // sticky: don't blank the "ready to help" list on a reconnect's empty EOSE
+        // emit() guards on eosed internally; safe on reconnect because cache+replay fill byPub before this fires
       });
     },
     // publish (or refresh) my availability. tags = short list like ['meals','lifts','visits','prayer','childcare'].
@@ -16988,9 +16988,9 @@
         },
         oneose() {
           eosed = true;
-          if (byId.size) emit();
+          emit();
         }
-        // sticky: don't blank cards on a reconnect's EOSE-before-events; genuine removals come via the delete path
+        // emit() guards on eosed internally; safe on reconnect because cache+replay fill byId before this fires
       });
       return () => {
         window.removeEventListener("trinity-church-trust", onTrust);
