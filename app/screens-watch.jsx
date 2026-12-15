@@ -98,18 +98,19 @@ function frameAllowedByCsp(header) {
 }
 // asked ONCE per page load: HEAD the page itself and read its CSP. A failed request or a non-2xx answer is "unknown", never "blocked" (a stale
 // service-worker page, an offline shell); the securitypolicyviolation listener in DesktopWatchColumn catches what this cannot.
-let _cspProbe = null;
+let _watchCspProbe = null;
 function probeFrameCsp() {
-  if (_cspProbe) return _cspProbe;
-  _cspProbe = (async () => {
+  if (_watchCspProbe) return _watchCspProbe;
+  _watchCspProbe = (async () => {
     try {
       if (typeof fetch !== 'function' || typeof location === 'undefined') return null;
+      if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) return null;
       const r = await fetch(location.href, { method: 'HEAD', cache: 'no-store' });
       if (!r.ok) return null;
       return frameAllowedByCsp(r.headers.get('content-security-policy'));
     } catch (e) { return null; }
   })();
-  return _cspProbe;
+  return _watchCspProbe;
 }
 
 // Real YouTube thumbnail when available; warm gradient fallback otherwise.

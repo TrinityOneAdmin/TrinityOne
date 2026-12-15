@@ -1866,10 +1866,10 @@ function SavedVersesCard({ ctx }) {
     let text = '';
     if (loc && Bible && Bible.loaded) {
       try {
-        if (Bible.books().includes(loc.book)) {
-          const row = (Bible.getVerses(loc.book, loc.chap) || []).find(v => String(v.v) === String(loc.verse));
-          text = row && row.text ? String(row.text) : '';
-        }
+        const lists = (ver) => { try { return !!(Bible.books && Bible.books(ver).includes(loc.book)); } catch { return false; } };
+        const verseIn = (ver) => { try { const rows = Bible.getVerses(loc.book, loc.chap, ver); const row = rows && rows.find(v => String(v.v) === String(loc.verse)); return row ? String(row.text) : ''; } catch { return ''; } };
+        if (lists(undefined)) { text = verseIn(undefined); }
+        else { const vers = (Bible.versions ? Bible.versions() : []) || []; for (const ab of vers) { if (lists(ab)) { text = verseIn(ab); if (text) break; } } }
       } catch (e) { text = ''; }
     }
     const open = () => {

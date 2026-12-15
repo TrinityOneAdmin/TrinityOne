@@ -189,7 +189,8 @@ function NotifPopover({ ctx, onClose, onDismiss }) {
     return () => { document.removeEventListener('pointerdown', off, true); document.removeEventListener('focusin', offFocus, true); };
   }, []);
   // Escape and Back: the detail goes back to the list first, then it closes
-  if (typeof useBackLayer === 'function') useBackLayer(true, () => { if (detail) setDetail(null); else dismiss(); });
+  const backHandler = React.useCallback(() => { if (detail) setDetail(null); else dismiss(); }, [detail]);
+  useBackLayer(true, backHandler);
 
   const onRow = (n) => {
     try { rowFocus.current = (typeof document !== 'undefined' && document.activeElement) || null; } catch (e) {}
