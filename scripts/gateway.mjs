@@ -5432,6 +5432,14 @@ function netDocWriteOk(e, d) {
 function accept(e, authed = null) {
   _lastRefusalDocCap = false;
   _lastRefusalTooBig = false;
+  // EPHEMERAL IDENTITY-TRANSFER (browser sign-in by QR). Kind 20078 d=trinityone/xfer is a sealed, throwaway-keyed
+  // hand-off between a phone and a browser that has no identity yet, so it cannot be a member and must be let through
+  // from anyone. It is NEVER stored and NEVER read-gated: the EVENT handler delivers it live to a matching subscriber
+  // and returns before store.put(). Held to that one d-tag and a small body so the door cannot carry anything else.
+  if (e.kind === 20078) {
+    const d = (e.tags || []).find(t => t[0] === 'd');
+    return !!(d && d[1] === 'trinityone/xfer' && String(e.content || '').length <= 8192);
+  }
   // AN UNCONFIGURED BOX HOLDS NOBODY'S DATA, SO IT ACCEPTS NOBODY'S.
   //
   // This used to `return true` — a relay with no churches took every write from anyone. Defensible while a
@@ -11416,6 +11424,18 @@ wss.on('connection', (ws, req) => {
           : _tooBig ? 'blocked: that receipt image is too large — please attach a smaller photo'
           : _docCap ? 'rate-limited: document limit reached — please contact a steward'
           : 'blocked: not a member or not permitted for this group']));
+        return;
+      }
+      // Ephemeral identity-transfer (kind 20078): accept() let it through; it is delivered live to whoever subscribed on
+      // its #p tag and is NEVER stored, never note()d, never push-notified, and not read-gated (the receiver is a browser
+      // with no identity yet — the payload is NIP-44 sealed to its throwaway key).
+      if (evt.kind === 20078) {
+        ws.send(JSON.stringify(['OK', evt.id, true, '']));
+        const _xj = JSON.stringify(evt);
+        for (const [client, m] of subs) { if (client.readyState !== 1) continue;
+          try { for (const [subId, filters] of m) if (matchAny(evt, filters)) client.send('["EVENT",' + JSON.stringify(subId) + ',' + _xj + ']'); }
+          catch (err) { try { console.warn('[relay] xfer broadcast to one client failed', (err && err.message) || err); } catch {} }
+        }
         return;
       }
       // NIP-17 gift-wrap flood control (finding 8). The stored wrap carries no sender, so the sender is limited HERE, on the
