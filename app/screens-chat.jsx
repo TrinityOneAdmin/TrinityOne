@@ -254,7 +254,7 @@ function NostrSheet({ open, onClose, ctx, initialPane }) {
               {words.map((w, i) => (
                 <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 12px', borderRadius: 11, background: 'var(--surface-2)', border: '1px solid var(--line)' }}>
                   <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--ink-3)', width: 16 }}>{i + 1}</span>
-                  <span style={{ fontFamily: 'monospace', fontSize: 14, color: 'var(--ink)' }}>{w}</span>
+                  <span style={{ fontFamily: 'monospace', fontSize: 16, color: 'var(--ink)' }}>{w}</span>
                 </div>
               ))}
             </div>
@@ -268,7 +268,7 @@ function NostrSheet({ open, onClose, ctx, initialPane }) {
         <Header title="Restore an identity" back />
         <p style={{ fontSize: 14, color: 'var(--ink-2)', lineHeight: 1.5, margin: '2px 0 12px' }}>Paste the 12-word recovery phrase. This replaces the identity on this device.</p>
         <textarea value={restoreText} onChange={e => setRestoreText(e.target.value)} rows={3} placeholder="word1 word2 word3 …"
-          style={{ width: '100%', boxSizing: 'border-box', resize: 'none', padding: '12px 14px', borderRadius: 14, border: '1px solid var(--line)', background: 'var(--surface-2)', outline: 'none', fontFamily: 'monospace', fontSize: 14, color: 'var(--ink)', lineHeight: 1.5, marginBottom: 12 }} />
+          style={{ width: '100%', boxSizing: 'border-box', resize: 'none', padding: '12px 14px', borderRadius: 14, border: '1px solid var(--line)', background: 'var(--surface-2)', outline: 'none', fontFamily: 'monospace', fontSize: 16, color: 'var(--ink)', lineHeight: 1.5, marginBottom: 12 }} />
         <button disabled={!restoreText.trim()} onClick={doRestore} style={{ ...primaryBtn(), opacity: restoreText.trim() ? 1 : .5 }}><Icon name="refresh" size={18} color="#fff" /> Restore identity</button>
       </React.Fragment>}
 
@@ -287,7 +287,7 @@ function NostrSheet({ open, onClose, ctx, initialPane }) {
 }
 function primaryBtn() {
   return { width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 9, padding: 15,
-    borderRadius: 15, border: 'none', cursor: 'pointer', background: 'var(--clay)', color: 'var(--on-clay)', fontWeight: 700, fontSize: 15, fontFamily: 'var(--font-ui)' };
+    borderRadius: 15, border: 'none', cursor: 'pointer', background: 'var(--clay)', color: 'var(--on-clay)', fontWeight: 700, fontSize: 16, fontFamily: 'var(--font-ui)' };
 }
 function miniBtn() {
   return { flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, padding: '11px',
@@ -1856,7 +1856,7 @@ function GroupEventComposer({ group, ctx, onClose }) {
     // the words in the form beside the work already typed, rather than a toast that takes it away.
     setErr('This didn’t post. Your church decides who can add events to a group, and that may have changed — ask a steward, and they can post it for you. Nothing you’ve typed has been lost.');
   };
-  const fld = { width: '100%', boxSizing: 'border-box', height: 46, padding: '0 13px', borderRadius: 12, border: '1px solid var(--line)', background: 'var(--surface-2)', fontSize: 15, fontFamily: 'var(--font-ui)', color: 'var(--ink)', outline: 'none' };
+  const fld = { width: '100%', boxSizing: 'border-box', height: 46, padding: '0 13px', borderRadius: 12, border: '1px solid var(--line)', background: 'var(--surface-2)', fontSize: 16, fontFamily: 'var(--font-ui)', color: 'var(--ink)', outline: 'none' };
   const lbl = { fontSize: 11, fontWeight: 700, letterSpacing: '.4px', textTransform: 'uppercase', color: 'var(--ink-3)', margin: '14px 2px 6px' };
   return (
     <div onClick={onClose} style={{ position: 'absolute', inset: 0, zIndex: 120, background: 'rgba(20,15,10,.5)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
@@ -3820,7 +3820,7 @@ function RestrictedExplainer({ ctx, onClose }) {
             </p>
           </React.Fragment>
         )}
-        <button onClick={onClose} style={{ marginTop: 18, width: '100%', padding: 13, borderRadius: 14, border: 'none', background: 'var(--clay)', color: '#fff', fontWeight: 800, fontSize: 15, fontFamily: 'var(--font-ui)', cursor: 'pointer' }}>Got it</button>
+        <button onClick={onClose} style={{ marginTop: 18, width: '100%', padding: 13, borderRadius: 14, border: 'none', background: 'var(--clay)', color: '#fff', fontWeight: 800, fontSize: 16, fontFamily: 'var(--font-ui)', cursor: 'pointer' }}>Got it</button>
       </div>
     </div>
   );

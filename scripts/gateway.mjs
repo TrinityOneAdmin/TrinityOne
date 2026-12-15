@@ -10838,7 +10838,7 @@ function _syncPeerBases(cp, selfHosts, via) {
   const peers = PEER_URLS.get(cp); if (!peers || !peers.size) return out;
   for (const [peer, peerPub] of peers) {
     if (peerPub && RELAY_PUB && peerPub === RELAY_PUB) continue;   // our OWN identity key in the church's list — never sync from ourselves
-    const base = String(peer).replace(/^ws/i, 'http').replace(/\/+$/, '');
+    const base = String(peer).replace(/^ws/i, 'http').replace(/\/relay\/?$/i, '').replace(/\/+$/, '');
     let host = ''; try { host = new URL(base).host; } catch { continue; }
     if (selfHosts.has(host)) continue;   // …or an address we ourselves declare (covers a list entry that carries a url but no pubkey)
     const cur = via !== false && _directoryPeerBase(peerPub);   // RELAYLOOKUP — skipped when via===false (display-only /sync-status)
