@@ -8981,8 +8981,8 @@ window.BulkInviteModal = BulkInviteModal;
 // only when a header named one of CHILD_COLS. A file with no such column comes back all-adults, which is
 // indistinguishable in the rows from a file whose children were all left blank -- so the modal asks, and
 // SAYS when no child column was found. The yes-values and column names are deliberately NOT widened: a
-// wrongly pre-filled mark is its own harm, and the notice is the fix. Callers (rule 2): SetupAccountsModal's
-// onFile only.
+// wrongly pre-filled mark is its own harm, and the notice is the fix. Callers (rule 2): SetupAccountsModal's applyCsv (only when window.ImportMap is absent; otherwise ImportMap.parse, same output)
+// (onFile and onPreset, both via applyCsv) only.
 function parseAccountsCsv(txt, info) {
   if (info) info.childColumn = false;
   const lines = String(txt || '').split(/\r?\n/).filter(l => l.trim());
@@ -9029,6 +9029,16 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
   const [closing, setClosing] = React.useState(false);      // the close-without-print warning
   const [cleaning, setCleaning] = React.useState(false);
   const [csvNoChildCol, setCsvNoChildCol] = React.useState(false);   // the last imported file had no child column: said above the list (audit S4)
+  // PRESET PICKER (data-import phase 1): which church software the CSV came from. A preset only maps column
+  // names and PRE-TICKS the child toggles (and says when a safeguarding column exists) -- the steward still sees
+  // and confirms every row. Absent window.ImportMap (or no presets) the modal is the plain-CSV importer it was.
+  const [presetId, setPresetId] = React.useState('');
+  const [csvText, setCsvText] = React.useState('');
+  const [csvSafeguardCol, setCsvSafeguardCol] = React.useState(false);   // the file carried a safeguarding-check column (a suggestion, never used for admission)
+  const [csvNameMissing, setCsvNameMissing] = React.useState(false);     // the chosen preset's name column was not in the file
+  const [csvDropped, setCsvDropped] = React.useState(0);                 // data rows with no name, left out
+  const [includeExisting, setIncludeExisting] = React.useState(false);   // make accounts for names already in the church / already made here
+  const presets = (window.IMPORT_PRESETS && window.IMPORT_PRESETS.length) ? window.IMPORT_PRESETS : ((window.ImportMap && window.ImportMap.FALLBACK_PRESETS) || []);
   const [photoNote, setPhotoNote] = React.useState('');     // the batch's no-photo write did not happen: said on the done screen (audit S5)
   // Moment-of-use gates for the UI; the ENGINE re-reads auth and both lists again when it runs, so these
   // only decide what the screen offers, never what is written.
@@ -9045,7 +9055,7 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
   // constructor read Object.prototype as already marked (audit F6). onFile builds the same keys.
   const rows = (() => {
     const occ = Object.create(null);
-    return names.split('\n').map(n => n.trim()).filter(Boolean).slice(0, 200).map(n => {
+    return names.split('\n').map(n => n.trim()).filter(Boolean).map(n => {
       const i = occ[n] || 0; occ[n] = i + 1;
       const k = n + '#' + i, mk = !!childMarks[k];
       return { name: n, key: k, isChild: mk, blocked: !!childrenBlocked && mk };
@@ -9067,7 +9077,8 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
   // Deliberately NOT done: guessing which edited row the mark "moved" to. A wrong guess marks the wrong
   // person, and a silent guess is the same defect in the other direction.
   // What this cannot see: two rows with the SAME name swapping places -- the marks follow position among
-  // same-named rows, and nothing is orphaned. A row past the 200-row cap that carries a mark IS reported.
+  // same-named rows, and nothing is orphaned. (There is no row cap here any more: a list over 200 is made in
+  // batches of 200 by run(), so no row -- and no mark -- is ever past a cut-off.)
   const lostMarks = (() => {
     const live = new Set(rows.map(r => r.key));
     return Object.keys(childMarks).filter(k => childMarks[k] && !live.has(k));
@@ -9078,19 +9089,46 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
   const eligible = rows.filter(r => !r.blocked);
   const existingLower = React.useMemo(() => new Set(Object.values(nameByPub || {}).map(n => String(n).toLowerCase())), [nameByPub]);
   const dupInBatch = (() => { const seen = new Set(), d = new Set(); rows.forEach(r => { const k = r.name.toLowerCase(); if (seen.has(k)) d.add(k); seen.add(k); }); return d; })();
+  // NO DUPLICATE ACCOUNTS ON A RE-RUN (data-import audit HIGH): a name that is already a member of this church,
+  // or that this console already made an account for (kept per church for the life of the page), is SKIPPED
+  // rather than given a second key. The steward is told how many and can override ("make them anyway") --
+  // two real people can share a name. Rows within ONE file with the same name are NOT skipped (still just
+  // flagged "duplicate"): the file may genuinely hold two John Smiths.
+  const sessKey = String((window.Steward && window.Steward.npub) || '');
+  const madeHere = (window.__t1ImportMade && window.__t1ImportMade[sessKey]) || null;
+  const alreadyHere = (r) => existingLower.has(r.name.toLowerCase()) || !!(madeHere && madeHere.has(r.name.toLowerCase()));
+  const skipped = includeExisting ? [] : eligible.filter(alreadyHere);
+  const skippedKeys = new Set(skipped.map(r => r.key));
+  const toMake = eligible.filter(r => !skippedKeys.has(r.key));
+  const skippedKids = skipped.filter(r => r.isChild);
+  // fill the list from CSV text under a preset (or none). Re-applying replaces the marks: a fresh import.
+  const applyCsv = (text, preset) => {
+    const info = {};
+    let parsed;
+    if (window.ImportMap) { const out = window.ImportMap.parse(text, preset || null); parsed = out.rows; Object.assign(info, out.info); }
+    else parsed = parseAccountsCsv(text, info);
+    setCsvNoChildCol(parsed.length > 0 && !info.childColumn);
+    setCsvSafeguardCol(!!info.safeguardColumn && parsed.length > 0);
+    setCsvNameMissing(!!preset && info.nameFound === false);
+    setCsvDropped(info.rowsDropped || 0);
+    setNames(parsed.map(r => r.name).join('\n'));
+    const marks = {}, occ = Object.create(null);   // same name#occurrence keys as the rows (audit F6)
+    parsed.forEach(r => { const i = occ[r.name] || 0; occ[r.name] = i + 1; if (r.isChild) marks[r.name + '#' + i] = true; });
+    setChildMarks(marks);
+  };
   const onFile = (e) => {
     const f = e.target.files && e.target.files[0]; if (!f) return;
     const rdr = new FileReader();
     rdr.onload = () => {
-      const info = {};
-      const parsed = parseAccountsCsv(String(rdr.result || ''), info);
-      setCsvNoChildCol(parsed.length > 0 && !info.childColumn);
-      setNames(parsed.map(r => r.name).join('\n'));
-      const marks = {}, occ = Object.create(null);   // same name#occurrence keys as the rows (audit F6)
-      parsed.forEach(r => { const i = occ[r.name] || 0; occ[r.name] = i + 1; if (r.isChild) marks[r.name + '#' + i] = true; });
-      setChildMarks(marks);
+      const text = String(rdr.result || '');
+      setCsvText(text);
+      applyCsv(text, presets.find(p => p.id === presetId) || null);
     };
     rdr.readAsText(f);
+  };
+  const onPreset = (id) => {
+    setPresetId(id);
+    if (csvText) applyCsv(csvText, presets.find(p => p.id === id) || null);
   };
   // leaving mid-batch, or with unprinted slips, loses the only copies of the keys — warn on tab close too
   React.useEffect(() => {
@@ -9101,20 +9139,39 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
     return () => window.removeEventListener('beforeunload', h);
   }, [stage, results, printed]);
   const toConfirm = () => {
-    if (!eligible.length) return;
+    if (!toMake.length) return;
     if (lostMarks.length) return;   // S3: fail closed -- the alert above the list says why, and how to go on
     setErr('');
-    setEntries(eligible.map(r => ({ name: r.name, isChild: r.isChild, mnemonic: window.Steward.mintAccountKey() })));   // minted ONCE; retry re-uses these
+    setEntries(toMake.map(r => ({ name: r.name, isChild: r.isChild, mnemonic: window.Steward.mintAccountKey() })));   // minted ONCE; retry re-uses these
     setStage('confirm');
   };
   const run = async () => {
     setStage('running'); setErr(''); setProgressLog([]);
-    let out = null;
-    try { out = await window.Steward.createMemberAccounts(entries, { onProgress: (p) => setProgressLog(log => [...log, p]) }); }
-    catch (e) { out = { results: [], refused: (e && e.message) || 'Something went wrong before anything was published.' }; }
-    if (out.refused) { setErr(out.refused); setStage('confirm'); return; }   // the engine stops BEFORE publishing when it refuses
+    // BATCHES OF 200 (data-import audit): the engine takes at most 200 entries and would silently drop the
+    // rest, so a longer list goes through it in sequential batches -- each batch is the engine's own
+    // mark -> admit -> join sequence, so a child's mark still lands before that child's account. Nothing is cut.
+    const BATCH = 200;
+    const all = [];
+    let childrenRefused = '', stopped = '';
+    for (let at = 0; at < entries.length; at += BATCH) {
+      let part = null;
+      try { part = await window.Steward.createMemberAccounts(entries.slice(at, at + BATCH), { onProgress: (p) => setProgressLog(log => [...log, p]) }); }
+      catch (e) { part = { results: [], refused: (e && e.message) || 'Something went wrong before anything was published.' }; }
+      if (part.refused) { stopped = part.refused; break; }   // the engine stops BEFORE publishing when it refuses
+      all.push(...part.results);
+      if (part.childrenRefused && !childrenRefused) childrenRefused = part.childrenRefused;
+    }
+    if (stopped && !all.length) { setErr(stopped); setStage('confirm'); return; }
+    const out = { results: all, childrenRefused };
     setResults(out.results);
-    if (out.childrenRefused) setErr('Children: ' + out.childrenRefused + '.');
+    // remember who was made, so running the same file again skips them instead of minting a second key
+    try {
+      const reg = (window.__t1ImportMade = window.__t1ImportMade || {});
+      const set = (reg[sessKey] = reg[sessKey] || new Set());
+      all.forEach(r => { if (r && r.attempted && r.name) set.add(String(r.name).toLowerCase()); });
+    } catch (e) {}
+    if (stopped) setErr((out.childrenRefused ? 'Children: ' + out.childrenRefused + '. ' : '') + all.length + ' of ' + entries.length + ' accounts were attempted; the rest were NOT made \u2014 ' + stopped + '. Print these slips, then import the file again: anyone already made is skipped.');
+    else if (out.childrenRefused) setErr('Children: ' + out.childrenRefused + '.');
     // THE OWNER'S RULE: a marked child goes on the no-photo list (unless this church allows children's
     // photos). Gated on sg.loaded exactly like the DashMembers reconcile effect, which is the standing
     // backstop for this write either way — a cold list must never be replaced (audit 2026-10-13).
@@ -9223,6 +9280,13 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
         <div className="set-note" style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 10 }}>Create ready-made accounts — one, or a whole list. Each person gets a printed <b>sign-in slip</b>: they scan it with “Someone set this up for me” and they’re in, named and joined, nothing to type.</div>
         {!authed && !delegated ? <div style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'color-mix(in oklab, var(--gold) 9%, var(--surface))', border: '1px solid color-mix(in oklab, var(--gold) 24%, transparent)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="#8a6717" style={{ flexShrink: 0, marginTop: 1 }} /><div>This console hasn’t finished connecting to your church’s relay. Accounts made now aren’t let in by you — in a church that approves joiners they will wait in the join queue — and children’s accounts can’t be made yet.</div></div> : null}
         {blockedKids.length ? <div role="alert" style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'var(--clay-soft)', border: '1px solid var(--clay)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="var(--clay-ink)" style={{ flexShrink: 0, marginTop: 1 }} /><div><b>{blockedKids.length === 1 ? '1 name in your list is' : blockedKids.length + ' names in your list are'} marked as children, and will be left out.</b> {childrenBlocked}</div></div> : null}
+        {window.ImportMap && presets.length ? <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10, fontSize: 13, color: 'var(--ink-2)' }}>
+          <label htmlFor="import-preset" style={{ flexShrink: 0 }}>Which software is this exporting from?</label>
+          <select id="import-preset" value={presetId} onChange={e => onPreset(e.target.value)} style={{ flex: 1, minWidth: 0, padding: '6px 8px', borderRadius: 9, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', fontSize: 13 }}>
+            <option value="">A plain list of names</option>
+            {presets.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>
+        </div> : null}
         <div style={{ display: 'flex', gap: 10, marginBottom: 10, alignItems: 'center' }}>
           <label className="sk-btn sk-btn--ghost" style={{ padding: '8px 13px', fontSize: 13, cursor: 'pointer' }}><Icon name="globe" size={14} color="currentColor" /> Import CSV<input type="file" accept=".csv,text/csv" onChange={onFile} style={{ display: 'none' }} /></label>
           <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>{rows.length} name{rows.length === 1 ? '' : 's'}{rows.length ? ` · ${kids.length} child${kids.length === 1 ? '' : 'ren'}` : ''}</span>
@@ -9232,6 +9296,10 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
           <div style={{ marginTop: 7 }}><button onClick={recheckedMarks} className="sk-btn sk-btn--ghost" style={{ padding: '5px 11px', fontSize: 12 }}>I have re-checked the list</button></div>
         </div></div> : null}
         {csvNoChildCol && rows.length ? <div role="status" style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'color-mix(in oklab, var(--gold) 9%, var(--surface))', border: '1px solid color-mix(in oklab, var(--gold) 24%, transparent)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="#8a6717" style={{ flexShrink: 0, marginTop: 1 }} /><div><b>No child column found in that file</b>{' \u2014 everyone was imported as an adult. Mark children by hand below.'}</div></div> : null}
+        {csvSafeguardCol && rows.length ? <div role="status" style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'color-mix(in oklab, var(--gold) 9%, var(--surface))', border: '1px solid color-mix(in oklab, var(--gold) 24%, transparent)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="#8a6717" style={{ flexShrink: 0, marginTop: 1 }} /><div><b>That file has a background-check column</b>{' \u2014 it was read as a suggestion only. Nothing is cleared or trusted because of it; you still decide every account.'}</div></div> : null}
+        {csvNameMissing ? <div role="alert" style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'var(--clay-soft)', border: '1px solid var(--clay)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="var(--clay-ink)" style={{ flexShrink: 0, marginTop: 1 }} /><div><b>No name column matched that software.</b>{' Pick a different one above, or choose \u201cA plain list of names\u201d.'}</div></div> : null}
+        {csvDropped ? <div role="status" style={{ fontSize: 12.5, color: 'var(--ink-2)', marginBottom: 10 }}>{csvDropped} row{csvDropped === 1 ? '' : 's'} in the file had no name and {csvDropped === 1 ? 'was' : 'were'} left out.</div> : null}
+        {skipped.length ? <div role="status" style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'color-mix(in oklab, var(--gold) 9%, var(--surface))', border: '1px solid color-mix(in oklab, var(--gold) 24%, transparent)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="#8a6717" style={{ flexShrink: 0, marginTop: 1 }} /><div><b>{skipped.length} name{skipped.length === 1 ? ' is' : 's are'} already in your church (or already set up here) and will be skipped</b>{': ' + skipped.slice(0, 8).map(r => r.name).join(', ') + (skipped.length > 8 ? ' \u2026' : '') + '. '}{skippedKids.length ? 'A child mark on a skipped person does not change their existing account \u2014 mark them from Members. ' : ''}<button onClick={() => setIncludeExisting(true)} className="sk-btn sk-btn--ghost" style={{ padding: '3px 10px', fontSize: 12 }}>Make accounts for them anyway</button></div></div> : null}
         <textarea value={names} onChange={e => setNames(e.target.value)} placeholder={'Maria Gonzalez\nJohn Park\nGrace Okafor\n…'} style={{ width: '100%', boxSizing: 'border-box', minHeight: 120, border: '1px solid var(--line)', borderRadius: 12, padding: 12, fontSize: 14, fontFamily: 'var(--font-ui)', background: 'var(--surface-2)', color: 'var(--ink)', outline: 'none', resize: 'vertical' }} />
         {rows.length ? <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 10, maxHeight: 200, overflowY: 'auto' }}>
           {rows.map((r, i) => (
@@ -9247,7 +9315,7 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
         </div> : null}
         <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
           <button onClick={requestClose} className="sk-btn sk-btn--ghost" style={{ flex: 1, padding: 11 }}>Cancel</button>
-          <button onClick={toConfirm} disabled={!eligible.length} className="sk-btn sk-btn--clay" style={{ flex: 2, padding: 11, opacity: eligible.length ? 1 : 0.5 }}><Icon name="qr" size={15} color="var(--on-clay)" /> Continue with {eligible.length || ''}</button>
+          <button onClick={toConfirm} disabled={!toMake.length} className="sk-btn sk-btn--clay" style={{ flex: 2, padding: 11, opacity: toMake.length ? 1 : 0.5 }}><Icon name="qr" size={15} color="var(--on-clay)" /> Continue with {toMake.length || ''}</button>
         </div>
       </React.Fragment> : null}
       {stage === 'confirm' ? <React.Fragment>
@@ -9257,7 +9325,7 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
             <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}><li>Print the slips and hand them out individually</li><li>Don’t keep copies of the slips</li><li>Shred any unclaimed slips</li></ul>
             A member can later ask you to reconnect them to a key they made themselves — but anything already sealed to this one stays readable by whoever kept the slip.</div>
         </div>
-        <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 8 }}>You’re about to create {entries.length} account{entries.length === 1 ? '' : 's'}{ekids.length ? ` — ${entries.length - ekids.length} adult${entries.length - ekids.length === 1 ? '' : 's'}, ${ekids.length} child${ekids.length === 1 ? '' : 'ren'}` : ''}.</div>
+        <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 8 }}>You’re about to create {entries.length} account{entries.length === 1 ? '' : 's'}{ekids.length ? ` — ${entries.length - ekids.length} adult${entries.length - ekids.length === 1 ? '' : 's'}, ${ekids.length} child${ekids.length === 1 ? '' : 'ren'}` : ''}{entries.length > 200 ? ` — made in ${Math.ceil(entries.length / 200)} batches of up to 200` : ''}.</div>
         <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.6, maxHeight: 180, overflowY: 'auto', marginBottom: 10 }}>
           {entries.filter(r => !r.isChild).map(r => r.name).join(', ')}
           {ekids.length ? <div style={{ marginTop: 6 }}><b>Children:</b> {ekids.map(r => r.name).join(', ')}</div> : null}

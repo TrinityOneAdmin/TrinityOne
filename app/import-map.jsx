@@ -1,0 +1,145 @@
+// IMPORT MAP — turns a church-software people export (CSV) into the rows SetupAccountsModal understands.
+// Pure and DOM-free so a test can lift and run it. Classic script: wrapped in an IIFE so it adds ONE global
+// (window.ImportMap) and cannot collide with another app/*.jsx name.
+//
+//   ImportMap.parse(csvText, preset, opts?) -> { rows: [{ name, isChild, about, safeguardChecked }],
+//     info: { childColumn, safeguardColumn, nameFound, unmatchedHeaders, rowsDropped } }
+//
+// With NO preset (or an unknown one) it behaves exactly like parseAccountsCsv in stew-dashboard.jsx (bare
+// names, or a header with a literal name/child column) — same delimiter sniff, same quoted-field rules.
+//
+// THE MARK IS THE STEWARD'S: `isChild` here is only a PRE-TICK. Nothing in this file decides who is a child;
+// the modal shows every row and the steward confirms. A date of birth, when a preset reads one, is reduced to
+// a boolean on the spot and is never put in the output (rows carry no dob field, info carries no date).
+//
+// Preset shape: see reference/SPEC-DATA-IMPORT-PHASE1-2026-12-16.md. Real presets come from
+// app/import-presets.jsx (window.IMPORT_PRESETS); FALLBACK_PRESETS exists so this works standalone.
+(function () {
+  const YES = ['yes', 'y', 'true', '1', 'x', '✓'];
+  const NAME_COLS = ['name', 'first name', 'full name', 'member', 'person'];
+  const CHILD_COLS = ['child', 'minor', 'young person', 'youth'];
+
+  function sniffDelim(first) { return first.split(';').length > first.split(',').length ? ';' : ','; }
+  function makeSplit(delim) {
+    return (line) => {
+      const out = []; let cur = '', q = false;
+      for (let i = 0; i < line.length; i++) {
+        const c = line[i];
+        if (q) { if (c === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+        else if (c === '"') q = true;
+        else if (c === delim) { out.push(cur); cur = ''; }
+        else cur += c;
+      }
+      out.push(cur);
+      return out.map(s => s.trim());
+    };
+  }
+  const low = (s) => String(s == null ? '' : s).trim().toLowerCase();
+
+  // age < 18 on `now`, from a free-text date. ISO y-m-d is unambiguous; d/m/y vs m/d/y is decided by a part
+  // over 12, and when it is genuinely ambiguous BOTH readings are tried and the row is pre-ticked if EITHER
+  // is under 18 (a missed child is silent, a wrong pre-tick is one tap for the steward). Unreadable -> false.
+  function underEighteen(raw, now) {
+    const s = String(raw || '').trim();
+    if (!s) return false;
+    const cands = [];
+    let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+    if (m) cands.push([+m[1], +m[2], +m[3]]);
+    else {
+      m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})$/);
+      if (!m) return false;
+      let y = +m[3]; if (m[3].length === 2) y += (y > (now.getFullYear() % 100) ? 1900 : 2000);
+      const a = +m[1], b = +m[2];
+      if (a > 12 && b <= 12) cands.push([y, b, a]);       // d/m/y
+      else if (b > 12 && a <= 12) cands.push([y, a, b]);  // m/d/y
+      else if (a <= 12 && b <= 12) { cands.push([y, b, a]); cands.push([y, a, b]); }
+    }
+    return cands.some(([y, mo, d]) => {
+      if (mo < 1 || mo > 12 || d < 1 || d > 31 || y < 1900) return false;
+      const born = new Date(y, mo - 1, d);
+      if (born.getMonth() !== mo - 1) return false;          // 31 Feb etc.
+      if (born.getTime() > now.getTime()) return false;      // a future date is not a child, it is bad data
+      let age = now.getFullYear() - y;
+      if (now.getMonth() < mo - 1 || (now.getMonth() === mo - 1 && now.getDate() < d)) age--;
+      return age < 18;
+    });
+  }
+
+  function parse(csvText, preset, opts) {
+    const info = { childColumn: false, safeguardColumn: false, nameFound: false, unmatchedHeaders: [], rowsDropped: 0 };
+    const now = (opts && opts.now instanceof Date) ? opts.now : new Date();
+    const lines = String(csvText || '').split(/\r?\n/).filter(l => l.trim());
+    if (!lines.length) return { rows: [], info };
+    const split = makeSplit(sniffDelim(lines[0]));
+    const mk = (name, isChild, about, sg) => ({ name, isChild: !!isChild, about: about || '', safeguardChecked: !!sg });
+    const headRaw = split(lines[0]);
+    const head = headRaw.map(low);
+    const usable = preset && typeof preset === 'object' && preset.name && (Array.isArray(preset.name.combine) || preset.name.column);
+
+    if (!usable) {
+      // today's parseAccountsCsv, to the letter
+      const nameAt = head.findIndex(h => NAME_COLS.includes(h));
+      if (nameAt === -1) {
+        const rows = lines.map(l => split(l)[0] || '').filter(Boolean).map(n => mk(n, false));
+        info.rowsDropped = lines.length - rows.length;
+        return { rows, info };
+      }
+      info.nameFound = true;
+      const childAt = head.findIndex(h => CHILD_COLS.includes(h));
+      info.childColumn = childAt !== -1;
+      info.unmatchedHeaders = headRaw.filter((h, i) => i !== nameAt && i !== childAt && h);
+      const body = lines.slice(1).map(l => split(l));
+      const rows = body.map(f => mk(f[nameAt] || '', childAt !== -1 && YES.includes(low(f[childAt])))).filter(r => r.name);
+      info.rowsDropped = body.length - rows.length;
+      return { rows, info };
+    }
+
+    const idx = (col) => (col ? head.indexOf(low(col)) : -1);
+    const nameCols = (Array.isArray(preset.name.combine) ? preset.name.combine : [preset.name.column]).map(idx).filter(i => i !== -1);
+    const used = new Set(nameCols);
+    info.nameFound = nameCols.length > 0;
+    if (!info.nameFound) {
+      info.unmatchedHeaders = headRaw.filter(Boolean);
+      return { rows: [], info };
+    }
+    // child hint: exactly one mode
+    const c = preset.child || null;
+    let childFn = null;
+    if (c) {
+      if (c.column) {
+        const at = idx(c.column);
+        if (at !== -1) { info.childColumn = true; used.add(at); const yes = (c.yes || YES).map(low); childFn = (f) => yes.includes(low(f[at])); }
+      } else if (c.fromRole) {
+        const at = idx(c.fromRole);
+        if (at !== -1) { info.childColumn = true; used.add(at); const roles = (c.childRoles || []).map(low); childFn = (f) => roles.includes(low(f[at])); }
+      } else if (c.fromDob) {
+        const at = idx(c.fromDob);
+        if (at !== -1) { info.childColumn = true; used.add(at); childFn = (f) => underEighteen(f[at], now); }
+      }
+    }
+    const aboutAt = preset.about && preset.about.column ? idx(preset.about.column) : -1;
+    if (aboutAt !== -1) used.add(aboutAt);
+    const sgAt = preset.safeguard && preset.safeguard.column ? idx(preset.safeguard.column) : -1;
+    if (sgAt !== -1) { info.safeguardColumn = true; used.add(sgAt); }
+    const sgYes = ((preset.safeguard && preset.safeguard.yes) || YES).map(low);
+    info.unmatchedHeaders = headRaw.filter((h, i) => h && !used.has(i));
+    const body = lines.slice(1).map(l => split(l));
+    const rows = body.map(f => mk(
+      nameCols.map(i => f[i] || '').filter(Boolean).join(' '),
+      childFn ? childFn(f) : false,
+      aboutAt !== -1 ? (f[aboutAt] || '') : '',
+      sgAt !== -1 && sgYes.includes(low(f[sgAt])),
+    )).filter(r => r.name);
+    info.rowsDropped = body.length - rows.length;
+    return { rows, info };
+  }
+
+  // Inline so the importer works before / without app/import-presets.jsx. Headers are the most-documented
+  // names for each vendor and are UNVERIFIED against a live export; the real, researched set is IMPORT_PRESETS.
+  const FALLBACK_PRESETS = [
+    { id: 'churchsuite', label: 'ChurchSuite', name: { combine: ['First Name', 'Last Name'] }, child: { fromDob: 'Date of Birth' } },
+    { id: 'planningcenter', label: 'Planning Center', name: { combine: ['First Name', 'Last Name'] }, child: { column: 'Child', yes: ['yes', 'y', 'true', '1', 'x'] }, about: { column: 'Notes' }, safeguard: { column: 'Background Check', yes: ['yes', 'cleared', 'passed', 'true', '1'] } },
+  ];
+
+  window.ImportMap = { parse, FALLBACK_PRESETS, underEighteen };
+})();
