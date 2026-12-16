@@ -1722,6 +1722,16 @@ function _syncAgo(ts, now) {
   const days = Math.floor(h / 24);
   return days + (days === 1 ? ' day ago' : ' days ago');
 }
+// Device registry (Phase 2). Pure helpers, lifted by the tests.
+const _STALE_DEVICE_MS = 90 * 86400000;
+function _deviceStale(d, now) {
+  const t = Date.parse(d && d.lastSeen);
+  return !!t && ((now || Date.now()) - t) > _STALE_DEVICE_MS;
+}
+function _deviceSub(d, now) {
+  const t = Date.parse(d && d.lastSeen);
+  return (d.platform ? d.platform + ' · ' : '') + (t ? 'Last seen ' + _syncAgo(t, now) : 'Not seen yet');
+}
 function _syncLine(st, now) {
   if (st && st.syncing) return 'Syncing…';
   if (st && st.deferred) return 'Waiting for relay…';
@@ -1737,6 +1747,16 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
     const h = () => read();
     window.addEventListener('trinity-mydata-sync', h);
     return () => window.removeEventListener('trinity-mydata-sync', h);
+  }, []);
+  // Device registry: re-read whenever the engine announces a sync or a remote change.
+  const [devs, setDevs] = useId({ list: [], me: null });
+  const [devAct, setDevAct] = useId(null);   // the other device whose Rename / Remove sheet is open
+  useIdE(() => {
+    const read = () => { try { const M = window.MyData; if (M && M.devices) setDevs({ list: M.devices.list(), me: M.devices.myId() }); } catch (e) {} };
+    read();
+    window.addEventListener('trinity-mydata-sync', read);
+    window.addEventListener('trinity-mydata-remote', read);
+    return () => { window.removeEventListener('trinity-mydata-sync', read); window.removeEventListener('trinity-mydata-remote', read); };
   }, []);
   // ONE toast per pull that brought changes (the engine fires the event once per pull, with all keys).
   useIdE(() => {
@@ -1906,8 +1926,8 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
   const Group = ({ children }) => (
     <div style={{ background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 18, overflow: 'hidden', boxShadow: 'var(--shadow)', marginBottom: 14 }}>{children}</div>
   );
-  const Row = ({ icon, label, sub, onClick, danger, accent }) => (
-    <button onClick={onClick} style={{
+  const Row = ({ icon, label, sub, onClick, danger, accent, dim, bold }) => (
+    <button onClick={onClick} data-device-row={dim === undefined ? undefined : (dim ? 'stale' : 'ok')} style={{ opacity: dim ? 0.55 : 1,
       width: '100%', display: 'flex', alignItems: 'center', gap: 13, padding: '14px 16px', border: 'none',
       borderTop: '1px solid var(--line-2)', background: 'none', cursor: 'pointer', textAlign: 'left',
       color: danger ? 'var(--clay-ink)' : 'var(--ink)', fontFamily: 'var(--font-ui)',
@@ -1916,7 +1936,7 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
         background: danger ? 'var(--clay-soft)' : 'var(--surface-2)', color: danger ? 'var(--clay-ink)' : (accent || 'var(--ink-2)') }}>
         <Icon name={icon} size={19} /></div>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontWeight: 700, fontSize: 14.5 }}>{label}</div>
+        <div style={{ fontWeight: bold === false ? 500 : 700, fontSize: 14.5 }}>{label}</div>
         {sub ? <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sub}</div> : null}
       </div>
       <Icon name="chevR" size={17} color="var(--ink-3)" />
@@ -2117,13 +2137,22 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
 
         <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.6px', margin: '16px 4px 9px' }}>MY DEVICES</div>
         <Group>
-          {window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? (<React.Fragment>
-            <Row icon="smartphone" label="This phone" sub={_syncLine(syncSt)} accent="var(--sage)" />
-            <Row icon="globe" label="Connect a browser" sub="Sign into TrinityOne on a computer — scan the code it shows you" accent="var(--clay)" onClick={() => ctx.openConnectBrowser()} />
-          </React.Fragment>) : (<React.Fragment>
-            <Row icon="monitor" label="This browser" sub={_syncLine(syncSt) + ' · signed in from your phone'} accent="var(--sage)" />
-            <Row icon="log-out" label="Sign out of this browser" sub="Your account stays on your phone — you can sign back in any time" accent="var(--ink-3)" onClick={() => { if (confirm('Sign out of this browser? Your account stays safe on your phone.')) { try { localStorage.clear(); sessionStorage.clear(); } catch (e) {} location.reload(); } }} />
-          </React.Fragment>)}
+          {(() => {
+            const native = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+            const others = devs.list.filter(d => d.id !== devs.me).sort((a, b) => String(b.lastSeen || '').localeCompare(String(a.lastSeen || '')));
+            const signOut = () => { if (confirm('Sign out of this browser? Your account stays safe on your phone.')) { try { localStorage.clear(); sessionStorage.clear(); } catch (e) {} location.reload(); } };
+            return (<React.Fragment>
+              {native
+                ? <Row icon="smartphone" label="This phone" sub={_syncLine(syncSt)} accent="var(--sage)" />
+                : <Row icon="monitor" label="This browser" sub={_syncLine(syncSt) + ' · signed in from your phone'} accent="var(--sage)" />}
+              {others.map(d => (
+                <Row key={d.id} icon={d.type === 'phone' ? 'smartphone' : 'monitor'} label={d.label || (d.type === 'phone' ? 'Phone' : 'Browser')} sub={_deviceSub(d)} accent="var(--ink-3)" bold={false} dim={_deviceStale(d)} onClick={() => setDevAct(d)} />
+              ))}
+              {native
+                ? <Row icon="globe" label="Connect a browser" sub="Sign into TrinityOne on a computer — scan the code it shows you" accent="var(--clay)" onClick={() => ctx.openConnectBrowser()} />
+                : <Row icon="log-out" label="Sign out of this browser" sub="Your account stays on your phone — you can sign back in any time" accent="var(--ink-3)" onClick={signOut} />}
+            </React.Fragment>);
+          })()}
         </Group>
 
         {/* optional community PIN — encrypts the identity so ONLY the church side needs a PIN; the Bible stays open */}
@@ -2171,6 +2200,17 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
         {/* "Start a new identity" hidden for the pilot — too easy to wipe a key by accident */}
         <AppVersion />
       </div>
+      {devAct ? (
+        <BottomSheet open={true} onClose={() => setDevAct(null)}>
+          <div style={{ fontFamily: 'var(--font-ui)' }}>
+            <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 2 }}>{devAct.label || 'Device'}</div>
+            <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginBottom: 14 }}>{_deviceSub(devAct)}</div>
+            <button data-device-rename onClick={() => { const id = devAct.id; const v = window.prompt('Name this device', devAct.label || ''); setDevAct(null); if (v && v.trim()) { try { window.MyData.devices.rename(id, v.trim().slice(0, 40)); setDevs({ list: window.MyData.devices.list(), me: window.MyData.devices.myId() }); } catch (e) {} } }} style={{ width: '100%', padding: '13px 0', border: '1px solid var(--line-2)', background: 'none', borderRadius: 12, fontSize: 14.5, fontWeight: 700, color: 'var(--ink)', cursor: 'pointer', marginBottom: 8 }}>Rename</button>
+            <button data-device-remove onClick={() => { const id = devAct.id; setDevAct(null); try { window.MyData.devices.remove(id); setDevs({ list: window.MyData.devices.list(), me: window.MyData.devices.myId() }); } catch (e) {} }} style={{ width: '100%', padding: '13px 0', border: '1px solid var(--line-2)', background: 'none', borderRadius: 12, fontSize: 14.5, fontWeight: 700, color: 'var(--clay-ink)', cursor: 'pointer' }}>Remove from this list</button>
+            <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 10 }}>This only tidies the list. It does not sign that device out.</div>
+          </div>
+        </BottomSheet>
+      ) : null}
       {family ? <FamilySheet open={family} onClose={() => setFamily(false)} ctx={ctx} /> : null}
       {kidsAt ? <ChildrenAtChurchSheet open={kidsAt} onClose={() => setKidsAt(false)} ctx={ctx} /> : null}
     </Overlay>
