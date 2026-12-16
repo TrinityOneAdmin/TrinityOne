@@ -700,7 +700,7 @@ window.TrinityIdentity = {
     return { sas: xferSas(browserPub, s, c) };
   },
   // BROWSER: the member says the two check codes match. Only now do we become that account; the key is dropped.
-  async confirmBrowserLink(mnemonic, backedUp, name, avatar, churchPub) {
+  async confirmBrowserLink(mnemonic, backedUp, name, avatar) {
     linkSk = null;
     const r = await window.TrinityIdentity.importMnemonic(mnemonic);
     if (backedUp) { try { const np = r && r.npub; if (np) localStorage.setItem('trinityone.backedup.' + np, backedUp); } catch (e) {} }

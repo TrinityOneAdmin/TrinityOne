@@ -307,7 +307,7 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
   };
   const confirmBrowserLink = async () => {
     setBStage('busy'); setRErr('');
-    try { await window.TrinityIdentity.confirmBrowserLink((bSeen || {}).mnemonic, (bSeen || {}).backedUp, (bSeen || {}).name, (bSeen || {}).avatar, (bSeen || {}).churchPub); }
+    try { await window.TrinityIdentity.confirmBrowserLink((bSeen || {}).mnemonic, (bSeen || {}).backedUp, (bSeen || {}).name, (bSeen || {}).avatar); }
     catch (e) { startBrowserLink(); setRErr((e && e.message) || 'Couldn’t finish — here is a fresh code, please try again.'); return; }
     // finishRestore sets 'Finding your church…' itself; until then the busy screen falls back to 'Signing you in…'.
     try { await finishRestore({ churchPub: (bSeen || {}).churchPub || null }); }
@@ -2194,7 +2194,7 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
         <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.6px', margin: '16px 4px 9px' }}>YOUR DATA</div>
         {syncSt && syncSt.perType ? (
           <Group>
-            {['notes', 'bookmarks', 'highlights', 'journal', 'prayer', 'settings'].map((t, i) => syncSt.perType[t] ? (
+            {['notes', 'bookmarks', 'highlights', 'journal', 'settings'].map((t, i) => syncSt.perType[t] ? (
               <div key={t} data-sync-row={t} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '11px 16px', borderTop: i ? '1px solid var(--line-2)' : 'none', fontFamily: 'var(--font-ui)', fontSize: 14, color: 'var(--ink)' }}>
                 <span style={{ flex: 1 }}>{syncSt.perType[t].label}</span>
                 <span style={{ color: 'var(--ink-3)' }}>{syncSt.perType[t].count == null ? '·' : syncSt.perType[t].count}</span>
