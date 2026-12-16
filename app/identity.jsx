@@ -649,8 +649,8 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
               answers cost something: a returning member who misses this ends up as a stranger to their own
               church with a duplicate entry on the roster, while at a church rollout almost everyone is new.
               So ask plainly and say what each choice leads to, rather than steering. */}
-          <div style={{ display: ‘flex’, flexDirection: ‘column’, gap: 10 }}>
-          {!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) ? <button onClick={() => { setRestoring(true); setRErr(‘’); startBrowserLink(); }} style={introChoice}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) ? <button onClick={() => { setRestoring(true); setRErr(''); startBrowserLink(); }} style={introChoice}>
             <div style={introChoiceTitle}>Sign in with my phone</div>
             <div style={introChoiceSub}>Scan a code with your phone — one scan, nothing to type</div>
           </button> : null}
@@ -658,7 +658,7 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
             <div style={introChoiceTitle}>I’m new here</div>
             <div style={introChoiceSub}>Set up an account and follow your church</div>
           </button>
-          <button onClick={() => { setRestoring(true); setRErr(‘’); }} style={introChoice}>
+          <button onClick={() => { setRestoring(true); setRErr(''); }} style={introChoice}>
             <div style={introChoiceTitle}>I’ve used it before</div>
             <div style={introChoiceSub}>Bring my account back — new phone, or reinstalled</div>
           </button>
@@ -2560,7 +2560,7 @@ function FamilySheet({ open, onClose, ctx }) {
           <React.Fragment>
             <div style={{ display: 'flex', gap: 11, padding: 14, borderRadius: 16, background: 'color-mix(in oklab, var(--gold) 11%, var(--surface))', border: '1px solid color-mix(in oklab, var(--gold) 30%, transparent)', marginBottom: 18 }}>
               <Icon name="shield" size={20} color="#8a6717" style={{ flexShrink: 0, marginTop: 1 }} />
-              <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5 }}><b style={{ color: 'var(--ink)' }}>Save these 12 words.</b> They’re the only way to restore <b>{made && made.name}</b>’s account. Write them on paper and keep them safe — they’re shown once.</div>
+              <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5 }}><b style={{ color: 'var(--ink)' }}>Save these 12 words.</b> They’re the only way to restore <b>{made && made.name}</b>'s account. Write them on paper and keep them safe — they’re shown once.</div>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 18 }}>
               {words.map((w, i) => (

@@ -185,7 +185,7 @@
   }
   /* Wide enough for a third column: a fixed rail (recently shared, quick actions, pass it on) to the right of the two reading columns. */
   @container t1today (min-width: 1280px) {
-    .trinity.desktop .t1-today-cols   { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 340px; }
+    .trinity.desktop .t1-today-cols   { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(340px, .8fr); }
     .trinity.desktop .t1-today-left   { grid-row: 1; }
     .trinity.desktop .t1-today-right2 { grid-column: 3; grid-row: 1; }
   }
@@ -245,7 +245,7 @@
 </style>
 </head>
 <body>
-<div id="root"></div>
+<div id="root"><div style="display:flex;align-items:center;justify-content:center;height:100dvh;background:var(--paper)"><svg width="36" height="36" viewBox="0 0 36 36" style="animation:trinitySpin 1s linear infinite"><circle cx="18" cy="18" r="15" fill="none" stroke="var(--line)" stroke-width="3"/><circle cx="18" cy="18" r="15" fill="none" stroke="var(--clay)" stroke-width="3" stroke-dasharray="70 24" stroke-linecap="round"/></svg></div></div>
 
 <script src="vendor/react.production.min.js"></script>
 <script src="vendor/react-dom.production.min.js"></script>

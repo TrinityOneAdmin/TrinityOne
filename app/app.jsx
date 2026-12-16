@@ -3286,7 +3286,7 @@ function App() {
                   </div>
                 ) : (
                   <div style={{ flex: 1, display: 'flex', justifyContent: (desktop && tab === 'today') ? 'flex-start' : 'center', minWidth: 0, background: 'var(--paper)' }}>
-                    <div style={{ position: 'relative', width: '100%', maxWidth: tab === 'library' ? 'none' : (tab === 'today' ? ((desktop && vw >= 1600) ? 1540 : 1180) : 920) }}>{screens[tab]}</div>
+                    <div style={{ position: 'relative', width: '100%', maxWidth: (tab === 'library' || tab === 'today') ? 'none' : 920 }}>{screens[tab]}</div>
                   </div>
                 )}
                 {plansSheet ? <DesktopPlansSheet ctx={ctx} /> : null}
