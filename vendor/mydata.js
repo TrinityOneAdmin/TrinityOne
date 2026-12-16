@@ -5193,7 +5193,9 @@
       "data/notes": { d: "trinityone/notes", priv: true },
       "data/journal": { d: "trinityone/journal", priv: true },
       "data/prayer": { d: "trinityone/prayer", priv: true },
-      "settings": { d: "trinityone/settings", priv: true }
+      "settings": { d: "trinityone/settings", priv: true },
+      // Device registry: a FLAT MAP keyed by device id (never an array) so the map reconcile merges per device.
+      "devices": { d: "trinityone/devices", priv: true }
     };
     var D_TO_KEY = {};
     Object.keys(SYNC).forEach(function(k) {
@@ -5574,6 +5576,15 @@
     function defVis(type) {
       return SCHEMA[type] && SCHEMA[type].visibility || "private";
     }
+    var MAX_DEVICES = 50;
+    function _detectPlatform() {
+      var ua = typeof navigator !== "undefined" && navigator.userAgent || "";
+      if (/Android/i.test(ua)) return "Android";
+      if (/iPhone|iPad|iPod/i.test(ua)) return "iOS";
+      var browser = /Chrome/i.test(ua) ? "Chrome" : /Firefox/i.test(ua) ? "Firefox" : /Safari/i.test(ua) ? "Safari" : "Browser";
+      var os = /Mac/i.test(ua) ? "macOS" : /Windows/i.test(ua) ? "Windows" : /Linux/i.test(ua) ? "Linux" : "";
+      return os ? browser + " on " + os : browser;
+    }
     var api = {
       backend,
       schema: SCHEMA,
@@ -5664,6 +5675,70 @@
           window.removeEventListener("trinity-mydata-sync", h);
         };
       },
+      // ---- device registry (flat map keyed by device id; see SYNC['devices']) ----
+      devices: {
+        id: function() {
+          var did = null;
+          try {
+            did = localStorage.getItem("trinityone.deviceId");
+          } catch (e) {
+          }
+          if (!did) {
+            did = Array.from(crypto.getRandomValues(new Uint8Array(6))).map(function(b) {
+              return b.toString(16).padStart(2, "0");
+            }).join("");
+            try {
+              localStorage.setItem("trinityone.deviceId", did);
+            } catch (e) {
+            }
+          }
+          return did;
+        },
+        heartbeat: function() {
+          var doc = Object.assign({}, backend.getDoc("devices") || {});
+          var myId = api.devices.id();
+          var isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+          var now = (/* @__PURE__ */ new Date()).toISOString();
+          var existing = doc[myId];
+          doc[myId] = {
+            type: isNative ? "phone" : "browser",
+            label: existing ? existing.label : isNative ? "Phone" : "Browser",
+            platform: _detectPlatform(),
+            firstSeen: existing ? existing.firstSeen : now,
+            lastSeen: now
+          };
+          var ids = Object.keys(doc);
+          if (ids.length > MAX_DEVICES) {
+            ids.sort(function(a, b) {
+              return (doc[b].lastSeen || "").localeCompare(doc[a].lastSeen || "");
+            });
+            ids.slice(MAX_DEVICES).forEach(function(id) {
+              delete doc[id];
+            });
+          }
+          backend.putDoc("devices", doc);
+        },
+        list: function() {
+          var doc = backend.getDoc("devices") || {};
+          return Object.keys(doc).map(function(id) {
+            return Object.assign({ id }, doc[id]);
+          });
+        },
+        remove: function(deviceId) {
+          var doc = Object.assign({}, backend.getDoc("devices") || {});
+          delete doc[deviceId];
+          backend.putDoc("devices", doc);
+        },
+        rename: function(deviceId, label) {
+          var doc = Object.assign({}, backend.getDoc("devices") || {});
+          if (!doc[deviceId]) return;
+          doc[deviceId] = Object.assign({}, doc[deviceId], { label });
+          backend.putDoc("devices", doc);
+        },
+        myId: function() {
+          return api.devices.id();
+        }
+      },
       putDoc: function(key, value) {
         backend.putDoc(key, value);
         emit(key);
@@ -5745,6 +5820,14 @@
       });
       window.addEventListener("trinity-relays-verified", function() {
         if (backend.takeDeferred && backend.takeDeferred()) kick();
+      });
+      window.addEventListener("trinity-mydata-sync", function(e) {
+        try {
+          if (!(e && e.detail && e.detail.kind === "pull")) return;
+          var st = api.syncStatus();
+          if (st && !st.syncing && st.reconciled) api.devices.heartbeat();
+        } catch (err) {
+        }
       });
     } else {
       api.ready = Promise.resolve(false);
