@@ -430,7 +430,7 @@ function ChatScreen({ ctx }) {
     ? realGroups
         .filter(g => g.visibility !== 'invite' || (Array.isArray(g.members) && myPub && g.members.includes(myPub)))
         .filter(g => !iAmMinor || g.childsafe)
-        .map(g => ({ id: g.id, name: g.name, kind: g.kind === 'broadcast' ? 'Broadcast' : g.kind === 'team' ? 'Team' : 'Group', broadcast: g.kind === 'broadcast', team: g.kind === 'team', sub: g.sub, accent: accentFor(g.id), prayer: g.kind === 'prayer' || /prayer/i.test(g.name || ''), invite: g.visibility === 'invite', encrypted: !!g.encrypted, childsafe: !!g.childsafe, category: g.category, icon: g.icon,
+        .map(g => ({ id: g.id, name: g.name, kind: g.kind === 'broadcast' ? 'Broadcast' : g.kind === 'team' ? 'Team' : 'Group', broadcast: g.kind === 'broadcast', team: g.kind === 'team', sub: g.sub, accent: accentFor(g.id), prayer: g.kind === 'prayer' || /prayer/i.test(g.name || ''), invite: g.visibility === 'invite', encrypted: !!g.encrypted, childsafe: !!g.childsafe, linkPreviews: g.linkPreviews, category: g.category, icon: g.icon,
           // CARRY THE PERMISSION FIELDS. This map builds a NEW object from an explicit list, so anything
           // not named here is dropped — and `members` below is deliberately turned into a COUNT. The
           // event-permission check needs the church's chosen tier, the group's named leaders and, for an
@@ -1298,7 +1298,7 @@ function ChatCardThoughts({ text, me }) {
   );
 }
 
-function Bubble({ m, ctx, summary, onReact, pickerOpen, onOpenPicker, live, canModerate, isPinned, menuOpen, onOpenMenu, onPin, onUnpin, onRemove, onReply, replyParent, onDelete, onEdit, modBusy, flash, reactors }) {
+function Bubble({ m, ctx, summary, onReact, pickerOpen, onOpenPicker, live, canModerate, isPinned, menuOpen, onOpenMenu, onPin, onUnpin, onRemove, onReply, replyParent, onDelete, onEdit, modBusy, flash, reactors, hidePreview }) {
   const me = m.me;
   const bg = me ? 'var(--clay)' : 'var(--surface)';
   const fg = me ? '#fff' : 'var(--ink)';
@@ -1424,6 +1424,7 @@ function Bubble({ m, ctx, summary, onReact, pickerOpen, onOpenPicker, live, canM
         border: me ? 'none' : '1px solid var(--line)', boxShadow: 'var(--shadow)',
         borderBottomRightRadius: me ? 5 : 18, borderBottomLeftRadius: me ? 18 : 5 }}>
         <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, textWrap: 'pretty', whiteSpace: 'pre-wrap' }}>{TrinityLinkify.render(m.text)}</p>
+        {typeof TrinityLinkPreview !== 'undefined' ? <TrinityLinkPreview.Previews text={m.text} hidden={hidePreview} /> : null}
       </div>
       {react}
     </Row>
@@ -2556,7 +2557,7 @@ function ChatRoom({ group, open, onClose, ctx, docked }) {
         <span style={{ flex: 1, height: 1, background: 'var(--line)' }} />
       </div>
     ) : null}
-    <Bubble key={m.id} m={m} ctx={ctx}
+    <Bubble key={m.id} m={m} ctx={ctx} hidePreview={group.linkPreviews === false || (!!group.childsafe && group.linkPreviews !== true)}
     summary={summaryFor(m.id)} reactors={reactions[m.id]} onReact={(emoji) => toggleReact(m.id, m.pubkey, emoji)}
     pickerOpen={pickerFor === m.id} onOpenPicker={() => setPickerFor(pickerFor === m.id ? null : m.id)}
     live={!!window.Fellowship}
@@ -3490,6 +3491,7 @@ function DMThread({ peer, open, onClose, ctx, docked }) {
                   This sibling was never reported — only the notice was — and fixing one of two is how half a
                   defect ships. */}
               <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, textWrap: 'pretty', wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>{TrinityLinkify.render(m.content)}</p>
+              {typeof TrinityLinkPreview !== 'undefined' ? <TrinityLinkPreview.Previews text={m.content} /> : null}
             </div>}
             {m.careOffer && !m.mine ? <CareOfferAccept offer={m.careOffer} ctx={ctx} /> : null}
             {/* THE STATE THE COMMIT CLAIMED AND DID NOT SHIP. c2aacf7 queued a failed private message and

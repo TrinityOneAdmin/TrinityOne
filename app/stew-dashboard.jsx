@@ -5590,6 +5590,11 @@ function DashGroups() {
                 <input type="checkbox" className="sw" title="Child-safe: on lets members marked as a child join this group; off keeps it adults only" checked={!!g.childsafe} aria-label={(g.name || 'This group') + ' — child-safe is ' + (g.childsafe ? 'on. Press to restrict it to adults' : 'off. Press to let members marked as a child join')} onChange={() => { pubOr(window.Steward.publishGroup({ ...raw(g), childsafe: !g.childsafe }), 'Couldn\'t change child-safe on "' + (g.name || 'that group') + '" — the relay didn\'t accept it, so it is unchanged. Check the relay and try again.'); setSettingsFor({ ...g, childsafe: !g.childsafe }); }} />
               </div>
 
+              <div style={sToggle}>
+                <div style={sLabel}><Icon name="link" size={18} color={g.linkPreviews === false ? 'var(--ink-3)' : 'var(--clay-ink)'} /><div><div style={sName}>Link previews</div><div style={sSub}>{g.linkPreviews === false ? 'URLs show as plain text only' : 'URLs show a title and image preview'}</div></div></div>
+                <input type="checkbox" className="sw" title="Link previews: on shows title and image cards for URLs in chat; off hides them" checked={g.linkPreviews !== false} aria-label={(g.name || 'This group') + ' — link previews are ' + (g.linkPreviews === false ? 'off. Press to show previews' : 'on. Press to hide them')} onChange={() => { pubOr(window.Steward.publishGroup({ ...raw(g), linkPreviews: g.linkPreviews === false ? undefined : false }), 'Couldn\'t change link previews on "' + (g.name || 'that group') + '" — the relay didn\'t accept it.'); setSettingsFor({ ...g, linkPreviews: g.linkPreviews === false ? undefined : false }); }} />
+              </div>
+
               <GroupIconPicker group={g} onPick={(ic) => { pubOr(window.Steward.publishGroup({ ...raw(g), icon: ic }), 'Couldn\'t change the icon — the relay didn\'t accept it.'); setSettingsFor({ ...g, icon: ic }); }} />
 
               {g.kind !== 'team' ? (
