@@ -126,7 +126,7 @@ window.HelpData = {
         { type: 'list', items: [
           { lead: 'Turn to any passage.', text: 'Tap the book name at the top to jump to a book and chapter.' },
           { lead: 'Make it comfy.', text: 'In the reader’s settings you can make the words bigger, and switch on tappable Strong’s word helps.' },
-          { lead: 'Keep what speaks to you.', text: 'Highlight a verse, add a note, or bookmark it — these stay private on your phone.' },
+          { lead: 'Keep what speaks to you.', text: 'Highlight a verse, add a note, or bookmark it — these stay private and sync across your devices.' },
         ] },
         { type: 'steps', label: 'Add another translation', items: [
           'In Read, tap the translation name at the very top (e.g. “BSB”).',
@@ -147,11 +147,11 @@ window.HelpData = {
       blocks: [
         { type: 'p', text: 'The Plans tab helps you read with a rhythm — and it’s where the devotionals and reading plans your church shares turn up.' },
         { type: 'list', items: [
-          { lead: 'Follow a plan', text: 'Browse and tap a plan to start. Each day shows your next reading; tick it off as you go. Your progress is saved on your phone.' },
+          { lead: 'Follow a plan', text: 'Browse and tap a plan to start. Each day shows your next reading; tick it off as you go. Your progress is saved and syncs across your devices.' },
           { lead: 'Devotionals from your church', text: 'When your church shares a devotional or a plan, it appears here — sometimes a few at once, sometimes one a day as they’re released.' },
           { lead: 'Keep your streak', text: 'Open the app each day to build a quiet reading streak — a gentle nudge, never a guilt-trip.' },
         ] },
-        { type: 'note', text: 'Nothing here needs a sign-up — what you follow and your progress stay on your phone.' },
+        { type: 'note', text: 'Nothing here needs a sign-up — what you follow and your progress sync across your devices.' },
       ],
     },
     {
@@ -397,7 +397,7 @@ window.HelpData = {
           'Compare the check code on both phones before you finish — all eight characters must match.',
           'You’re back — same account, same church, same groups.',
         ] },
-        { type: 'note', text: 'Your notes, journal and highlights sync automatically — they’ll appear on your new phone once it connects to your church. One more thing the words don’t bring back: which churches you followed. Nothing is lost, but you’ll need to follow each one again with its link or QR code — it takes a moment.' },
+        { type: 'note', text: 'Your notes, bookmarks, highlights, journal and prayer sync automatically — they’ll appear on your new phone once it connects to your church. One more thing the words don’t bring back: which churches you followed. Nothing is lost, but you’ll need to follow each one again with its link or QR code — it takes a moment.' },
         { type: 'callout', tone: 'sage', text: 'Lost the words AND the old phone? Ask a steward. Choose “I’ve lost my 12 words”, show them the code on your screen, and your church can put you back in your place. Your old private messages stay locked — nobody can open those, which is the point of them being private.' },
         { type: 'tech', text: 'The backup file holds your BIP-39 identity plus your local study data, encrypted with your passphrase (AES-GCM, key stretched with memory-hard Argon2id; older files still open with the PBKDF2 they were made with). Restoring re-derives the same key, so you are the same person to your church. Note that your followed churches are stored on this device, so re-following is a manual step today.' },
       ],
