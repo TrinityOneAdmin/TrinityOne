@@ -2,7 +2,7 @@
 // Pure and DOM-free so a test can lift and run it. Classic script: wrapped in an IIFE so it adds ONE global
 // (window.ImportMap) and cannot collide with another app/*.jsx name.
 //
-//   ImportMap.parse(csvText, preset, opts?) -> { rows: [{ name, isChild, about, safeguardChecked }],
+//   ImportMap.parse(csvText, presetOrMapping, opts?) -> { rows: [{ name, isChild, about, safeguardChecked }],
 //     info: { childColumn, safeguardColumn, nameFound, unmatchedHeaders, rowsDropped } }
 //
 // With NO preset (or an unknown one) it behaves exactly like parseAccountsCsv in stew-dashboard.jsx (bare
@@ -71,7 +71,51 @@
   }
   function underEighteen(raw, now) { return readDob(raw, now) === true; }
 
-  function parse(csvText, preset, opts) {
+  // ── FIELD MAPPING (column-remap step) ──────────────────────────────────────────────────────────────────
+  // A mapping is the preset shape minus id/label: { name:{combine:[..]}|{column}, child:{column,yes}|
+  // {fromRole,childRoles}|{fromDob}|null, about:{column}|null, safeguard:{column,yes}|null }. A preset RESOLVES
+  // to its initial mapping; the steward can override any column in the modal and parse() is re-run on the result.
+  // resolveMapping(x) -> a clean mapping, or null when x is not usable (no preset / unknown / no name rule).
+  function resolveMapping(x) {
+    if (!x || typeof x !== 'object' || !x.name || !(Array.isArray(x.name.combine) || x.name.column)) return null;
+    return { name: x.name, child: x.child || null, about: x.about || null, safeguard: x.safeguard || null };
+  }
+  // the file's real header row, as written (what the remap <select>s are populated from)
+  function headers(csvText) {
+    const first = String(csvText || '').split(/\r?\n/).find(l => l.trim());
+    return first ? makeSplit(sniffDelim(first))(first).filter(Boolean) : [];
+  }
+  const ROLE_DEFAULTS = ['child', 'son', 'daughter', 'dependent'];
+  // mapping -> the flat per-role choices the editor shows, each resolved to a header AS WRITTEN IN THE FILE ('' = ignore / not in file)
+  function toFlat(mapping, heads) {
+    const m = resolveMapping(mapping), hs = heads || [];
+    const real = (col) => { const h = hs.find(x => low(x) === low(col)); return h || ''; };
+    const flat = { first: '', last: '', flag: '', role: '', dob: '', about: '' };
+    if (!m) return flat;
+    const nm = Array.isArray(m.name.combine) ? m.name.combine : [m.name.column];
+    flat.first = real(nm[0]); flat.last = nm[1] ? real(nm[1]) : '';
+    if (m.child) {
+      if (m.child.column) flat.flag = real(m.child.column);
+      else if (m.child.fromRole) flat.role = real(m.child.fromRole);
+      else if (m.child.fromDob) flat.dob = real(m.child.fromDob);
+    }
+    if (m.about && m.about.column) flat.about = real(m.about.column);
+    return flat;
+  }
+  // flat editor choices -> a mapping. `base` (the preset's own mapping) lends the parts the editor does not edit:
+  // the value lists (which cells mean yes / child) and the safeguarding column. Name is ALWAYS a combine array, so a
+  // mapping with no name chosen reads nothing and says so (nameFound false) rather than falling back to guessing.
+  function fromFlat(flat, base) {
+    const f = flat || {}, b = resolveMapping(base) || {};
+    const m = { name: { combine: [f.first, f.last].filter(Boolean) }, child: null, about: f.about ? { column: f.about } : null, safeguard: b.safeguard || null };
+    if (f.flag) m.child = { column: f.flag, yes: (b.child && b.child.column && b.child.yes) || YES };
+    else if (f.role) m.child = { fromRole: f.role, childRoles: (b.child && b.child.childRoles) || ROLE_DEFAULTS };
+    else if (f.dob) m.child = { fromDob: f.dob };
+    return m;
+  }
+
+  function parse(csvText, presetOrMapping, opts) {
+    const preset = resolveMapping(presetOrMapping);
     const info = { childColumn: false, safeguardColumn: false, nameFound: false, unmatchedHeaders: [], rowsDropped: 0, dobColumn: false, dobUnreadable: 0, dobPreticked: 0 };
     const now = (opts && opts.now instanceof Date) ? opts.now : new Date();
     const lines = String(csvText || '').split(/\r?\n/).filter(l => l.trim());
@@ -155,5 +199,5 @@
     { id: 'planningcenter', label: 'Planning Center', name: { combine: ['First Name', 'Last Name'] }, child: { column: 'Child', yes: ['yes', 'y', 'true', '1', 'x'] }, about: { column: 'Notes' }, safeguard: { column: 'Background Check', yes: ['yes', 'cleared', 'passed', 'true', '1'] } },
   ];
 
-  window.ImportMap = { parse, FALLBACK_PRESETS, underEighteen };
+  window.ImportMap = { parse, resolveMapping, headers, toFlat, fromFlat, FALLBACK_PRESETS, underEighteen };
 })();

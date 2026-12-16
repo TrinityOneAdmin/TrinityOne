@@ -9034,6 +9034,13 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
   // and confirms every row. Absent window.ImportMap (or no presets) the modal is the plain-CSV importer it was.
   const [presetId, setPresetId] = React.useState('');
   const [csvText, setCsvText] = React.useState('');
+  // COLUMN REMAP: null = the picked preset's own mapping is in force; an object = the steward overrode a column
+  // ({first,last,flag,role,dob,about}, each a header as written in the file or '' for "ignore"). Reset on a new file or preset.
+  const [mapFlat, setMapFlat] = React.useState(null);
+  // REPRINT (done screen): which made accounts are UNticked for a reprint, and whether the panel is open. The keys come from
+  // `results`, already in memory until the modal closes -- nothing here is written to storage, by design.
+  const [reprintOpen, setReprintOpen] = React.useState(false);
+  const [reprintOff, setReprintOff] = React.useState({});
   const [csvSafeguardCol, setCsvSafeguardCol] = React.useState(false);   // the file carried a safeguarding-check column (a suggestion, never used for admission)
   const [csvNameMissing, setCsvNameMissing] = React.useState(false);     // the chosen preset's name column was not in the file
   const [csvDobUnreadable, setCsvDobUnreadable] = React.useState(0);       // DOB cells that were filled but unreadable
@@ -9103,7 +9110,7 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
   const toMake = eligible.filter(r => !skippedKeys.has(r.key));
   const skippedKids = skipped.filter(r => r.isChild);
   // fill the list from CSV text under a preset (or none). Re-applying replaces the marks: a fresh import.
-  const applyCsv = (text, preset) => {
+  const applyCsv = (text, preset) => {   // `preset` may be a preset OR a concrete field-mapping (the remap step)
     const info = {};
     let parsed;
     if (window.ImportMap) { const out = window.ImportMap.parse(text, preset || null); parsed = out.rows; Object.assign(info, out.info); }
@@ -9123,14 +9130,27 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
     const rdr = new FileReader();
     rdr.onload = () => {
       const text = String(rdr.result || '');
-      setCsvText(text);
+      setCsvText(text); setMapFlat(null);
       applyCsv(text, presets.find(p => p.id === presetId) || null);
     };
     rdr.readAsText(f);
   };
   const onPreset = (id) => {
-    setPresetId(id);
+    setPresetId(id); setMapFlat(null);
     if (csvText) applyCsv(csvText, presets.find(p => p.id === id) || null);
+  };
+  // THE REMAP EDITOR: one <select> per canonical role, filled from the file's REAL header row. The picked preset pre-fills
+  // them; changing one re-parses the same file with the new mapping (marks are replaced with the names, as for a preset
+  // change -- the steward still confirms every row). The three child signals are exclusive: choosing one clears the others.
+  const curPreset = presets.find(p => p.id === presetId) || null;
+  const fileHeaders = (window.ImportMap && csvText) ? window.ImportMap.headers(csvText) : [];
+  const flat = mapFlat || (window.ImportMap && curPreset ? window.ImportMap.toFlat(curPreset, fileHeaders) : null);
+  const onRemap = (role, value) => {
+    if (!flat || !window.ImportMap) return;
+    const next = { ...flat, [role]: value };
+    if (value && (role === 'flag' || role === 'role' || role === 'dob')) ['flag', 'role', 'dob'].forEach(k => { if (k !== role) next[k] = ''; });
+    setMapFlat(next);
+    applyCsv(csvText, window.ImportMap.fromFlat(next, curPreset));
   };
   // leaving mid-batch, or with unprinted slips, loses the only copies of the keys — warn on tab close too
   React.useEffect(() => {
@@ -9202,8 +9222,8 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
       }
     } catch (e) {}
   };
-  const print = async () => {
-    const ok = (results || []).filter(r => r.ok);
+  const print = async (only) => {   // `only`: a subset of results to (re)print; absent = every account made this session
+    const ok = (Array.isArray(only) ? only : (results || [])).filter(r => r.ok);
     if (!ok.length || !window.Steward.memberInviteUrl) return;
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
     const acc = (typeof church.accent === 'string' && /^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(church.accent.trim())) ? church.accent.trim() : '#b4533f';
@@ -9293,6 +9313,19 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
           <label className="sk-btn sk-btn--ghost" style={{ padding: '8px 13px', fontSize: 13, cursor: 'pointer' }}><Icon name="globe" size={14} color="currentColor" /> Import CSV<input type="file" accept=".csv,text/csv" onChange={onFile} style={{ display: 'none' }} /></label>
           <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>{rows.length} name{rows.length === 1 ? '' : 's'}{rows.length ? ` · ${kids.length} child${kids.length === 1 ? '' : 'ren'}` : ''}</span>
         </div>
+        {flat && csvText && fileHeaders.length ? <div data-remap="1" style={{ marginBottom: 10, padding: '10px 12px', borderRadius: 11, background: 'var(--surface-2)', fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.45 }}>
+          <div style={{ fontWeight: 700, color: 'var(--ink)', marginBottom: 6 }}>Which column is which?</div>
+          <div style={{ marginBottom: 6 }}>We matched the columns from the software you picked. If a name or child mark looks wrong, choose the right column from your file — the list below updates. Every child mark is still yours to confirm.</div>
+          {[['first', 'First name (or full name)'], ['last', 'Last name'], ['flag', 'Child yes/no column'], ['role', 'Family role column (child, son, daughter…)'], ['dob', 'Date of birth column'], ['about', 'About / notes column']].map(([role, label]) => (
+            <div key={role} style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
+              <label htmlFor={'import-map-' + role} style={{ flex: '0 0 46%' }}>{label}</label>
+              <select id={'import-map-' + role} value={flat[role] || ''} onChange={e => onRemap(role, e.target.value)} style={{ flex: 1, minWidth: 0, padding: '5px 7px', borderRadius: 9, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', fontSize: 13 }}>
+                <option value="">— ignore —</option>
+                {fileHeaders.map((h, i) => <option key={i} value={h}>{h}</option>)}
+              </select>
+            </div>
+          ))}
+        </div> : null}
         {lostMarks.length ? <div role="alert" style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'var(--clay-soft)', border: '1px solid var(--clay)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="var(--clay-ink)" style={{ flexShrink: 0, marginTop: 1 }} /><div>
           <b>{lostMarks.length === 1 ? 'A child mark was lost when the list changed.' : lostMarks.length + ' child marks were lost when the list changed.'}</b>{(lostMarks.length === 1 ? ' It was on: ' : ' They were on: ') + lostNames.join(', ') + '. Re-check who is a child \u2014 nothing can be created until you have.'}
           <div style={{ marginTop: 7 }}><button onClick={recheckedMarks} className="sk-btn sk-btn--ghost" style={{ padding: '5px 11px', fontSize: 12 }}>I have re-checked the list</button></div>
@@ -9372,9 +9405,17 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 200, overflowY: 'auto', marginBottom: 10 }}>
             {(results || []).map((r, i) => <div key={i} style={{ fontSize: 13, display: 'flex', gap: 8 }}><span>{r.ok ? '✓' : '✗'}</span><span style={{ flex: 1 }}>{r.name}{r.isChild ? ' (child)' : ''}</span>{!r.ok && r.reason ? <span style={{ color: 'var(--clay-ink)', fontSize: 12 }}>{r.reason}</span> : null}</div>)}
           </div>
+          {ok.length ? <div style={{ marginBottom: 10 }}>
+            <button onClick={() => setReprintOpen(o => !o)} className="sk-btn sk-btn--ghost" style={{ padding: '7px 12px', fontSize: 13 }}>Reprint slips</button>
+            {reprintOpen ? <div data-reprint="1" style={{ marginTop: 8, padding: '10px 12px', borderRadius: 11, background: 'var(--surface-2)', fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.5 }}>
+              <div style={{ marginBottom: 6 }}>Lost a slip? Tick who to print again. This works only while this window is open — the sign-in codes are never saved anywhere else. <b>Lost a slip nobody has used yet:</b> after you close, import the file again and make that person’s account fresh (anyone already made is skipped). <b>Someone who signed in and then lost their phone:</b> use Reconnect in the members list, not this screen.</div>
+              {ok.map((r, i) => <label key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '2px 0' }}><input type="checkbox" checked={!reprintOff[i]} onChange={() => setReprintOff(o => ({ ...o, [i]: !o[i] }))} /> <span>{r.name}</span></label>)}
+              <button onClick={() => print(ok.filter((r, i) => !reprintOff[i]))} disabled={!ok.some((r, i) => !reprintOff[i])} className="sk-btn sk-btn--clay" style={{ marginTop: 8, padding: '8px 13px', fontSize: 13 }}>{'Reprint ' + ok.filter((r, i) => !reprintOff[i]).length + ' selected'}</button>
+            </div> : null}
+          </div> : null}
           <div style={{ display: 'flex', gap: 10 }}>
             <button onClick={requestClose} className="sk-btn sk-btn--ghost" style={{ flex: 1, padding: 11 }}>{printed ? 'Done' : 'Close'}</button>
-            <button onClick={print} disabled={!ok.length} className="sk-btn sk-btn--clay" style={{ flex: 2, padding: 11, opacity: ok.length ? 1 : 0.5 }}><Icon name="qr" size={15} color="var(--on-clay)" /> {printed ? 'Print again' : ('Print ' + ok.length + ' slip' + (ok.length === 1 ? '' : 's'))}</button>
+            <button onClick={() => print()} disabled={!ok.length} className="sk-btn sk-btn--clay" style={{ flex: 2, padding: 11, opacity: ok.length ? 1 : 0.5 }}><Icon name="qr" size={15} color="var(--on-clay)" /> {printed ? 'Print again' : ('Print ' + ok.length + ' slip' + (ok.length === 1 ? '' : 's'))}</button>
           </div>
         </React.Fragment>;
       })() : null}

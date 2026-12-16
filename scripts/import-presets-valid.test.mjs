@@ -89,3 +89,22 @@ test('a synthetic CSV from each preset\'s own headers yields a name and the expe
     }
   }
 });
+
+// 2026-12-16 header research. Realm is CONFIRMED; the rest are LIKELY (unverified) and the importer's column-remap
+// step is their safety net. These pin the corrected values, not the confidence labels.
+test('preset corrections: Realm family-position, Breeze/Elvanto/Servant Keeper DOB headers, ChurchSuite has no role column', () => {
+  const by = id => PRESETS.find(p => p.id === id);
+  const eq = (a, b) => assert.equal(JSON.stringify(a), JSON.stringify(b));   // the presets come from another vm context: deepEqual would compare prototypes
+  eq(by('realm').name.combine, ['First Name', 'Last Name']);
+  eq(by('realm').child, { fromRole: 'Family Position', childRoles: ['child'] }, 'Head/Spouse/Other are adults; only Child pre-ticks');
+  eq(by('breeze').child, { fromDob: 'Birthdate' });
+  eq(by('elvanto').name.combine, ['First Name', 'Last Name']);
+  eq(by('elvanto').child, { fromDob: 'Birthday' });
+  eq(by('servantkeeper').child, { fromDob: 'Birth Date' });
+  eq(by('churchsuite').name.combine.map(norm), ['first name', 'last name']);
+  eq(by('churchsuite').child, { fromDob: 'Date of Birth' }, 'ChurchSuite has no family-role column');
+  // a Realm "Head" is an adult and a "Child" is ticked, through the same mapper the other presets use
+  const H = ['First Name', 'Last Name', 'Family Position'];
+  assert.equal(mapRow(by('realm'), H, ['A', 'B', 'Child']).isChild, true);
+  for (const adult of ['Head', 'Spouse', 'Other']) assert.equal(mapRow(by('realm'), H, ['A', 'B', adult]).isChild, false, adult);
+});
