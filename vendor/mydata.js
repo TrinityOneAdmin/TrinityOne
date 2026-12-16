@@ -5226,6 +5226,13 @@
     var _deferred = false;
     var _reconciled = false;
     var _pulling = null;
+    var _syncing = false, _lastSyncTime = 0, _lastPushTime = 0, _touchedKeys = [];
+    function fire(name, detail) {
+      try {
+        if (typeof window !== "undefined" && window.dispatchEvent && typeof CustomEvent === "function") window.dispatchEvent(new CustomEvent(name, { detail }));
+      } catch (e) {
+      }
+    }
     function sharedPull() {
       if (!_pulling) _pulling = pull().then(function(r) {
         _pulling = null;
@@ -5301,7 +5308,10 @@
         return;
       }
       try {
-        Promise.any(pool.publish(targets, evt)).catch(function() {
+        Promise.any(pool.publish(targets, evt)).then(function() {
+          _lastPushTime = Date.now();
+          fire("trinity-mydata-sync", { kind: "push" });
+        }).catch(function() {
         });
       } catch (e) {
       }
@@ -5360,6 +5370,9 @@
         return Promise.resolve({ touched: false, inconclusive: true });
       }
       return new Promise(function(resolve) {
+        _syncing = true;
+        fire("trinity-mydata-sync", { kind: "start" });
+        var touchedKeys = /* @__PURE__ */ new Set();
         var touched = false, done = false, eosed = false, evCount = 0, closed = false, idleT = null;
         _pullAuthed = false;
         var connects0 = _connects;
@@ -5368,7 +5381,12 @@
           done = true;
           _onPullAuth = null;
           if ((eosed || evCount > 0) && _connects > connects0) _reconciled = true;
+          _syncing = false;
+          _touchedKeys = Array.from(touchedKeys);
+          if ((eosed || evCount > 0) && _reconciled) _lastSyncTime = Date.now();
           if (touched) onChange();
+          fire("trinity-mydata-sync", { kind: "pull" });
+          if (touchedKeys.size) fire("trinity-mydata-remote", { keys: _touchedKeys.slice() });
           resolve({ touched, inconclusive: _pullAuthed && evCount === 0 });
         };
         var closeNow = function() {
@@ -5397,7 +5415,10 @@
             }) || [])[1];
             var key = D_TO_KEY[dTag];
             if (key) try {
-              if (reconcile(key, decode(key, e.content))) touched = true;
+              if (reconcile(key, decode(key, e.content))) {
+                touched = true;
+                touchedKeys.add(key);
+              }
               if (SYNC[key].priv && String(e.content || "").charAt(0) === "{") schedulePublish(key);
             } catch (err) {
               console.warn("[mydata] reconcile failed", dTag, err);
@@ -5428,6 +5449,27 @@
       },
       getDoc: function(key) {
         return cache.getDoc(key);
+      },
+      // Re-pull with the identity already loaded (does NOT re-derive keys, unlike startSync).
+      resync: function() {
+        if (!sk) return Promise.resolve(false);
+        return sharedPull().then(function(r) {
+          if (_reconciled && !(r && r.inconclusive)) Object.keys(SYNC).forEach(function(k) {
+            if (cache.getDoc(k) != null) schedulePublish(k);
+          });
+          return true;
+        }).catch(function() {
+          return false;
+        });
+      },
+      syncStatus: function() {
+        var perType = {};
+        ["highlights", "bookmarks", "notes", "journal", "prayer"].forEach(function(t) {
+          var d = cache.getDoc("data/" + t);
+          perType[t] = { count: Array.isArray(d) ? d.length : 0, label: SCHEMA[t].label };
+        });
+        perType.settings = { count: null, label: "Settings" };
+        return { syncing: _syncing, lastSync: _lastSyncTime, lastPush: _lastPushTime, deferred: _deferred, reconciled: _reconciled, perType };
       },
       putDoc: function(key, value) {
         if (SYNC[key] && Array.isArray(value)) {
@@ -5602,6 +5644,25 @@
       // whether the store actually exposed these rather than assuming it did).
       getDoc: function(key) {
         return backend.getDoc(key);
+      },
+      // Sync indicators (additive). Absent backends (local-only) report null / false.
+      syncStatus: function() {
+        return backend.syncStatus ? backend.syncStatus() : null;
+      },
+      syncNow: function() {
+        return backend.resync ? backend.resync() : Promise.resolve(false);
+      },
+      onSync: function(fn) {
+        var h = function(e) {
+          try {
+            fn(e && e.detail);
+          } catch (err) {
+          }
+        };
+        window.addEventListener("trinity-mydata-sync", h);
+        return function() {
+          window.removeEventListener("trinity-mydata-sync", h);
+        };
       },
       putDoc: function(key, value) {
         backend.putDoc(key, value);

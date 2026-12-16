@@ -110,6 +110,11 @@ function NostrBackend(cache) {
   // (EOSE or events). Reset at every startSync. publish() refuses to run before it.
   var _reconciled = false;
   var _pulling = null;
+  // Sync indicators (Phase 3): read by syncStatus(), announced by 'trinity-mydata-sync'.
+  var _syncing = false, _lastSyncTime = 0, _lastPushTime = 0, _touchedKeys = [];
+  function fire(name, detail) {
+    try { if (typeof window !== 'undefined' && window.dispatchEvent && typeof CustomEvent === 'function') window.dispatchEvent(new CustomEvent(name, { detail: detail })); } catch (e) {}
+  }
   // ONE pull at a time: startSync and a publish that finds itself unreconciled share it.
   function sharedPull() {
     if (!_pulling) _pulling = pull().then(function (r) { _pulling = null; return r; }, function (e) { _pulling = null; throw e; });
@@ -162,7 +167,7 @@ function NostrBackend(cache) {
       reconcileThen(function () { publish(key); });
       return;
     }
-    try { Promise.any(pool.publish(targets, evt)).catch(function () {}); } catch (e) { /* offline: local stays authoritative */ }
+    try { Promise.any(pool.publish(targets, evt)).then(function () { _lastPushTime = Date.now(); fire('trinity-mydata-sync', { kind: 'push' }); }).catch(function () {}); } catch (e) { /* offline: local stays authoritative */ }
   }
 
   // merge a remote payload into the local cache; returns true if local changed
@@ -227,12 +232,14 @@ function NostrBackend(cache) {
     var targets = relays();
     if (!targets.length) { _deferred = true; return Promise.resolve({ touched: false, inconclusive: true }); }
     return new Promise(function (resolve) {
+      _syncing = true; fire('trinity-mydata-sync', { kind: 'start' });
+      var touchedKeys = new Set();
       var touched = false, done = false, eosed = false, evCount = 0, closed = false, idleT = null;
       _pullAuthed = false;
       var connects0 = _connects;
       // Resolve a RESULT, not just `touched`: `inconclusive` = we answered a challenge but received nothing,
       // which under default-deny can mean the replay was still in flight rather than the remote being empty.
-      var finish = function () { if (done) return; done = true; _onPullAuth = null; if ((eosed || evCount > 0) && _connects > connects0) _reconciled = true; if (touched) onChange(); resolve({ touched: touched, inconclusive: _pullAuthed && evCount === 0 }); };
+      var finish = function () { if (done) return; done = true; _onPullAuth = null; if ((eosed || evCount > 0) && _connects > connects0) _reconciled = true; _syncing = false; _touchedKeys = Array.from(touchedKeys); if ((eosed || evCount > 0) && _reconciled) _lastSyncTime = Date.now(); if (touched) onChange(); fire('trinity-mydata-sync', { kind: 'pull' }); if (touchedKeys.size) fire('trinity-mydata-remote', { keys: _touchedKeys.slice() }); resolve({ touched: touched, inconclusive: _pullAuthed && evCount === 0 }); };
       var closeNow = function () { if (closed) return; closed = true; clearTimeout(idleT); try { sub.close(); } catch (e) {} finish(); };
       var scheduleClose = function (ms) { if (closed) return; clearTimeout(idleT); idleT = setTimeout(closeNow, ms); };
       // A challenge that lands AFTER the first (unauth) EOSE means the replay is coming — hold the sub open.
@@ -243,7 +250,7 @@ function NostrBackend(cache) {
           var dTag = (e.tags.find(function (t) { return t[0] === 'd'; }) || [])[1];
           var key = D_TO_KEY[dTag];
           if (key) try {
-            if (reconcile(key, decode(key, e.content))) touched = true;
+            if (reconcile(key, decode(key, e.content))) { touched = true; touchedKeys.add(key); }
             // C1: a legacy CLEARTEXT copy is still sitting on the relay. reconcile() only republishes when
             // the merged view differs, so an unchanged doc would leave the plaintext (and the membership
             // signal it carries) there indefinitely. Force one encrypted rewrite over the top of it.
@@ -269,6 +276,23 @@ function NostrBackend(cache) {
     // True once, if a sync was skipped for want of a proved relay; the caller re-runs startSync.
     takeDeferred: function () { var d = _deferred; _deferred = false; return d; },
     getDoc: function (key) { return cache.getDoc(key); },
+    // Re-pull with the identity already loaded (does NOT re-derive keys, unlike startSync).
+    resync: function () {
+      if (!sk) return Promise.resolve(false);
+      return sharedPull().then(function (r) {
+        if (_reconciled && !(r && r.inconclusive)) Object.keys(SYNC).forEach(function (k) { if (cache.getDoc(k) != null) schedulePublish(k); });
+        return true;
+      }).catch(function () { return false; });
+    },
+    syncStatus: function () {
+      var perType = {};
+      ['highlights', 'bookmarks', 'notes', 'journal', 'prayer'].forEach(function (t) {
+        var d = cache.getDoc('data/' + t);
+        perType[t] = { count: Array.isArray(d) ? d.length : 0, label: SCHEMA[t].label };
+      });
+      perType.settings = { count: null, label: 'Settings' };
+      return { syncing: _syncing, lastSync: _lastSyncTime, lastPush: _lastPushTime, deferred: _deferred, reconciled: _reconciled, perType: perType };
+    },
     putDoc: function (key, value) {
       if (SYNC[key] && Array.isArray(value)) {
         var prev = cache.getDoc(key) || [];
@@ -398,6 +422,14 @@ function MyDataStore(backend) {
     // which is precisely the trap this passthrough exists to close (caught before shipping, by checking
     // whether the store actually exposed these rather than assuming it did).
     getDoc: function (key) { return backend.getDoc(key); },
+    // Sync indicators (additive). Absent backends (local-only) report null / false.
+    syncStatus: function () { return backend.syncStatus ? backend.syncStatus() : null; },
+    syncNow: function () { return backend.resync ? backend.resync() : Promise.resolve(false); },
+    onSync: function (fn) {
+      var h = function (e) { try { fn(e && e.detail); } catch (err) {} };
+      window.addEventListener('trinity-mydata-sync', h);
+      return function () { window.removeEventListener('trinity-mydata-sync', h); };
+    },
     putDoc: function (key, value) { backend.putDoc(key, value); emit(key); },
     settings: {
       all: function () { return backend.getDoc('settings') || {}; },
