@@ -302,7 +302,7 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
     setBStage('busy'); setRErr('');
     try { await window.TrinityIdentity.confirmBrowserLink((bSeen || {}).mnemonic, (bSeen || {}).backedUp, (bSeen || {}).name, (bSeen || {}).avatar); }
     catch (e) { startBrowserLink(); setRErr((e && e.message) || 'Couldn’t finish — here is a fresh code, please try again.'); return; }
-    setRBusy('Signing you in…');
+    // finishRestore sets 'Finding your church…' itself; until then the busy screen falls back to 'Signing you in…'.
     try { await finishRestore(); }
     catch (e) { setBStage('failed'); setRBusy(''); setRErr('You’re signed in, but we couldn’t finish looking for your church. Go back and use your church’s invite link or QR code.'); }
   };
@@ -939,7 +939,16 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
               If the two codes are different, tap <b>They’re different</b>. Nothing has been signed in yet, and it means the code was read by another phone — not yours.
             </div>
           </React.Fragment>) : bStage === 'busy' ? (
-            <p style={{ textAlign: 'center', fontSize: 15, color: 'var(--ink-2)', fontWeight: 600, margin: '20px 0' }}>Signing you in…</p>
+            <div role="status" aria-live="polite" style={{ textAlign: 'center', margin: '28px 0' }}>
+              <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true" style={{ display: 'block', margin: '0 auto 14px' }}>
+                <circle cx="20" cy="20" r="16" fill="none" stroke="var(--line)" strokeWidth="4" />
+                <path d="M20 4 a16 16 0 0 1 16 16" fill="none" stroke="var(--clay)" strokeWidth="4" strokeLinecap="round">
+                  <animateTransform attributeName="transform" type="rotate" from="0 20 20" to="360 20 20" dur="0.9s" repeatCount="indefinite" />
+                </path>
+              </svg>
+              <p style={{ fontSize: 16, color: 'var(--ink-2)', fontWeight: 700, margin: 0 }}>{rBusy || 'Signing you in…'}</p>
+              <p style={{ fontSize: 13, color: 'var(--ink-3)', margin: '6px 0 0' }}>This can take a few seconds.</p>
+            </div>
           ) : (<React.Fragment>
             <p style={{ textAlign: 'center', fontSize: 14.5, lineHeight: 1.55, color: 'var(--ink-2)', margin: '0 auto 16px', maxWidth: 380, fontFamily: 'var(--font-read)', textWrap: 'pretty' }}>
               On your phone, tap <b>your picture</b> at the bottom of the screen, then <b>Connect a browser</b>. Point it at this code.

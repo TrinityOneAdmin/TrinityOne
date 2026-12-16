@@ -152,7 +152,7 @@ test('endBrowserLink drops the key: a later await is refused', async () => {
 // ── THE SCREEN: rendered, not text-matched (CLAUDE.md rules 1 and 3) ─────────────────────────────────────────
 import { loadScreen, miniReact, texts, button, reads } from './render-jsx-screen.mjs';
 
-function onboarding(extra = {}) {
+function onboarding(extra = {}, tiWin = {}) {
   const { React, draw } = miniReact();
   const calls = { begin: [], end: 0 };
   const globals = {
@@ -175,6 +175,7 @@ function onboarding(extra = {}) {
         beginBrowserLink: (relay) => { calls.begin.push(relay); return { pub: 'b'.repeat(64), relay, qr: 'trinityone/link#' + 'b'.repeat(64) + '@' + relay }; },
         endBrowserLink: () => { calls.end++; },
         awaitBrowserLink: () => new Promise(() => {}),
+        ...tiWin,
         qrSVG: (t) => '<svg data-qr="' + t + '"/>',
       },
       Fellowship: { ready: Promise.resolve(), churchRelays: () => ['wss://relay.example/ws'], relays: [], CANONICAL_RELAYS: [] },
@@ -223,4 +224,27 @@ test('screen: the phone-to-phone instructions say "Use on another phone", not "M
   assert.match(said, /Show this to your old phone/, 'not the transfer screen — re-anchor this test');
   assert.match(said, /Use on another phone/);
   assert.doesNotMatch(said, /Move to a new phone/);
+});
+
+test('screen: after "They match" the member sees a spinner and "Signing you in…", then "Finding your church…" while the church lookup runs', async () => {
+  let confirmDone; const confirmGate = new Promise(r => { confirmDone = r; });
+  let lookupDone; const lookupGate = new Promise(r => { lookupDone = r; });
+  const { draw } = onboarding(
+    { Fellowship: { ready: lookupGate, recoverIdentityRetry: () => lookupGate.then(() => ({ churches: [], name: '' })), churchRelays: () => ['wss://relay.example/ws'], relays: [], CANONICAL_RELAYS: [] } },
+    { awaitBrowserLink: async () => ({ sas: 'ABCD EFGH', mnemonic: 'x', backedUp: null, name: '', avatar: null }), confirmBrowserLink: () => confirmGate });
+  button(draw(), 'Sign in with my phone')[0].props.onClick();
+  draw(); await new Promise(r => setTimeout(r, 5));
+  const checkTree = draw();
+  const match = button(checkTree, 'They match')[0];
+  assert.ok(match, 'no "They match" button on the check screen');
+  match.props.onClick();
+  let tree = draw();
+  assert.match(reads(tree), /Signing you in…/, 'busy screen does not say "Signing you in…"');
+  assert.match(JSON.stringify(tree), /animateTransform/, 'no spinner on the busy screen');
+  confirmDone({ npub: 'npub1x' });
+  await new Promise(r => setTimeout(r, 10));
+  tree = draw();
+  assert.match(reads(tree), /Finding your church…/, 'the church lookup does not say so');
+  assert.doesNotMatch(reads(tree), /Signing you in…/);
+  lookupDone();
 });
