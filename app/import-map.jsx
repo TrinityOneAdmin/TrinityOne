@@ -39,7 +39,9 @@
   // age < 18 on `now`, from a free-text date. ISO y-m-d is unambiguous; d/m/y vs m/d/y is decided by a part
   // over 12, and when it is genuinely ambiguous BOTH readings are tried and the row is pre-ticked if EITHER
   // is under 18 (a missed child is silent, a wrong pre-tick is one tap for the steward). Unreadable -> false.
-  function underEighteen(raw, now) {
+  // readDob: null when the text is not a readable calendar date (empty is NOT counted here, the caller
+  // checks that); otherwise true/false = under 18.
+  function readDob(raw, now) {
     const s = String(raw || '').trim();
     if (!s) return false;
     const cands = [];
@@ -47,26 +49,30 @@
     if (m) cands.push([+m[1], +m[2], +m[3]]);
     else {
       m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2}|\d{4})$/);
-      if (!m) return false;
+      if (!m) return null;
       let y = +m[3]; if (m[3].length === 2) y += (y > (now.getFullYear() % 100) ? 1900 : 2000);
       const a = +m[1], b = +m[2];
       if (a > 12 && b <= 12) cands.push([y, b, a]);       // d/m/y
       else if (b > 12 && a <= 12) cands.push([y, a, b]);  // m/d/y
       else if (a <= 12 && b <= 12) { cands.push([y, b, a]); cands.push([y, a, b]); }
     }
-    return cands.some(([y, mo, d]) => {
+    let readable = false;
+    const under = cands.some(([y, mo, d]) => {
       if (mo < 1 || mo > 12 || d < 1 || d > 31 || y < 1900) return false;
       const born = new Date(y, mo - 1, d);
       if (born.getMonth() !== mo - 1) return false;          // 31 Feb etc.
+      readable = true;
       if (born.getTime() > now.getTime()) return false;      // a future date is not a child, it is bad data
       let age = now.getFullYear() - y;
       if (now.getMonth() < mo - 1 || (now.getMonth() === mo - 1 && now.getDate() < d)) age--;
       return age < 18;
     });
+    return readable ? under : null;
   }
+  function underEighteen(raw, now) { return readDob(raw, now) === true; }
 
   function parse(csvText, preset, opts) {
-    const info = { childColumn: false, safeguardColumn: false, nameFound: false, unmatchedHeaders: [], rowsDropped: 0 };
+    const info = { childColumn: false, safeguardColumn: false, nameFound: false, unmatchedHeaders: [], rowsDropped: 0, dobColumn: false, dobUnreadable: 0, dobPreticked: 0 };
     const now = (opts && opts.now instanceof Date) ? opts.now : new Date();
     const lines = String(csvText || '').split(/\r?\n/).filter(l => l.trim());
     if (!lines.length) return { rows: [], info };
@@ -114,7 +120,14 @@
         if (at !== -1) { info.childColumn = true; used.add(at); const roles = (c.childRoles || []).map(low); childFn = (f) => roles.includes(low(f[at])); }
       } else if (c.fromDob) {
         const at = idx(c.fromDob);
-        if (at !== -1) { info.childColumn = true; used.add(at); childFn = (f) => underEighteen(f[at], now); }
+        if (at !== -1) {
+          info.childColumn = true; info.dobColumn = true; used.add(at);
+          childFn = (f) => {
+            const v = readDob(f[at], now);
+            if (v === null) { info.dobUnreadable++; return false; }
+            return v;
+          };
+        }
       }
     }
     const aboutAt = preset.about && preset.about.column ? idx(preset.about.column) : -1;
@@ -124,12 +137,13 @@
     const sgYes = ((preset.safeguard && preset.safeguard.yes) || YES).map(low);
     info.unmatchedHeaders = headRaw.filter((h, i) => h && !used.has(i));
     const body = lines.slice(1).map(l => split(l));
-    const rows = body.map(f => mk(
-      nameCols.map(i => f[i] || '').filter(Boolean).join(' '),
-      childFn ? childFn(f) : false,
+    const rows = body.map(f => { const nm = nameCols.map(i => f[i] || '').filter(Boolean).join(' '); return mk(
+      nm,
+      childFn && nm ? childFn(f) : false,   // a nameless row is dropped below, so its date is not counted
       aboutAt !== -1 ? (f[aboutAt] || '') : '',
       sgAt !== -1 && sgYes.includes(low(f[sgAt])),
-    )).filter(r => r.name);
+    ); }).filter(r => r.name);
+    if (info.dobColumn) info.dobPreticked = rows.filter(r => r.isChild).length;
     info.rowsDropped = body.length - rows.length;
     return { rows, info };
   }

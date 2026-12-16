@@ -9036,6 +9036,7 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
   const [csvText, setCsvText] = React.useState('');
   const [csvSafeguardCol, setCsvSafeguardCol] = React.useState(false);   // the file carried a safeguarding-check column (a suggestion, never used for admission)
   const [csvNameMissing, setCsvNameMissing] = React.useState(false);     // the chosen preset's name column was not in the file
+  const [csvDobUnreadable, setCsvDobUnreadable] = React.useState(0);       // DOB cells that were filled but unreadable
   const [csvDropped, setCsvDropped] = React.useState(0);                 // data rows with no name, left out
   const [includeExisting, setIncludeExisting] = React.useState(false);   // make accounts for names already in the church / already made here
   const presets = (window.IMPORT_PRESETS && window.IMPORT_PRESETS.length) ? window.IMPORT_PRESETS : ((window.ImportMap && window.ImportMap.FALLBACK_PRESETS) || []);
@@ -9111,6 +9112,7 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
     setCsvSafeguardCol(!!info.safeguardColumn && parsed.length > 0);
     setCsvNameMissing(!!preset && info.nameFound === false);
     setCsvDropped(info.rowsDropped || 0);
+    setCsvDobUnreadable(info.dobColumn ? (info.dobUnreadable || 0) : 0);
     setNames(parsed.map(r => r.name).join('\n'));
     const marks = {}, occ = Object.create(null);   // same name#occurrence keys as the rows (audit F6)
     parsed.forEach(r => { const i = occ[r.name] || 0; occ[r.name] = i + 1; if (r.isChild) marks[r.name + '#' + i] = true; });
@@ -9295,6 +9297,7 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
           <b>{lostMarks.length === 1 ? 'A child mark was lost when the list changed.' : lostMarks.length + ' child marks were lost when the list changed.'}</b>{(lostMarks.length === 1 ? ' It was on: ' : ' They were on: ') + lostNames.join(', ') + '. Re-check who is a child \u2014 nothing can be created until you have.'}
           <div style={{ marginTop: 7 }}><button onClick={recheckedMarks} className="sk-btn sk-btn--ghost" style={{ padding: '5px 11px', fontSize: 12 }}>I have re-checked the list</button></div>
         </div></div> : null}
+        {csvDobUnreadable > 0 && rows.length ? <div role="status" style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'color-mix(in oklab, var(--gold) 9%, var(--surface))', border: '1px solid color-mix(in oklab, var(--gold) 24%, transparent)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="#8a6717" style={{ flexShrink: 0, marginTop: 1 }} /><div><b>{'We couldn\u2019t read the dates in ' + csvDobUnreadable + (csvDobUnreadable === 1 ? ' row' : ' rows')}</b>{', so ' + (csvDobUnreadable === 1 ? 'that person was' : 'those people were') + ' not marked as children \u2014 please mark any children yourself below.'}</div></div> : null}
         {csvNoChildCol && rows.length ? <div role="status" style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'color-mix(in oklab, var(--gold) 9%, var(--surface))', border: '1px solid color-mix(in oklab, var(--gold) 24%, transparent)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="#8a6717" style={{ flexShrink: 0, marginTop: 1 }} /><div><b>No child column found in that file</b>{' \u2014 everyone was imported as an adult. Mark children by hand below.'}</div></div> : null}
         {csvSafeguardCol && rows.length ? <div role="status" style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'color-mix(in oklab, var(--gold) 9%, var(--surface))', border: '1px solid color-mix(in oklab, var(--gold) 24%, transparent)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="#8a6717" style={{ flexShrink: 0, marginTop: 1 }} /><div><b>That file has a background-check column</b>{' \u2014 it was read as a suggestion only. Nothing is cleared or trusted because of it; you still decide every account.'}</div></div> : null}
         {csvNameMissing ? <div role="alert" style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'var(--clay-soft)', border: '1px solid var(--clay)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="var(--clay-ink)" style={{ flexShrink: 0, marginTop: 1 }} /><div><b>No name column matched that software.</b>{' Pick a different one above, or choose \u201cA plain list of names\u201d.'}</div></div> : null}

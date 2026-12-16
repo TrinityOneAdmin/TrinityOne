@@ -279,3 +279,42 @@ test('POINT OF USE (e): a refused SECOND batch keeps the first 200 (slips printa
   assert.ok(s.includes('200 of 250') && s.includes('NOT made') && s.includes('the relay is busy'), 'partial failure not said: ' + s.slice(0, 500));
   assert.ok(button(tree, 'Print 200 slips').length === 1, 'the 200 made accounts must still be printable');
 });
+
+// ── unreadable dates of birth must be SAID (audit finding) ─────────────────────────────────────────────
+const DOB_PRESET = { id: 't-dob', label: 'Test DOB', name: { combine: ['First Name', 'Last Name'] }, child: { fromDob: 'Date of Birth' } };
+const DOB_CSV = ['First Name,Last Name,Date of Birth',
+  'Kid,Readable,2015-05-11',        // under 18, readable -> pre-ticked
+  'Adult,Readable,1960-01-02',      // readable adult
+  'Kid,Words,5 Nov 2015',           // unreadable
+  'Kid,Compact,20150511',           // unreadable
+  'Kid,Serial,42310',               // unreadable (Excel serial)
+  'Blank,Dob,'].join('\n');          // empty is NOT unreadable
+
+test('(g) a DOB preset counts filled-but-unreadable dates, still pre-ticks the readable child, and does not count blanks or adults', () => {
+  const { rows, info } = IM.parse(DOB_CSV, DOB_PRESET, { now: NOW });
+  assert.equal(info.dobColumn, true);
+  assert.equal(info.dobUnreadable, 3);
+  assert.equal(info.dobPreticked, 1);
+  assert.deepEqual(rows.map(r => r.isChild), [true, false, false, false, false, false]);
+  const ok = IM.parse('First Name,Last Name,Date of Birth\nA,B,2015-05-11\nC,D,\n', DOB_PRESET, { now: NOW }).info;
+  assert.equal(ok.dobUnreadable, 0);
+  const role = IM.parse('First Name,Last Name,Date of Birth\nA,B,garbage\n', { ...DOB_PRESET, child: { column: 'Nope' } }, { now: NOW }).info;
+  assert.equal(role.dobColumn, false); assert.equal(role.dobUnreadable, 0);
+});
+
+test('POINT OF USE (g): the modal shows the unreadable-dates notice when such a file is loaded, and not when every date reads', async () => {
+  const { draw, load } = loadModal({ steward: spy([]), presets: [DOB_PRESET] });
+  const { SetupAccountsModal } = await load; const p = props();
+  let tree = draw(SetupAccountsModal, p);
+  pickPreset(tree, 't-dob');
+  tree = draw(SetupAccountsModal, p);
+  pickFile(tree, DOB_CSV);
+  tree = draw(SetupAccountsModal, p);
+  const s = say(tree);
+  assert.ok(s.includes('couldn’t read the dates in 3 rows') && s.includes('not marked as children'), 'notice missing: ' + s.slice(0, 600));
+  assert.ok(s.includes('1 child'), 'the readable under-18 is still pre-ticked: ' + s.slice(0, 400));
+  tree = draw(SetupAccountsModal, p);
+  pickFile(tree, 'First Name,Last Name,Date of Birth\nA,B,2015-05-11\n');
+  tree = draw(SetupAccountsModal, p);
+  assert.ok(!say(tree).includes('couldn’t read the dates'), 'notice shown although every date read');
+});
