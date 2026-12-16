@@ -9037,10 +9037,7 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
   // COLUMN REMAP: null = the picked preset's own mapping is in force; an object = the steward overrode a column
   // ({first,last,flag,role,dob,about}, each a header as written in the file or '' for "ignore"). Reset on a new file or preset.
   const [mapFlat, setMapFlat] = React.useState(null);
-  // REPRINT (done screen): which made accounts are UNticked for a reprint, and whether the panel is open. The keys come from
-  // `results`, already in memory until the modal closes -- nothing here is written to storage, by design.
-  const [reprintOpen, setReprintOpen] = React.useState(false);
-  const [reprintOff, setReprintOff] = React.useState({});
+  const [remapOpen, setRemapOpen] = React.useState(false);   // the "Adjust columns" disclosure — collapsed by default, since the preset usually matches
   const [csvSafeguardCol, setCsvSafeguardCol] = React.useState(false);   // the file carried a safeguarding-check column (a suggestion, never used for admission)
   const [csvNameMissing, setCsvNameMissing] = React.useState(false);     // the chosen preset's name column was not in the file
   const [csvDobUnreadable, setCsvDobUnreadable] = React.useState(0);       // DOB cells that were filled but unreadable
@@ -9302,9 +9299,9 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
         <div className="set-note" style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 10 }}>Create ready-made accounts — one, or a whole list. Each person gets a printed <b>sign-in slip</b>: they scan it with “Someone set this up for me” and they’re in, named and joined, nothing to type.</div>
         {!authed && !delegated ? <div style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'color-mix(in oklab, var(--gold) 9%, var(--surface))', border: '1px solid color-mix(in oklab, var(--gold) 24%, transparent)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="#8a6717" style={{ flexShrink: 0, marginTop: 1 }} /><div>This console hasn’t finished connecting to your church’s relay. Accounts made now aren’t let in by you — in a church that approves joiners they will wait in the join queue — and children’s accounts can’t be made yet.</div></div> : null}
         {blockedKids.length ? <div role="alert" style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'var(--clay-soft)', border: '1px solid var(--clay)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="var(--clay-ink)" style={{ flexShrink: 0, marginTop: 1 }} /><div><b>{blockedKids.length === 1 ? '1 name in your list is' : blockedKids.length + ' names in your list are'} marked as children, and will be left out.</b> {childrenBlocked}</div></div> : null}
-        {window.ImportMap && presets.length ? <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10, fontSize: 13, color: 'var(--ink-2)' }}>
-          <label htmlFor="import-preset" style={{ flexShrink: 0 }}>Which software is this exporting from?</label>
-          <select id="import-preset" value={presetId} onChange={e => onPreset(e.target.value)} style={{ flex: 1, minWidth: 0, padding: '6px 8px', borderRadius: 9, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', fontSize: 13 }}>
+        {window.ImportMap && presets.length ? <div style={{ marginBottom: 10 }}>
+          <label htmlFor="import-preset" style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--ink-3)', marginBottom: 5 }}>Which software is this exporting from?</label>
+          <select id="import-preset" value={presetId} onChange={e => onPreset(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 9, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', fontSize: 13, fontFamily: 'var(--font-ui)' }}>
             <option value="">A plain list of names</option>
             {presets.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
@@ -9313,19 +9310,34 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
           <label className="sk-btn sk-btn--ghost" style={{ padding: '8px 13px', fontSize: 13, cursor: 'pointer' }}><Icon name="globe" size={14} color="currentColor" /> Import CSV<input type="file" accept=".csv,text/csv" onChange={onFile} style={{ display: 'none' }} /></label>
           <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>{rows.length} name{rows.length === 1 ? '' : 's'}{rows.length ? ` · ${kids.length} child${kids.length === 1 ? '' : 'ren'}` : ''}</span>
         </div>
-        {flat && csvText && fileHeaders.length ? <div data-remap="1" style={{ marginBottom: 10, padding: '10px 12px', borderRadius: 11, background: 'var(--surface-2)', fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.45 }}>
-          <div style={{ fontWeight: 700, color: 'var(--ink)', marginBottom: 6 }}>Which column is which?</div>
-          <div style={{ marginBottom: 6 }}>We matched the columns from the software you picked. If a name or child mark looks wrong, choose the right column from your file — the list below updates. Every child mark is still yours to confirm.</div>
-          {[['first', 'First name (or full name)'], ['last', 'Last name'], ['flag', 'Child yes/no column'], ['role', 'Family role column (child, son, daughter…)'], ['dob', 'Date of birth column'], ['about', 'About / notes column']].map(([role, label]) => (
-            <div key={role} style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
-              <label htmlFor={'import-map-' + role} style={{ flex: '0 0 46%' }}>{label}</label>
-              <select id={'import-map-' + role} value={flat[role] || ''} onChange={e => onRemap(role, e.target.value)} style={{ flex: 1, minWidth: 0, padding: '5px 7px', borderRadius: 9, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', fontSize: 13 }}>
-                <option value="">— ignore —</option>
-                {fileHeaders.map((h, i) => <option key={i} value={h}>{h}</option>)}
-              </select>
-            </div>
-          ))}
-        </div> : null}
+        {flat && csvText && fileHeaders.length ? (() => {
+          const presetLabel = (presets.find(p => p.id === presetId) || {}).label || '';
+          const nameSummary = flat.first && flat.last ? (flat.first + ' + ' + flat.last) : (flat.first || flat.last || '—');
+          const childSummary = flat.flag ? ('the “' + flat.flag + '” column') : flat.role ? ('the “' + flat.role + '” role') : flat.dob ? ('date of birth (' + flat.dob + ')') : 'marked by hand below';
+          return <div data-remap="1" style={{ marginBottom: 10, borderRadius: 12, border: '1px solid var(--line)', background: 'var(--surface-2)', overflow: 'hidden' }}>
+            <button onClick={() => setRemapOpen(o => !o)} aria-expanded={remapOpen} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', fontFamily: 'var(--font-ui)' }}>
+              <span aria-hidden="true" style={{ flexShrink: 0, color: '#2f7d52', fontWeight: 700, fontSize: 14 }}>{'✓'}</span>
+              <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.4 }}>
+                <span style={{ fontWeight: 700, color: 'var(--ink)' }}>{'Columns read' + (presetLabel ? ' from ' + presetLabel : '')}</span>
+                <span style={{ display: 'block' }}>{'Name: ' + nameSummary + '  ·  Children: ' + childSummary}</span>
+              </span>
+              <span style={{ flexShrink: 0, fontSize: 12, fontWeight: 700, color: 'var(--clay-ink)' }}>{remapOpen ? 'Done' : 'Adjust'}</span>
+            </button>
+            {remapOpen ? <div style={{ padding: '2px 12px 12px', borderTop: '1px solid var(--line)' }}>
+              <div style={{ fontSize: 12, color: 'var(--ink-3)', margin: '8px 0 10px', lineHeight: 1.45 }}>If a name or child mark looks wrong, pick the right column from your file — the list updates. Every child mark is still yours to confirm.</div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '9px 12px' }}>
+                {[['first', 'First / full name'], ['last', 'Last name'], ['flag', 'Child yes / no'], ['role', 'Family role'], ['dob', 'Date of birth'], ['about', 'About / notes']].map(([role, label]) => (
+                  <label key={role} htmlFor={'import-map-' + role} style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11.5, fontWeight: 600, color: 'var(--ink-3)' }}>{label}
+                    <select id={'import-map-' + role} value={flat[role] || ''} onChange={e => onRemap(role, e.target.value)} style={{ padding: '6px 7px', borderRadius: 8, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', fontSize: 12.5, fontFamily: 'var(--font-ui)' }}>
+                      <option value="">— ignore —</option>
+                      {fileHeaders.map((h, i) => <option key={i} value={h}>{h}</option>)}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            </div> : null}
+          </div>;
+        })() : null}
         {lostMarks.length ? <div role="alert" style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'var(--clay-soft)', border: '1px solid var(--clay)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="var(--clay-ink)" style={{ flexShrink: 0, marginTop: 1 }} /><div>
           <b>{lostMarks.length === 1 ? 'A child mark was lost when the list changed.' : lostMarks.length + ' child marks were lost when the list changed.'}</b>{(lostMarks.length === 1 ? ' It was on: ' : ' They were on: ') + lostNames.join(', ') + '. Re-check who is a child \u2014 nothing can be created until you have.'}
           <div style={{ marginTop: 7 }}><button onClick={recheckedMarks} className="sk-btn sk-btn--ghost" style={{ padding: '5px 11px', fontSize: 12 }}>I have re-checked the list</button></div>
@@ -9337,18 +9349,27 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
         {csvDropped ? <div role="status" style={{ fontSize: 12.5, color: 'var(--ink-2)', marginBottom: 10 }}>{csvDropped} row{csvDropped === 1 ? '' : 's'} in the file had no name and {csvDropped === 1 ? 'was' : 'were'} left out.</div> : null}
         {skipped.length ? <div role="status" style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'color-mix(in oklab, var(--gold) 9%, var(--surface))', border: '1px solid color-mix(in oklab, var(--gold) 24%, transparent)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="#8a6717" style={{ flexShrink: 0, marginTop: 1 }} /><div><b>{skipped.length} name{skipped.length === 1 ? ' is' : 's are'} already in your church (or already set up here) and will be skipped</b>{': ' + skipped.slice(0, 8).map(r => r.name).join(', ') + (skipped.length > 8 ? ' \u2026' : '') + '. '}{skippedKids.length ? 'A child mark on a skipped person does not change their existing account \u2014 mark them from Members. ' : ''}<button onClick={() => setIncludeExisting(true)} className="sk-btn sk-btn--ghost" style={{ padding: '3px 10px', fontSize: 12 }}>Make accounts for them anyway</button></div></div> : null}
         <textarea value={names} onChange={e => setNames(e.target.value)} placeholder={'Maria Gonzalez\nJohn Park\nGrace Okafor\n…'} style={{ width: '100%', boxSizing: 'border-box', minHeight: 120, border: '1px solid var(--line)', borderRadius: 12, padding: 12, fontSize: 14, fontFamily: 'var(--font-ui)', background: 'var(--surface-2)', color: 'var(--ink)', outline: 'none', resize: 'vertical' }} />
-        {rows.length ? <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 10, maxHeight: 200, overflowY: 'auto' }}>
-          {rows.map((r, i) => (
-            <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, padding: '5px 8px', borderRadius: 9, background: 'var(--surface-2)' }}>
-              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
-              {existingLower.has(r.name.toLowerCase()) ? <span title="A member with this name already exists — you can still continue" style={{ fontSize: 11, fontWeight: 700, color: 'var(--clay-ink)' }}>already a member?</span> : null}
-              {dupInBatch.has(r.name.toLowerCase()) ? <span title="This name appears more than once in your list" style={{ fontSize: 11, fontWeight: 700, color: 'var(--clay-ink)' }}>duplicate</span> : null}
-              {r.blocked ? <span title={childrenBlocked} style={{ fontSize: 11, fontWeight: 700, color: 'var(--clay-ink)' }}>left out</span> : null}
+        {rows.length ? <React.Fragment>
+          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, margin: '12px 2px 6px' }}>
+            <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink)' }}>{'Review ' + rows.length + ' ' + (rows.length === 1 ? 'person' : 'people')}</span>
+            <span style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>{kids.length ? (kids.length + ' marked as ' + (kids.length === 1 ? 'a child' : 'children') + ' · tap to change') : 'tap “Child?” to mark a young person'}</span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 220, overflowY: 'auto', paddingRight: 2 }}>
+          {rows.map((r, i) => {
+            const chip = { fontSize: 10.5, fontWeight: 700, color: 'var(--clay-ink)', background: 'var(--clay-soft)', padding: '2px 7px', borderRadius: 999, flexShrink: 0, whiteSpace: 'nowrap' };
+            return (
+            <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, padding: '7px 10px', borderRadius: 10, background: r.isChild ? 'color-mix(in oklab, var(--clay) 7%, var(--surface))' : 'var(--surface-2)', border: '1px solid ' + (r.isChild ? 'color-mix(in oklab, var(--clay) 22%, transparent)' : 'transparent') }}>
+              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--ink)' }}>{r.name}</span>
+              {existingLower.has(r.name.toLowerCase()) ? <span title="A member with this name already exists — you can still continue" style={chip}>already a member?</span> : null}
+              {dupInBatch.has(r.name.toLowerCase()) ? <span title="This name appears more than once in your list" style={chip}>duplicate</span> : null}
+              {r.blocked ? <span title={childrenBlocked} style={chip}>left out</span> : null}
               <button onClick={() => setChildMarks(m => ({ ...m, [r.key]: !m[r.key] }))} disabled={!!childrenBlocked} title={childrenBlocked || 'Mark this account as a young person’s — their protection is saved before the account is made'}
-                style={{ flexShrink: 0, border: '1px solid ' + (r.isChild ? 'var(--clay)' : 'var(--line)'), background: r.isChild ? 'color-mix(in oklab, var(--clay) 12%, var(--surface))' : 'var(--surface)', color: r.isChild ? 'var(--clay-ink)' : 'var(--ink-2)', borderRadius: 999, padding: '3px 10px', fontSize: 11.5, fontWeight: 700, cursor: childrenBlocked ? 'not-allowed' : 'pointer', opacity: childrenBlocked ? 0.5 : 1, fontFamily: 'var(--font-ui)' }}>{r.isChild ? 'Child ✓' : 'Child?'}</button>
+                style={{ flexShrink: 0, border: '1px solid ' + (r.isChild ? 'var(--clay)' : 'var(--line)'), background: r.isChild ? 'var(--clay)' : 'var(--surface)', color: r.isChild ? 'var(--on-clay)' : 'var(--ink-2)', borderRadius: 999, padding: '4px 11px', fontSize: 11.5, fontWeight: 700, cursor: childrenBlocked ? 'not-allowed' : 'pointer', opacity: childrenBlocked ? 0.5 : 1, fontFamily: 'var(--font-ui)' }}>{r.isChild ? 'Child ✓' : 'Child?'}</button>
             </div>
-          ))}
-        </div> : null}
+            );
+          })}
+          </div>
+        </React.Fragment> : null}
         <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
           <button onClick={requestClose} className="sk-btn sk-btn--ghost" style={{ flex: 1, padding: 11 }}>Cancel</button>
           <button onClick={toConfirm} disabled={!toMake.length} className="sk-btn sk-btn--clay" style={{ flex: 2, padding: 11, opacity: toMake.length ? 1 : 0.5 }}><Icon name="qr" size={15} color="var(--on-clay)" /> Continue with {toMake.length || ''}</button>
@@ -9405,14 +9426,6 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 200, overflowY: 'auto', marginBottom: 10 }}>
             {(results || []).map((r, i) => <div key={i} style={{ fontSize: 13, display: 'flex', gap: 8 }}><span>{r.ok ? '✓' : '✗'}</span><span style={{ flex: 1 }}>{r.name}{r.isChild ? ' (child)' : ''}</span>{!r.ok && r.reason ? <span style={{ color: 'var(--clay-ink)', fontSize: 12 }}>{r.reason}</span> : null}</div>)}
           </div>
-          {ok.length ? <div style={{ marginBottom: 10 }}>
-            <button onClick={() => setReprintOpen(o => !o)} className="sk-btn sk-btn--ghost" style={{ padding: '7px 12px', fontSize: 13 }}>Reprint slips</button>
-            {reprintOpen ? <div data-reprint="1" style={{ marginTop: 8, padding: '10px 12px', borderRadius: 11, background: 'var(--surface-2)', fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.5 }}>
-              <div style={{ marginBottom: 6 }}>Lost a slip? Tick who to print again. This works only while this window is open — the sign-in codes are never saved anywhere else. <b>Lost a slip nobody has used yet:</b> after you close, import the file again and make that person’s account fresh (anyone already made is skipped). <b>Someone who signed in and then lost their phone:</b> use Reconnect in the members list, not this screen.</div>
-              {ok.map((r, i) => <label key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '2px 0' }}><input type="checkbox" checked={!reprintOff[i]} onChange={() => setReprintOff(o => ({ ...o, [i]: !o[i] }))} /> <span>{r.name}</span></label>)}
-              <button onClick={() => print(ok.filter((r, i) => !reprintOff[i]))} disabled={!ok.some((r, i) => !reprintOff[i])} className="sk-btn sk-btn--clay" style={{ marginTop: 8, padding: '8px 13px', fontSize: 13 }}>{'Reprint ' + ok.filter((r, i) => !reprintOff[i]).length + ' selected'}</button>
-            </div> : null}
-          </div> : null}
           <div style={{ display: 'flex', gap: 10 }}>
             <button onClick={requestClose} className="sk-btn sk-btn--ghost" style={{ flex: 1, padding: 11 }}>{printed ? 'Done' : 'Close'}</button>
             <button onClick={() => print()} disabled={!ok.length} className="sk-btn sk-btn--clay" style={{ flex: 2, padding: 11, opacity: ok.length ? 1 : 0.5 }}><Icon name="qr" size={15} color="var(--on-clay)" /> {printed ? 'Print again' : ('Print ' + ok.length + ' slip' + (ok.length === 1 ? '' : 's'))}</button>

@@ -354,6 +354,7 @@ test('POINT OF USE (remap): headers the preset does not know are fixed from the 
   pickFile(tree, 'Given,Family,Kid?,Remarks\nMaria,Gonzalez,,Likes tea\nTam,Okafor,yes,\n'); tree = draw(SetupAccountsModal, p);
   assert.ok(say(tree).includes('No name column matched that software'), 'the preset cannot read this file: ' + say(tree));
   assert.equal(names(tree), '');
+  press(tree, 'Adjust'); tree = draw(SetupAccountsModal, p);   // the remap editor now lives behind the "Adjust columns" disclosure
   assert.ok(find(tree, n => n.type === 'option' && (n.kids || []).join('') === 'Family').length >= 1, 'selects are filled from the FILE\'S headers');
   remap(tree, 'first', 'Given'); tree = draw(SetupAccountsModal, p);
   assert.equal(names(tree), 'Maria\nTam', 'first-name column chosen -> names appear');
@@ -377,6 +378,7 @@ test('POINT OF USE (remap): the preset pre-fills the selects with the file\'s ow
   let tree = draw(SetupAccountsModal, p);
   pickPreset(tree, 't-cs'); tree = draw(SetupAccountsModal, p);
   pickFile(tree, 'first name,last name,CHILD,Notes,Birth\nMaria,Gonzalez,,,2015-05-11\nTam,Okafor,yes,,1980-01-01\n'); tree = draw(SetupAccountsModal, p);
+  press(tree, 'Adjust'); tree = draw(SetupAccountsModal, p);
   assert.equal(remapVal(tree, 'first'), 'first name'); assert.equal(remapVal(tree, 'last'), 'last name');
   assert.equal(remapVal(tree, 'flag'), 'CHILD'); assert.equal(remapVal(tree, 'about'), 'Notes');
   assert.equal(names(tree), 'Maria Gonzalez\nTam Okafor'); assert.ok(say(tree).includes('1 child'));   // Tam, by the flag
@@ -392,6 +394,7 @@ test('POINT OF USE (remap): choosing a date-of-birth column still says when date
   pickPreset(tree, 't-dob'); tree = draw(SetupAccountsModal, p);
   pickFile(tree, 'First Name,Last Name,Born\nKid,Readable,2015-05-11\nKid,Words,5 Nov 2015\n'); tree = draw(SetupAccountsModal, p);
   assert.ok(!say(tree).includes('couldn’t read the dates'), 'preset DOB column absent: no dates read yet');
+  press(tree, 'Adjust'); tree = draw(SetupAccountsModal, p);
   remap(tree, 'dob', 'Born'); tree = draw(SetupAccountsModal, p);
   assert.ok(say(tree).includes('couldn’t read the dates in 1 row') && say(tree).includes('1 child'), 'notice missing after remap: ' + say(tree));
   // renaming the marked child breaks the mark: Continue is refused (fail closed), as without the remap
@@ -402,37 +405,6 @@ test('POINT OF USE (remap): choosing a date-of-birth column still says when date
 });
 
 // ── reprint (no key persistence) ───────────────────────────────────────────────────────────────────────────
-test('POINT OF USE (reprint): the done screen can reprint chosen slips with the in-memory keys, explains reclaim, and writes no keys to storage', async () => {
-  const writes = []; const store = () => ({ setItem: (k, v) => writes.push(['set', k, String(v)]), getItem: () => null, removeItem: () => {}, key: () => null, length: 0, clear: () => {} });
-  const idb = { open: () => { writes.push(['idb']); return {}; } };
-  const steward = { ...spy([]), qrSVG: (t) => 'QR<' + t + '>' };
-  const win = { localStorage: store(), sessionStorage: store(), indexedDB: idb };
-  const { draw, load, win: w } = loadModal({ steward, win, extraGlobals: { localStorage: win.localStorage, sessionStorage: win.sessionStorage, indexedDB: idb } });
-  const printed = []; w.skPrintable = (html) => printed.push(html);
-  const { SetupAccountsModal } = await load; const p = props();
-  let tree = draw(SetupAccountsModal, p);
-  pickFile(tree, 'Full Name\nAda One\nBen Two\nCy Three\n'); tree = draw(SetupAccountsModal, p);
-  press(tree, 'Continue with'); tree = draw(SetupAccountsModal, p);
-  await press(tree, 'Create'); tree = draw(SetupAccountsModal, p);
-  assert.ok(say(tree).includes('3 accounts created'));
-  assert.equal(button(tree, 'Reprint slips').length, 1, 'the Reprint slips action is not on the done screen');
-  assert.equal(printed.length, 0);
-  press(tree, 'Reprint slips'); tree = draw(SetupAccountsModal, p);
-  const s = say(tree);
-  assert.ok(s.includes('import the file again') && s.includes('anyone already made is skipped'), 'unclaimed-slip route not said: ' + s);
-  assert.ok(s.includes('Reconnect') && s.includes('lost their phone'), 'claimed-then-lost route not said: ' + s);
-  const boxes = find(tree, n => n.type === 'input' && n.props.type === 'checkbox'); assert.equal(boxes.length, 3, 'one tick per account made');
-  boxes[1].props.onChange(); tree = draw(SetupAccountsModal, p);   // un-tick Ben
-  assert.ok(button(tree, 'Reprint 2 selected').length === 1, 'count of selected: ' + say(tree));
-  await press(tree, 'Reprint 2 selected');
-  assert.equal(printed.length, 1, 'reprint opens one print window');
-  const html = printed[0];
-  assert.ok(html.includes('QR<u#key-1>') && html.includes('QR<u#key-3>'), 'the selected people\'s slips carry their in-memory keys');
-  assert.ok(!html.includes('key-2') && !html.includes('Ben Two'), 'an un-ticked person must not be on the reprint');
-  assert.ok(html.includes('Ada One') && html.includes('Cy Three'));
-  assert.deepEqual(writes, [], 'no storage write of any kind: ' + JSON.stringify(writes));
-});
-
 test('POINT OF USE (reprint): the original Print button still prints every slip made', async () => {
   const steward = { ...spy([]), qrSVG: (t) => 'QR<' + t + '>' };
   const { draw, load, win: w } = loadModal({ steward });
