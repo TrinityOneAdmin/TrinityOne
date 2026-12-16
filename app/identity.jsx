@@ -1750,6 +1750,7 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
   }, []);
   // Device registry: re-read whenever the engine announces a sync or a remote change.
   const [devs, setDevs] = useId({ list: [], me: null });
+  const [warnGone, setWarnGone] = useId(false);   // browser info banner dismissed this render
   const [devAct, setDevAct] = useId(null);   // the other device whose Rename / Remove sheet is open
   useIdE(() => {
     const read = () => { try { const M = window.MyData; if (M && M.devices) setDevs({ list: M.devices.list(), me: M.devices.myId() }); } catch (e) {} };
@@ -2136,6 +2137,12 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
         </Group>
 
         <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.6px', margin: '16px 4px 9px' }}>MY DEVICES</div>
+        {!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) && !warnGone && !(function () { try { return sessionStorage.getItem('trinityone.browserWarnShown'); } catch (e) { return null; } })() ? (
+          <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', background: 'var(--surface-2, #EEF2F6)', borderRadius: 12, padding: '10px 12px', margin: '0 0 10px', fontSize: 12.5, lineHeight: 1.5, color: 'var(--ink-2)' }}>
+            <div style={{ flex: 1 }}>You’re signed in on this browser. Your account stays until you sign out or clear your browser data. In a private window, it lasts until the window closes.</div>
+            <button aria-label="Dismiss" onClick={() => { try { sessionStorage.setItem('trinityone.browserWarnShown', '1'); } catch (e) {} setWarnGone(true); }} style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', fontSize: 16, lineHeight: 1, padding: 0 }}>×</button>
+          </div>
+        ) : null}
         <Group>
           {(() => {
             const native = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
@@ -2145,6 +2152,7 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
               {native
                 ? <Row icon="smartphone" label="This phone" sub={_syncLine(syncSt)} accent="var(--sage)" />
                 : <Row icon="monitor" label="This browser" sub={_syncLine(syncSt) + ' · signed in from your phone'} accent="var(--sage)" />}
+              {!native ? <div style={{ fontSize: 12, color: 'var(--ink-3)', padding: '0 16px 10px' }}>Sign out when you’re done on a shared computer.</div> : null}
               {others.map(d => (
                 <Row key={d.id} icon={d.type === 'phone' ? 'smartphone' : 'monitor'} label={d.label || (d.type === 'phone' ? 'Phone' : 'Browser')} sub={_deviceSub(d)} accent="var(--ink-3)" bold={false} dim={_deviceStale(d)} onClick={() => setDevAct(d)} />
               ))}
