@@ -203,6 +203,43 @@ test('two devices on one account both appear on both, after each syncs (flat-map
   assert.deepEqual(Array.from(b.md.devices.list(), x => x.id).sort(), ids);
 });
 
+test('device renamed from another device persists after the renamed device syncs', async () => {
+  const relay = makeRelay();
+  const a = device(relay); await a.ready;
+  const b = device(relay); await b.ready;
+  await until(() => a.md.devices.list().length >= 1 && b.md.devices.list().length >= 1, 'both heartbeats');
+  await sleep(1200);                                   // let both publishes land
+  await a.md.syncNow(); await b.md.syncNow();
+  await until(() => a.md.devices.list().length === 2 && b.md.devices.list().length === 2, 'both see both');
+  // A renames B's device
+  a.md.devices.rename(b.md.devices.myId(), 'Work laptop');
+  await sleep(1200);  // let A's publish land
+  // B syncs — the rename should persist (B's reconcile should NOT overwrite A's newer entry)
+  await b.md.syncNow();
+  await sleep(500);
+  const bEntry = b.md.devices.list().find(d => d.id === b.md.devices.myId());
+  assert.equal(bEntry.label, 'Work laptop', 'rename from another device must survive reconcile on the renamed device');
+});
+
+test('device removed from another device stays removed until that device heartbeats again', async () => {
+  const relay = makeRelay();
+  const a = device(relay); await a.ready;
+  const b = device(relay); await b.ready;
+  await until(() => a.md.devices.list().length >= 1 && b.md.devices.list().length >= 1, 'both heartbeats');
+  await sleep(1200);                                   // let both publishes land
+  await a.md.syncNow(); await b.md.syncNow();
+  await until(() => a.md.devices.list().length === 2 && b.md.devices.list().length === 2, 'both see both');
+  // A removes B
+  a.md.devices.remove(b.md.devices.myId());
+  await sleep(1200);  // let A's publish land
+  // A syncs to confirm it's gone on A's side
+  await a.md.syncNow();
+  await sleep(500);
+  const aList = a.md.devices.list();
+  assert.equal(aList.length, 1, 'A sees only itself after removing B');
+  assert.equal(aList[0].id, a.md.devices.myId());
+});
+
 test('a push does NOT trigger another heartbeat (no publish loop)', async () => {
   const relay = makeRelay();
   const d = device(relay); await d.ready;

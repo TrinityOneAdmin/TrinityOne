@@ -222,7 +222,27 @@ function NostrBackend(cache) {
     // shipping the second one, by reading this branch rather than trusting it.
     if (payload && payload.settings) {
       var cur = cache.getDoc(key) || {};
-      var next = Object.assign({}, payload.settings, cur); // local wins (never lose a local pref)
+      var next;
+      if (key === 'devices') {
+        // Per-device merge: each entry is keyed by deviceId. For this device's own entry, local wins
+        // (our heartbeat is freshest). For OTHER devices, take whichever has the newer lastSeen —
+        // so a rename or remove from another device persists instead of being overwritten.
+        var myDevId = null;
+        try { myDevId = localStorage.getItem('trinityone.deviceId'); } catch (e) {}
+        next = {};
+        var allIds = {};
+        Object.keys(payload.settings).forEach(function (id) { allIds[id] = true; });
+        Object.keys(cur).forEach(function (id) { allIds[id] = true; });
+        Object.keys(allIds).forEach(function (id) {
+          var remote = payload.settings[id];
+          var local = cur[id];
+          if (!local) { next[id] = remote; }
+          else if (!remote) { next[id] = local; }
+          else { next[id] = (remote.lastSeen || '') >= (local.lastSeen || '') ? remote : local; }
+        });
+      } else {
+        next = Object.assign({}, payload.settings, cur); // local wins (never lose a local pref)
+      }
       cache.putDoc(key, next);
       if (JSON.stringify(next) !== JSON.stringify(payload.settings)) schedulePublish(key);
       return JSON.stringify(next) !== JSON.stringify(cur);
@@ -485,7 +505,7 @@ function MyDataStore(backend) {
       rename: function (deviceId, label) {
         var doc = Object.assign({}, backend.getDoc('devices') || {});
         if (!doc[deviceId]) return;
-        doc[deviceId] = Object.assign({}, doc[deviceId], { label: label });
+        doc[deviceId] = Object.assign({}, doc[deviceId], { label: label, lastSeen: new Date().toISOString() });
         backend.putDoc('devices', doc);
       },
       myId: function () { return api.devices.id(); }

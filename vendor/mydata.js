@@ -5358,7 +5358,35 @@
       }
       if (payload && payload.settings) {
         var cur = cache.getDoc(key) || {};
-        var next = Object.assign({}, payload.settings, cur);
+        var next;
+        if (key === "devices") {
+          var myDevId = null;
+          try {
+            myDevId = localStorage.getItem("trinityone.deviceId");
+          } catch (e) {
+          }
+          next = {};
+          var allIds = {};
+          Object.keys(payload.settings).forEach(function(id) {
+            allIds[id] = true;
+          });
+          Object.keys(cur).forEach(function(id) {
+            allIds[id] = true;
+          });
+          Object.keys(allIds).forEach(function(id) {
+            var remote = payload.settings[id];
+            var local2 = cur[id];
+            if (!local2) {
+              next[id] = remote;
+            } else if (!remote) {
+              next[id] = local2;
+            } else {
+              next[id] = (remote.lastSeen || "") >= (local2.lastSeen || "") ? remote : local2;
+            }
+          });
+        } else {
+          next = Object.assign({}, payload.settings, cur);
+        }
         cache.putDoc(key, next);
         if (JSON.stringify(next) !== JSON.stringify(payload.settings)) schedulePublish(key);
         return JSON.stringify(next) !== JSON.stringify(cur);
@@ -5732,7 +5760,7 @@
         rename: function(deviceId, label) {
           var doc = Object.assign({}, backend.getDoc("devices") || {});
           if (!doc[deviceId]) return;
-          doc[deviceId] = Object.assign({}, doc[deviceId], { label });
+          doc[deviceId] = Object.assign({}, doc[deviceId], { label, lastSeen: (/* @__PURE__ */ new Date()).toISOString() });
           backend.putDoc("devices", doc);
         },
         myId: function() {
