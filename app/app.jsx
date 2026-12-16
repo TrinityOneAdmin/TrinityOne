@@ -3336,7 +3336,7 @@ function App() {
             <ShareAppSheet open={idSheet === 'shareapp'} onClose={() => setIdSheet(null)} ctx={ctx} />
             <RelaysSheet open={idSheet === 'relays'} onClose={() => setIdSheet(null)} ctx={ctx} />
             <MovePhoneSheet open={idSheet === 'movephone'} onClose={() => setIdSheet(null)} ctx={ctx} />
-            <ConnectBrowserSheet open={idSheet === 'connectbrowser'} onClose={() => setIdSheet(null)} ctx={ctx} />
+            {window.ConnectBrowserSheet ? <ConnectBrowserSheet open={idSheet === 'connectbrowser'} onClose={() => setIdSheet(null)} ctx={ctx} /> : null}
             <NewIdentitySheet open={newId} identity={identity} onClose={() => setNewId(false)} onCreate={saveIdentity} ctx={ctx} />
             {WALLET_ENABLED && window.WalletSheet ? <WalletSheet open={walletSheet} onClose={() => setWalletSheet(false)} ctx={ctx} /> : null}
             <ChatRoom group={group} open={!!group && !desktop} onClose={() => setGroup(null)} ctx={ctx} />

@@ -12547,10 +12547,17 @@ zoo`.split("\n"));
             if (!(ev.tags || []).some((t) => t[0] === "p" && t[1] === throwawayPub)) return;
             const o = JSON.parse(ev.content);
             if (!o || o.t !== "trinityone/link" || !/^[0-9a-f]{64}$/i.test(o.s || "") || !o.c) return;
-            let w = v2.decrypt(o.c, v2.utils.getConversationKey(sk, o.s));
-            w = String(w || "").trim().toLowerCase().replace(/\s+/g, " ");
+            const decrypted = v2.decrypt(o.c, v2.utils.getConversationKey(sk, o.s));
+            let payload;
+            try {
+              payload = JSON.parse(decrypted);
+            } catch (e) {
+              return;
+            }
+            if (!payload || !payload.mn) return;
+            const w = String(payload.mn || "").trim().toLowerCase().replace(/\s+/g, " ");
             if (!validateMnemonic2(w, wordlist2)) return;
-            finish(resolve, { sas: xferSas(throwawayPub, o.s, o.c), mnemonic: w });
+            finish(resolve, { sas: xferSas(throwawayPub, o.s, o.c), mnemonic: w, backedUp: payload.b || null, name: payload.n || "", avatar: payload.av || null });
           } catch (e) {
           }
         };
@@ -12566,8 +12573,18 @@ zoo`.split("\n"));
       const mn = await secureGet();
       if (!mn) throw new Error("This phone\u2019s account is locked \u2014 unlock it first, then try again.");
       const sk = generateSecretKey();
-      const c = v2.encrypt(mn, v2.utils.getConversationKey(sk, browserPub));
       const s = getPublicKey(sk);
+      const ck = v2.utils.getConversationKey(sk, browserPub);
+      let b, n, av;
+      try {
+        const cur = window.TrinityIdentity && window.TrinityIdentity.current;
+        const np = cur && cur.npub;
+        b = np && localStorage.getItem("trinityone.backedup." + np);
+        n = cur && cur.name;
+        av = cur && cur.avatar;
+      } catch (e) {
+      }
+      const c = v2.encrypt(JSON.stringify({ mn, b: b || void 0, n: n || void 0, av: av || void 0 }), ck);
       const ev = finalizeEvent({
         kind: 20078,
         created_at: Math.floor(Date.now() / 1e3),
@@ -12617,9 +12634,26 @@ zoo`.split("\n"));
       return { sas: xferSas(browserPub, s, c) };
     },
     // BROWSER: the member says the two check codes match. Only now do we become that account; the key is dropped.
-    async confirmBrowserLink(mnemonic) {
+    async confirmBrowserLink(mnemonic, backedUp, name, avatar) {
       linkSk = null;
-      return window.TrinityIdentity.importMnemonic(mnemonic);
+      const r = await window.TrinityIdentity.importMnemonic(mnemonic);
+      if (backedUp) {
+        try {
+          const np = r && r.npub;
+          if (np) localStorage.setItem("trinityone.backedup." + np, backedUp);
+        } catch (e) {
+        }
+      }
+      if (name || avatar) {
+        try {
+          r.name = name || "";
+          r.avatar = avatar || null;
+          window.TrinityIdentity.current = r;
+          window.dispatchEvent(new CustomEvent("trinity-identity", { detail: r }));
+        } catch (e) {
+        }
+      }
+      return r;
     },
     endBrowserLink() {
       linkSk = null;

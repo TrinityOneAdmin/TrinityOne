@@ -300,7 +300,7 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
   };
   const confirmBrowserLink = async () => {
     setBStage('busy'); setRErr('');
-    try { await window.TrinityIdentity.confirmBrowserLink((bSeen || {}).mnemonic); }
+    try { await window.TrinityIdentity.confirmBrowserLink((bSeen || {}).mnemonic, (bSeen || {}).backedUp, (bSeen || {}).name, (bSeen || {}).avatar); }
     catch (e) { startBrowserLink(); setRErr((e && e.message) || 'Couldn’t finish — here is a fresh code, please try again.'); return; }
     setRBusy('Signing you in…');
     try { await finishRestore(); }
@@ -650,6 +650,10 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
             <div style={introChoiceTitle}>I’ve used it before</div>
             <div style={introChoiceSub}>Bring my account back — new phone, or reinstalled</div>
           </button>
+          {!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) ? <button onClick={() => { setRestoring(true); setRErr(''); startBrowserLink(); }} style={introChoice}>
+            <div style={introChoiceTitle}>Sign in with my phone</div>
+            <div style={introChoiceSub}>Scan a code with your phone — one scan, nothing to type</div>
+          </button> : null}
           {/* TOP-LEVEL, not tucked under "I've used it before". A child whose parent made their account has
               never used TrinityOne — asking them to claim they have is how a parent picks "I'm new here" and
               creates a SECOND account, leaving the real one (with its church and guardian link) orphaned on
@@ -2073,8 +2077,13 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
 
         <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.6px', margin: '16px 4px 9px' }}>MY DEVICES</div>
         <Group>
-          <Row icon="check" label="This phone" sub="Syncing" accent="var(--sage)" />
-          <Row icon="globe" label="Connect a browser" sub="Sign into TrinityOne on a computer — scan the code it shows you" accent="var(--clay)" onClick={() => ctx.openConnectBrowser()} />
+          {window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? (<React.Fragment>
+            <Row icon="smartphone" label="This phone" sub="Syncing" accent="var(--sage)" />
+            <Row icon="globe" label="Connect a browser" sub="Sign into TrinityOne on a computer — scan the code it shows you" accent="var(--clay)" onClick={() => ctx.openConnectBrowser()} />
+          </React.Fragment>) : (<React.Fragment>
+            <Row icon="monitor" label="This browser" sub="Signed in from your phone" accent="var(--sage)" />
+            <Row icon="log-out" label="Sign out of this browser" sub="Your account stays on your phone — you can sign back in any time" accent="var(--ink-3)" onClick={() => { if (confirm('Sign out of this browser? Your account stays safe on your phone.')) { try { localStorage.clear(); sessionStorage.clear(); } catch (e) {} location.reload(); } }} />
+          </React.Fragment>)}
         </Group>
 
         {/* optional community PIN — encrypts the identity so ONLY the church side needs a PIN; the Bible stays open */}
