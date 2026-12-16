@@ -579,7 +579,7 @@ function ConnectBrowserSheet({ open, onClose, ctx }) {
   return (
     <BottomSheet open={open} onClose={onClose} maxHeight="88%" z={60}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-        <div style={{ fontFamily: 'var(--font-display)', fontSize: 19, fontWeight: 700 }}>Connect a browser</div>
+        <div style={{ fontFamily: 'var(--font-display)', fontSize: 19, fontWeight: 700 }}>Connect another device</div>
         <IconBtn name="x" onClick={onClose} />
       </div>
       {stage === 'intro' ? (<React.Fragment>

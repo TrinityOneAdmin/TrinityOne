@@ -664,7 +664,7 @@ window.TrinityIdentity = {
           if (!payload || !payload.mn) return;
           const w = String(payload.mn || '').trim().toLowerCase().replace(/\s+/g, ' ');
           if (!validateMnemonic(w, wordlist)) return;
-          finish(resolve, { sas: xferSas(throwawayPub, o.s, o.c), mnemonic: w, backedUp: payload.b || null, name: payload.n || '', avatar: payload.av || null });
+          finish(resolve, { sas: xferSas(throwawayPub, o.s, o.c), mnemonic: w, backedUp: payload.b || null, name: payload.n || '', avatar: payload.av || null, churchPub: payload.cp || null });
         } catch (e) { /* not for us, or not decryptable: keep waiting */ }
       };
     });
@@ -681,8 +681,8 @@ window.TrinityIdentity = {
     const sk = generateSecretKey();   // throwaway SENDER key, so the event carries no hint of who this is
     const s = getPublicKey(sk);
     const ck = nip44v2.utils.getConversationKey(sk, browserPub);
-    let b, n, av; try { const cur = window.TrinityIdentity && window.TrinityIdentity.current; const np = cur && cur.npub; b = np && localStorage.getItem('trinityone.backedup.' + np); n = cur && cur.name; av = cur && cur.avatar; } catch (e) {}
-    const c = nip44v2.encrypt(JSON.stringify({ mn, b: b || undefined, n: n || undefined, av: av || undefined }), ck);
+    let b, n, av, cp; try { const cur = window.TrinityIdentity && window.TrinityIdentity.current; const np = cur && cur.npub; b = np && localStorage.getItem('trinityone.backedup.' + np); n = cur && cur.name; av = cur && cur.avatar; try { cp = window.Fellowship && window.Fellowship.churchPub; } catch (e2) {} } catch (e) {}
+    const c = nip44v2.encrypt(JSON.stringify({ mn, b: b || undefined, n: n || undefined, av: av || undefined, cp: cp || undefined }), ck);
     const ev = finalizeEvent({ kind: 20078, created_at: Math.floor(Date.now() / 1000), tags: [['d', 'trinityone/xfer'], ['p', browserPub]],
       content: JSON.stringify({ v: 1, t: 'trinityone/link', s, c }) }, sk);
     await new Promise((resolve, reject) => {
@@ -700,7 +700,7 @@ window.TrinityIdentity = {
     return { sas: xferSas(browserPub, s, c) };
   },
   // BROWSER: the member says the two check codes match. Only now do we become that account; the key is dropped.
-  async confirmBrowserLink(mnemonic, backedUp, name, avatar) {
+  async confirmBrowserLink(mnemonic, backedUp, name, avatar, churchPub) {
     linkSk = null;
     const r = await window.TrinityIdentity.importMnemonic(mnemonic);
     if (backedUp) { try { const np = r && r.npub; if (np) localStorage.setItem('trinityone.backedup.' + np, backedUp); } catch (e) {} }

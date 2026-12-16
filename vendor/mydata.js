@@ -5192,7 +5192,6 @@
       "data/bookmarks": { d: "trinityone/bookmarks", priv: true },
       "data/notes": { d: "trinityone/notes", priv: true },
       "data/journal": { d: "trinityone/journal", priv: true },
-      "data/prayer": { d: "trinityone/prayer", priv: true },
       "settings": { d: "trinityone/settings", priv: true },
       // Device registry: a FLAT MAP keyed by device id (never an array) so the map reconcile merges per device.
       "devices": { d: "trinityone/devices", priv: true }
@@ -5494,7 +5493,7 @@
       },
       syncStatus: function() {
         var perType = {};
-        ["highlights", "bookmarks", "notes", "journal", "prayer"].forEach(function(t) {
+        ["highlights", "bookmarks", "notes", "journal"].forEach(function(t) {
           var d = cache.getDoc("data/" + t);
           perType[t] = { count: Array.isArray(d) ? d.length : 0, label: SCHEMA[t].label };
         });
@@ -5572,8 +5571,7 @@
     highlights: { label: "Highlights", icon: "marker", visibility: "public" },
     bookmarks: { label: "Bookmarks", icon: "bookmark", visibility: "public" },
     notes: { label: "Notes", icon: "pen", visibility: "private" },
-    journal: { label: "Journal", icon: "pen", visibility: "private" },
-    prayer: { label: "Prayer list", icon: "pray", visibility: "private" }
+    journal: { label: "Journal", icon: "pen", visibility: "private" }
   };
   var TYPES = Object.keys(SCHEMA);
   function MyDataStore(backend) {
