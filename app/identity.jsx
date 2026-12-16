@@ -1173,8 +1173,8 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
       {/* STEP 3 — lock the phone with a PIN (optional, strongly urged) */}
       <div style={{ padding: '60px 22px 12px', maxWidth: 480, margin: '0 auto', width: '100%', boxSizing: 'border-box' }}>
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}><div style={{ width: 62, height: 62, borderRadius: 18, background: 'color-mix(in oklab, var(--clay) 12%, var(--surface))', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--clay)' }}><Icon name="shield" size={28} /></div></div>
-        <h1 style={{ textAlign: 'center', fontFamily: 'var(--font-display)', fontSize: 25, fontWeight: 700, margin: '0 0 10px', letterSpacing: '-.4px' }}>Lock this phone with a PIN</h1>
-        <p style={{ textAlign: 'center', fontSize: 15, lineHeight: 1.55, color: 'var(--ink-2)', margin: '0 auto 18px', maxWidth: 380, fontFamily: 'var(--font-read)', textWrap: 'pretty' }}>Without a PIN, <b>anyone who picks up your phone can read your messages and act as you</b>. With one, your account can’t be opened and the church side of the app is cleared from this phone when it locks. <b>We strongly recommend setting one.</b></p>
+        <h1 style={{ textAlign: 'center', fontFamily: 'var(--font-display)', fontSize: 25, fontWeight: 700, margin: '0 0 10px', letterSpacing: '-.4px' }}>Lock this {(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? 'phone' : 'browser')} with a PIN</h1>
+        <p style={{ textAlign: 'center', fontSize: 15, lineHeight: 1.55, color: 'var(--ink-2)', margin: '0 auto 18px', maxWidth: 380, fontFamily: 'var(--font-read)', textWrap: 'pretty' }}>Without a PIN, <b>anyone who picks up your {(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? 'phone' : 'browser')} can read your messages and act as you</b>. With one, your account can’t be opened and the church side of the app is cleared from this {(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? 'phone' : 'browser')} when it locks. <b>We strongly recommend setting one.</b></p>
         {/* U5: this used to say a taken phone is "just a locked box". It is not — clearCommunityCache keeps the
             church list on purpose (wiping it strands the member), so someone examining the device can still tell
             which congregation you belong to. That matters under seizure, which is this product's threat model.
@@ -1186,7 +1186,7 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
         <input type="password" aria-label="Confirm your PIN" autoComplete="new-password" value={pin2} onChange={e => { setPin2(e.target.value); setPinErr(''); }} onFocus={scrollFocusCenter} placeholder="Type it again to confirm"
           style={{ width: '100%', boxSizing: 'border-box', height: 52, border: '1px solid ' + (pinErr ? 'var(--clay)' : 'var(--line)'), borderRadius: 14, background: 'var(--surface)', padding: '0 16px', fontSize: 17, fontFamily: 'var(--font-ui)', fontWeight: 600, color: 'var(--ink)', outline: 'none' }} />
         {pinErr ? <div style={{ fontSize: 13, color: 'var(--clay-ink)', margin: '10px 2px 0', lineHeight: 1.4 }}>{pinErr}</div> : null}
-        <div style={{ fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.5, margin: '12px 2px 0' }}>You’ll enter this each time you open the app. It never leaves your phone, and no one — not even us — can reset it. {skippedWords ? 'If you forget it, your 12 words are the only way back — and you have not written those down yet.' : 'If you forget it, your 12 words will open this account again.'}</div>
+        <div style={{ fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.5, margin: '12px 2px 0' }}>You’ll enter this each time you open the app. It never leaves your {(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? 'phone' : 'browser')}, and no one — not even us — can reset it. {skippedWords ? 'If you forget it, your 12 words are the only way back — and you have not written those down yet.' : 'If you forget it, your 12 words will open this account again.'}</div>
       </div>
       </React.Fragment>)}
       </div>
@@ -1202,7 +1202,7 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
              costs first. */
           <div style={{ padding: '2px 0 4px' }}>
             <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--ink)', marginBottom: 5 }}>Leave without your 12 words?</div>
-            <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 12 }}>They are the only way back into this account. If this phone is lost, broken or wiped, nobody can return it to you — not your church, not us. Writing them on paper takes a minute.</div>
+            <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 12 }}>They are the only way back into this account. If this {(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? 'phone' : 'browser')} is lost, broken or wiped, nobody can return it to you — not your church, not us. Writing them on paper takes a minute.</div>
             <button onClick={() => { setConfirmSkip(false); setStep(1); }} style={{ width: '100%', padding: 15, borderRadius: 15, border: 'none', cursor: 'pointer', background: 'var(--clay)', color: 'var(--on-clay)', fontWeight: 700, fontSize: 15, fontFamily: 'var(--font-ui)' }}>Show me the words again</button>
             <button onClick={() => { setConfirmSkip(false); setSkippedWords(true); setStep(3); }} style={{ width: '100%', marginTop: 8, padding: 12, borderRadius: 14, border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', fontWeight: 600, fontSize: 13.5, fontFamily: 'var(--font-ui)' }}>Skip anyway</button>
           </div>
@@ -1367,7 +1367,7 @@ function PinUnlockGate({ onUnlocked, onReadBible }) {
       alignItems: 'center', justifyContent: 'center', padding: '24px', animation: 'trinityFade .3s ease both' }}>
       <div style={{ width: 62, height: 62, borderRadius: 18, background: 'color-mix(in oklab, var(--clay) 12%, var(--surface))', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--clay)', marginBottom: 18 }}><Icon name="lock" size={28} /></div>
       <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 700, margin: '0 0 8px', textAlign: 'center' }}>Enter your PIN</h1>
-      <p style={{ fontSize: 14.5, color: 'var(--ink-2)', textAlign: 'center', margin: '0 0 22px', maxWidth: 300, lineHeight: 1.5 }}>Your account is locked on this phone. Enter your PIN to open it.</p>
+      <p style={{ fontSize: 14.5, color: 'var(--ink-2)', textAlign: 'center', margin: '0 0 22px', maxWidth: 300, lineHeight: 1.5 }}>Your account is locked on this {(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? 'phone' : 'browser')}. Enter your PIN to open it.</p>
       <input type="password" aria-label="Your PIN" autoComplete="off" value={pin} autoFocus onChange={e => { setPin(e.target.value); setErr(''); }} onKeyDown={e => { if (e.key === 'Enter') tryUnlock(); }}
         placeholder="PIN" style={{ width: 'min(320px, 100%)', boxSizing: 'border-box', height: 54, textAlign: 'center', letterSpacing: '.3em', border: '1px solid ' + (err ? 'var(--clay)' : 'var(--line)'), borderRadius: 14, background: 'var(--surface)', fontSize: 20, fontFamily: 'var(--font-ui)', color: 'var(--ink)', outline: 'none' }} />
       {err ? <div style={{ fontSize: 13.5, color: 'var(--clay-ink)', fontWeight: 600, marginTop: 12 }}>{err}</div> : null}
@@ -2015,7 +2015,7 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
                   parents"). They are different things: this one is names on this phone for the check-in desk, no
                   account anywhere; the next is a real account for a child who has their own phone. The
                   subtitles now say which is which; the labels stay, because help articles point at them. */}
-              <Row icon="child" label="Children at church" sub="For the Sunday children’s desk — their names, no account needed. Kept on this phone" accent="var(--sage)" onClick={() => setKidsAt(true)} />
+              <Row icon="child" label="Children at church" sub={"For the Sunday children’s desk — their names, no account needed. Kept on this " + (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? 'phone' : 'browser')} accent="var(--sage)" onClick={() => setKidsAt(true)} />
               {/* A YOUNG PERSON IS NOT OFFERED THE CONTROLS THAT MINT AND LINK CHILD ACCOUNTS (sim A2 #10). Same
                   clause as the wallet row and the young-person notices beside it. The engine refuses too — see
                   createChildAccount — because a modified build could otherwise do what this hides. */}
@@ -2089,7 +2089,7 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
         {/* optional community PIN — encrypts the identity so ONLY the church side needs a PIN; the Bible stays open */}
         <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.6px', margin: '16px 4px 9px' }}>PRIVACY</div>
         <Group>
-          <Row icon="lock" label={ctx.hasCommunityPin ? 'Identity lock — on' : 'Lock identity with a PIN'} sub={ctx.hasCommunityPin ? 'A PIN protects the church side of the app on this phone. Your Bible always stays open.' : 'PIN-lock your identity so the church side needs the PIN — without it nobody can open your church or read your messages, and the screen shows only the Bible.'} accent="var(--sage)" onClick={() => { onClose && onClose(); ctx.openCommunitySecurity(); }} />
+          <Row icon="lock" label={ctx.hasCommunityPin ? 'Identity lock — on' : 'Lock identity with a PIN'} sub={ctx.hasCommunityPin ? 'A PIN protects the church side of the app on this ' + (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? 'phone' : 'browser') + '. Your Bible always stays open.' : 'PIN-lock your identity so the church side needs the PIN — without it nobody can open your church or read your messages, and the screen shows only the Bible.'} accent="var(--sage)" onClick={() => { onClose && onClose(); ctx.openCommunitySecurity(); }} />
         </Group>
 
         {/* steward-only tools — hidden for ordinary members */}
@@ -2263,7 +2263,7 @@ function ChildrenAtChurchSheet({ open, onClose, ctx }) {
             this sheet reaches a relay: scripts/a-parents-children-stay-on-their-own-phone.test.mjs runs the
             shipped setters with every publishing path replaced by a proxy that throws. */}
         <p style={{ fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.55, margin: '8px 6px 0' }}>
-          These names stay on this phone. Your church is never sent them, and nobody else can see them. They are shown, on screen, only to the person checking your children in — and only when you hold up the code.
+          These names stay on this {(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? 'phone' : 'browser')}. Your church is never sent them, and nobody else can see them. They are shown, on screen, only to the person checking your children in — and only when you hold up the code.
         </p>
         {/* AND THE HONEST BOUNDARY. This list is DELIBERATELY KEPT when the app is PIN-locked, closed, or the
             church is left: clearCommunityCache's KEEP_PREFIX exempts bringkids/mykidnames/arrivedat, and
@@ -2272,7 +2272,7 @@ function ChildrenAtChurchSheet({ open, onClose, ctx }) {
             used to say the lock CLEARS the list, which was false. It now says what is true: the names stay
             until the parent removes them. Do not "fix" it the other way by making the wipe clear the list. */}
         <p style={{ fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.55, margin: '10px 6px 0' }}>
-          These names stay on this phone until you remove them, even if you lock the app. Remove them here whenever you like.
+          These names stay on this {(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? 'phone' : 'browser')} until you remove them, even if you lock the app. Remove them here whenever you like.
         </p>
       </div>
     </Overlay>
