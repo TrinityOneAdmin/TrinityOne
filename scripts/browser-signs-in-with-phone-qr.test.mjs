@@ -47,6 +47,7 @@ function device(relay) {
   };
   win.window = win; win.globalThis = win; win.self = win;
   vm.runInContext(BUNDLE, vm.createContext(win), { filename: 'vendor/identity.js' });
+  win.TrinityIdentity.__win = win;   // test-only handle to this device's storage
   return win.TrinityIdentity;
 }
 const ready = async (id) => { try { await id.ready; } catch (e) {} return id; };
@@ -76,6 +77,43 @@ test('round trip: the phone seals its words, the browser opens them, both show t
   assert.ok(!relay.seen[0].content.includes(words.split(' ')[0] + ' ' + words.split(' ')[1]), 'the words crossed the relay in the clear');
   await browser.confirmBrowserLink(got.mnemonic);
   assert.equal(await browser.exportMnemonic(), words, 'the browser did not become the phone’s account');
+});
+
+test('profile hand-off: backup date, name and avatar travel INSIDE the ciphertext, reach the browser, and confirmBrowserLink applies them', async () => {
+  const relay = makeRelay();
+  const phone = await ready(device(relay)), browser = await ready(device(relay));
+  const np = phone.current && phone.current.npub;
+  assert.ok(np, 'phone has no identity');
+  const NAME = 'Zephaniah Quillfeather', AV = 'data:image/png;base64,QVZBVEFSWFlaMTIz', BK = '2026-12-01T10:00:00.000Z';
+  phone.current.name = NAME; phone.current.avatar = AV;
+  phone.__win.localStorage.setItem('trinityone.backedup.' + np, BK);
+  const b = browser.beginBrowserLink(RELAY);
+  const waiting = browser.awaitBrowserLink(RELAY, b.pub);
+  await new Promise(r => setTimeout(r, 20));
+  await phone.sendBrowserLink(b.qr);
+  const wire = relay.seen[0].content;
+  for (const secret of [NAME, 'Quillfeather', AV, 'QVZBVEFSWFlaMTIz', BK, '2026-12-01']) assert.ok(!wire.includes(secret), 'plaintext on the relay: ' + secret);
+  const got = await waiting;
+  assert.equal(got.name, NAME); assert.equal(got.avatar, AV); assert.equal(got.backedUp, BK);
+  let fired = null; browser.__win.addEventListener('trinity-identity', e => { fired = e.detail; });
+  const r = await browser.confirmBrowserLink(got.mnemonic, got.backedUp, got.name, got.avatar);
+  assert.equal(r.name, NAME); assert.equal(r.avatar, AV);
+  assert.equal(browser.current.name, NAME); assert.equal(browser.current.avatar, AV);
+  assert.ok(fired && fired.name === NAME, 'no trinity-identity event for the new profile');
+  assert.equal(browser.__win.localStorage.getItem('trinityone.backedup.' + r.npub), BK, 'backup date not written to the browser');
+});
+
+test('profile hand-off: a phone with no name, avatar or backup date sends none, and the browser writes none', async () => {
+  const relay = makeRelay();
+  const phone = await ready(device(relay)), browser = await ready(device(relay));
+  const b = browser.beginBrowserLink(RELAY);
+  const waiting = browser.awaitBrowserLink(RELAY, b.pub);
+  await new Promise(r => setTimeout(r, 20));
+  await phone.sendBrowserLink(b.qr);
+  const got = await waiting;
+  assert.equal(got.backedUp, null); assert.equal(got.avatar, null);
+  const r = await browser.confirmBrowserLink(got.mnemonic, got.backedUp, got.name, got.avatar);
+  assert.equal(browser.__win.localStorage.getItem('trinityone.backedup.' + r.npub), null);
 });
 
 test('a hand-off sealed to a DIFFERENT key (tampered QR) never reaches the browser, and its check code differs', async () => {
