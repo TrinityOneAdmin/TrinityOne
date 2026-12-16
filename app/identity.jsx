@@ -1711,8 +1711,39 @@ function HomeWidgetToggle() {
   );
 }
 
+// Sync indicators (Phase 3). Pure helpers, lifted by the tests.
+function _syncAgo(ts, now) {
+  const d = Math.max(0, (now || Date.now()) - ts);
+  if (d < 60000) return 'just now';
+  const m = Math.floor(d / 60000);
+  if (m < 60) return m + ' min ago';
+  const h = Math.floor(m / 60);
+  if (h < 24) return h + (h === 1 ? ' hour ago' : ' hours ago');
+  const days = Math.floor(h / 24);
+  return days + (days === 1 ? ' day ago' : ' days ago');
+}
+function _syncLine(st, now) {
+  if (st && st.syncing) return 'Syncing…';
+  if (st && st.deferred) return 'Waiting for relay…';
+  if (st && st.lastSync) return 'Synced ' + _syncAgo(st.lastSync, now);
+  return 'Syncing';
+}
 function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
   const D = window.TrinityData;
+  const [syncSt, setSyncSt] = useId(null);
+  useIdE(() => {
+    const read = () => { try { setSyncSt(window.MyData && window.MyData.syncStatus ? window.MyData.syncStatus() : null); } catch (e) {} };
+    read();
+    const h = () => read();
+    window.addEventListener('trinity-mydata-sync', h);
+    return () => window.removeEventListener('trinity-mydata-sync', h);
+  }, []);
+  // ONE toast per pull that brought changes (the engine fires the event once per pull, with all keys).
+  useIdE(() => {
+    const h = (e) => { const keys = (e.detail && e.detail.keys) || []; if (keys.length) ctx.toast('Updated from another device'); };
+    window.addEventListener('trinity-mydata-remote', h);
+    return () => window.removeEventListener('trinity-mydata-remote', h);
+  }, []);
   const [edit, setEdit] = useId(false);
   const [family, setFamily] = useId(false);
   const [kidsAt, setKidsAt] = useId(false);   // §3b: "Children at church" — the parent's own, local, answer
@@ -2087,10 +2118,10 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
         <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.6px', margin: '16px 4px 9px' }}>MY DEVICES</div>
         <Group>
           {window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? (<React.Fragment>
-            <Row icon="smartphone" label="This phone" sub="Syncing" accent="var(--sage)" />
+            <Row icon="smartphone" label="This phone" sub={_syncLine(syncSt)} accent="var(--sage)" />
             <Row icon="globe" label="Connect a browser" sub="Sign into TrinityOne on a computer — scan the code it shows you" accent="var(--clay)" onClick={() => ctx.openConnectBrowser()} />
           </React.Fragment>) : (<React.Fragment>
-            <Row icon="monitor" label="This browser" sub="Signed in from your phone" accent="var(--sage)" />
+            <Row icon="monitor" label="This browser" sub={_syncLine(syncSt) + ' · signed in from your phone'} accent="var(--sage)" />
             <Row icon="log-out" label="Sign out of this browser" sub="Your account stays on your phone — you can sign back in any time" accent="var(--ink-3)" onClick={() => { if (confirm('Sign out of this browser? Your account stays safe on your phone.')) { try { localStorage.clear(); sessionStorage.clear(); } catch (e) {} location.reload(); } }} />
           </React.Fragment>)}
         </Group>
@@ -2116,6 +2147,20 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
 
         {/* YOUR DATA — backs up *content* (notes/journals/highlights/books). A different job. */}
         <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.6px', margin: '16px 4px 9px' }}>YOUR DATA</div>
+        {syncSt && syncSt.perType ? (
+          <Group>
+            {['notes', 'bookmarks', 'highlights', 'journal', 'prayer', 'settings'].map((t, i) => syncSt.perType[t] ? (
+              <div key={t} data-sync-row={t} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '11px 16px', borderTop: i ? '1px solid var(--line-2)' : 'none', fontFamily: 'var(--font-ui)', fontSize: 14, color: 'var(--ink)' }}>
+                <span style={{ flex: 1 }}>{syncSt.perType[t].label}</span>
+                <span style={{ color: 'var(--ink-3)' }}>{syncSt.perType[t].count == null ? '·' : syncSt.perType[t].count}</span>
+              </div>
+            ) : null)}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '11px 16px', borderTop: '1px solid var(--line-2)', fontFamily: 'var(--font-ui)', fontSize: 13, color: 'var(--ink-3)' }}>
+              <span data-sync-line style={{ flex: 1 }}>{_syncLine(syncSt)}</span>
+              <button data-sync-now disabled={!!syncSt.syncing} onClick={() => { try { window.MyData.syncNow(); } catch (e) {} }} style={{ border: '1px solid var(--line-2)', background: 'none', borderRadius: 999, padding: '6px 14px', fontFamily: 'var(--font-ui)', fontSize: 13, fontWeight: 700, color: 'var(--ink)', cursor: syncSt.syncing ? 'default' : 'pointer', opacity: syncSt.syncing ? .5 : 1 }}>Sync now</button>
+            </div>
+          </Group>
+        ) : null}
         <BackupCard ctx={ctx} />
 
         {/* relays + danger */}
