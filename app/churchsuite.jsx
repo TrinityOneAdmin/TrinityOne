@@ -148,5 +148,90 @@
     return rows;
   }
 
-  window.ChurchSuiteImport = { getToken: getToken, fetchPeople: fetchPeople, toImportRows: toImportRows };
+  // ---- Phase-3 slice 1: groups & events, PURE mapping (no publishing) --------------------------------
+  // Field names are from the ChurchSuite OpenAPI: GET /smallgroups/groups -> Group1 {id,name,day,time,
+  // location{name,type,address,url},starts_at,ends_at,frequency}; /smallgroups/members -> Member2
+  // {id,group_id,person{type:'addressbook_contact'|'children_child',id},status:'active'|'pending',role_ids[]};
+  // /smallgroups/roles -> Role2 {id,name,my_edit,...}; /calendar/events -> Event {id,name,description,starts_at,
+  // ends_at,status:'confirmed'|'cancelled'|'pending',location{name,...}|null}; /calendar/signups -> Signup.
+  // NOTE: the API has NO "leader" flag on a role (Role2 has none). Leader is therefore a HEURISTIC: a role
+  // whose name contains "lead" (case-insensitive) or that carries my_edit:true ("can edit the group and its
+  // member list"). The steward must confirm leaders at the runtime step before anyone is granted anything.
+  // SAFEGUARDING: this slice only MAPS and FLAGS. containsChildren is surfaced so the runtime UI can ASK the
+  // steward; it never creates a room. A church may deliberately have no group rooms for its children, and
+  // recreating them silently is wrong, so room creation is gated at the runtime step (not built here).
+
+  async function fetchGroups(token, http, options) {
+    var o = options || {};
+    var opts = { onProgress: o.onProgress, wait: o.wait || defaultWait };
+    var groups = await pageAll('/smallgroups/groups', 'groups', token, http, opts);
+    var members = await pageAll('/smallgroups/members', 'group-members', token, http, opts);
+    var roles = await pageAll('/smallgroups/roles', 'group-roles', token, http, opts);
+    return { groups: groups, members: members, roles: roles };
+  }
+
+  async function fetchEvents(token, http, options) {
+    var o = options || {};
+    var opts = { onProgress: o.onProgress, wait: o.wait || defaultWait };
+    var events = await pageAll('/calendar/events', 'events', token, http, opts);
+    var signups = await pageAll('/calendar/signups', 'signups', token, http, opts);
+    return { events: events, signups: signups };
+  }
+
+  function isLeaderRole(r) {
+    return !!r && (r.my_edit === true || /lead/i.test(String(r.name || '')));
+  }
+
+  function toGroupModel(data, maps) {
+    var d = data || {}, m = maps || {};
+    var pubkeyBy = m.pubkeyByExternalId || {}, childBy = m.isChildByExternalId || {};
+    var leaderRole = {};
+    (d.roles || []).forEach(function (r) { if (r && r.id != null && isLeaderRole(r)) leaderRole[String(r.id)] = true; });
+    var byGroup = {};
+    (d.members || []).forEach(function (mem) {
+      if (!mem || mem.group_id == null) return;
+      (byGroup[String(mem.group_id)] = byGroup[String(mem.group_id)] || []).push(mem);
+    });
+    return (d.groups || []).filter(function (g) { return g && g.id != null; }).map(function (g) {
+      var model = {
+        sourceId: 'cs:group:' + String(g.id), name: String(g.name || '').trim(), description: '',
+        day: g.day || '', time: g.time || '', location: (g.location && g.location.name) || '',
+        memberPubkeys: [], leaderPubkeys: [], containsChildren: false, skipped: [],
+      };
+      var seen = {};
+      (byGroup[String(g.id)] || []).forEach(function (mem) {
+        var p = mem.person || {};
+        if (p.id == null || (p.type !== 'addressbook_contact' && p.type !== 'children_child')) {
+          model.skipped.push({ externalId: '', reason: 'unrecognised-person' });
+          return;
+        }
+        var extId = 'cs:' + (p.type === 'children_child' ? 'child' : 'contact') + ':' + String(p.id);
+        if (mem.status === 'pending') { model.skipped.push({ externalId: extId, reason: 'pending' }); return; }
+        var pk = Object.prototype.hasOwnProperty.call(pubkeyBy, extId) ? pubkeyBy[extId] : '';
+        if (!pk) { model.skipped.push({ externalId: extId, reason: 'not-imported' }); return; } // never invent a key
+        if (seen[pk]) return;
+        seen[pk] = true;
+        model.memberPubkeys.push(pk);
+        if ((mem.role_ids || []).some(function (id) { return leaderRole[String(id)]; })) model.leaderPubkeys.push(pk);
+        if (p.type === 'children_child' || childBy[extId] === true) model.containsChildren = true;
+      });
+      return model;
+    });
+  }
+
+  // Times are passed through verbatim (ChurchSuite sends ISO-8601 with a Z). Converting to the church's
+  // local date/time is the runtime step's job: it knows the church timezone, this pure slice does not.
+  function toEventModel(data) {
+    var d = data || {};
+    return (d.events || []).filter(function (e) { return e && e.id != null && e.status !== 'cancelled'; }).map(function (e) {
+      return {
+        sourceId: 'cs:event:' + String(e.id), title: String(e.name || '').trim() || 'Event',
+        description: String(e.description || ''), startsAt: e.starts_at || '', endsAt: e.ends_at || '',
+        location: (e.location && e.location.name) || '',
+      };
+    });
+  }
+
+  window.ChurchSuiteImport = { getToken: getToken, fetchPeople: fetchPeople, toImportRows: toImportRows,
+    fetchGroups: fetchGroups, fetchEvents: fetchEvents, toGroupModel: toGroupModel, toEventModel: toEventModel };
 })();
