@@ -9022,7 +9022,7 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
   const [names, setNames] = React.useState('');
   const [childMarks, setChildMarks] = React.useState({});   // row key (name + '#' + occurrence) → true; CSV pre-fills, the steward decides
   const [entries, setEntries] = React.useState([]);         // frozen at confirm, keys minted: [{ name, isChild, mnemonic }]
-  const [results, setResults] = React.useState(null);       // kept (keys included) until the modal CLOSES — reprint stays possible (I6)
+  const [results, setResults] = React.useState(null);       // kept (keys included) until the modal CLOSES — the Print button reprints all slips until then
   const [progressLog, setProgressLog] = React.useState([]);
   const [printed, setPrinted] = React.useState(false);
   const [err, setErr] = React.useState('');
