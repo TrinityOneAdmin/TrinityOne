@@ -293,6 +293,13 @@ const SHAPES = {
   'trinityone/unavail:':        () => doc(mia, D.UNAVAIL + mia.pub, { dates: ['2026-10-11'] }, [['p', church.pub]]),
   // MyData: signed by the member, sealed to themselves, NO church tag of any kind — tags: [['d', …]] only.
   // REMOVED 2026-09-29: bookmarks, highlights, notes, journal, prayer, settings — no longer shipped.
+  'trinityone/highlights': () => finalizeEvent({ kind: 30078, created_at: now(), tags: [['d', 'trinityone/highlights']], content: 'SEALED' }, mia.sk),
+  'trinityone/bookmarks': () => finalizeEvent({ kind: 30078, created_at: now(), tags: [['d', 'trinityone/bookmarks']], content: 'SEALED' }, mia.sk),
+  'trinityone/notes': () => finalizeEvent({ kind: 30078, created_at: now(), tags: [['d', 'trinityone/notes']], content: 'SEALED' }, mia.sk),
+  'trinityone/journal': () => finalizeEvent({ kind: 30078, created_at: now(), tags: [['d', 'trinityone/journal']], content: 'SEALED' }, mia.sk),
+  'trinityone/prayer': () => finalizeEvent({ kind: 30078, created_at: now(), tags: [['d', 'trinityone/prayer']], content: 'SEALED' }, mia.sk),
+  'trinityone/settings': () => finalizeEvent({ kind: 30078, created_at: now(), tags: [['d', 'trinityone/settings']], content: 'SEALED' }, mia.sk),
+  'trinityone/devices': () => finalizeEvent({ kind: 30078, created_at: now(), tags: [['d', 'trinityone/devices']], content: 'SEALED' }, mia.sk),
   'trinityone/chatseen':        () => finalizeEvent({ kind: 30078, created_at: now(), tags: [['d', 'trinityone/chatseen']], content: 'SEALED' }, mia.sk),
   // the wallet, as src/fellowship.src.js publishes it: d = 'trinityone/wallet:<suffix>', a ['t'] tag, no church
   'trinityone/wallet:':         () => doc(mia, 'trinityone/wallet:main', 'SEALED-WALLET'),

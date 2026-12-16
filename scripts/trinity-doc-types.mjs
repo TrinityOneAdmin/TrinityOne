@@ -435,6 +435,7 @@ export const DOC_TYPES = Object.freeze({
   'trinityone/journal':              { write: 'member',    read: 'author',  scope: 'none', gatedBy: 'authed === e.pubkey',   note: 'personal doc, NIP-44 self-sealed, synced across the member\'s devices (owner reversal of D1, 2026-12-15)' },
   'trinityone/prayer':               { write: 'member',    read: 'author',  scope: 'none', gatedBy: 'authed === e.pubkey',   note: 'personal doc, NIP-44 self-sealed, synced across the member\'s devices (owner reversal of D1, 2026-12-15)' },
   'trinityone/settings':             { write: 'member',    read: 'author',  scope: 'none', gatedBy: 'authed === e.pubkey',   note: 'personal doc, NIP-44 self-sealed, synced across the member\'s devices (owner reversal of D1, 2026-12-15)' },
+  'trinityone/devices':              { write: 'member',    read: 'author',  scope: 'none', gatedBy: 'authed === e.pubkey',   note: 'device registry — self-encrypted device list per member' },
   'trinityone/chatseen':      { write: 'member',    read: 'author',  scope: 'none', gatedBy: 'authed === e.pubkey',   note: 'F17: unread marks, keyed by group slug — restored after a locked-boot wipe' },
   'trinityone/wallet:':       { write: 'member',    read: 'author',  scope: 'none', gatedBy: 'authed === e.pubkey',   note: 'Cashu wallet: mint+proofs mirrored so a reinstall restores the balance. NIP-44 self-sealed, author-only read' },
 });
