@@ -252,7 +252,7 @@ function NostrBackend(cache) {
           var dTag = (e.tags.find(function (t) { return t[0] === 'd'; }) || [])[1];
           var key = D_TO_KEY[dTag];
           if (key) try {
-            if (reconcile(key, decode(key, e.content))) { touched = true; touchedKeys.add(key); }
+            if (reconcile(key, decode(key, e.content))) { touched = true; if (key !== 'devices') touchedKeys.add(key); }   // the registry changes on every heartbeat: it must not raise the "Updated from another device" toast
             // C1: a legacy CLEARTEXT copy is still sitting on the relay. reconcile() only republishes when
             // the merged view differs, so an unchanged doc would leave the plaintext (and the membership
             // signal it carries) there indefinitely. Force one encrypted rewrite over the top of it.

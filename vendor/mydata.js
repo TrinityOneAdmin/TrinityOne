@@ -5419,7 +5419,7 @@
             if (key) try {
               if (reconcile(key, decode(key, e.content))) {
                 touched = true;
-                touchedKeys.add(key);
+                if (key !== "devices") touchedKeys.add(key);
               }
               if (SYNC[key].priv && String(e.content || "").charAt(0) === "{") schedulePublish(key);
             } catch (err) {
