@@ -112,7 +112,7 @@ test('the built-in fallback presets are well-formed and parse a header row', () 
 function loadModal({ steward, win, presets, withMap = true, extraGlobals = {} }) {
   const { React, draw } = miniReact();
   const src = fnBody(STEW, 'function parseAccountsCsv(txt, info) {', 'parseAccountsCsv')
-    + '\n' + fnBody(STEW, 'function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated }) {', 'SetupAccountsModal');
+    + '\n' + fnBody(STEW, 'function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated, initialRows }) {', 'SetupAccountsModal');
   const tmp = join(tmpdir(), 'importmodal-' + process.pid + '-' + Math.random().toString(36).slice(2) + '.jsx');
   let js;
   try {

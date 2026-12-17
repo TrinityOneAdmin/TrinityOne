@@ -9015,12 +9015,15 @@ function parseAccountsCsv(txt, info) {
     .map(l => { const f = splitLine(l); return { name: f[nameAt] || '', isChild: childAt !== -1 && YES.includes(String(f[childAt] || '').toLowerCase()) }; })
     .filter(r => r.name);
 }
-function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated }) {
+function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated, initialRows }) {
   const church = window.useStewardChurch ? window.useStewardChurch() : {};
   const gate = useGoPublicGate();   // handing out slips before the relay is public would hand out dead QR codes
   const [stage, setStage] = React.useState('input');   // input → confirm → running → done
-  const [names, setNames] = React.useState('');
-  const [childMarks, setChildMarks] = React.useState({});   // row key (name + '#' + occurrence) → true; CSV pre-fills, the steward decides
+  // initialRows (optional, from DataImportModal's live-connection path): [{ name, isChild }] seeded exactly as a CSV
+  // file would seed them -- names into the box, child marks into childMarks under name#occurrence -- so every gate
+  // below (childMarks, lostMarks fail-closed, dedup, confirm) treats them like a CSV import. Absent = unchanged.
+  const [names, setNames] = React.useState(() => (initialRows || []).map(r => r.name).join('\n'));
+  const [childMarks, setChildMarks] = React.useState(() => { const m = {}, occ = Object.create(null); (initialRows || []).forEach(r => { const i = occ[r.name] || 0; occ[r.name] = i + 1; if (r.isChild) m[r.name + '#' + i] = true; }); return m; });   // row key (name + '#' + occurrence) → true; CSV pre-fills, the steward decides
   const [entries, setEntries] = React.useState([]);         // frozen at confirm, keys minted: [{ name, isChild, mnemonic }]
   const [results, setResults] = React.useState(null);       // kept (keys included) until the modal CLOSES — the Print button reprints all slips until then
   const [progressLog, setProgressLog] = React.useState([]);
@@ -9448,6 +9451,137 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
   );
 }
 window.SetupAccountsModal = SetupAccountsModal;
+
+// ── DATA IMPORT, the "bring your data in" front door (increment 1) ──────────────────────────────────────────
+// Source → (Connect) → What to bring in → Preview → review/mint. CSV hands straight to SetupAccountsModal
+// (nothing duplicated). A live connection feeds the SAME modal through its `initialRows` prop, so the review
+// list, childMarks, lostMarks fail-closed, dedup and confirm gates are the existing ones, unchanged.
+//
+// SUITE-GATING: a live provider needs a native-HTTP bridge (a webview fetch hits CORS and would expose the
+// secret). PHASE-2 SLICE-2 MUST IMPLEMENT `window.__t1NativeHttp` = { get(url,{headers}), post(url,{headers,body}) },
+// each -> Promise<{status,headers,body}> -- exactly the `http` adapter documented at the top of app/churchsuite.jsx.
+// Until it exists (phone, browser) the live option shows as "Available in the desktop app" and cannot be clicked.
+// The client secret lives in React state only until Connect is pressed, is then blanked, and is never written anywhere.
+//
+// GROUPS & EVENTS are PREVIEW ONLY: publishing them is the Phase-3 runtime step, which is not wired. The preview
+// says so and offers no button that pretends otherwise.
+//
+// Callers (rule 2): DashImportPage (Settings → Import). Names here are unique across the shared classic-script scope.
+const DATA_IMPORT_SOURCES = [   // more providers slot in here: { id, label, hint, live, lib }
+  { id: 'csv', label: 'Upload a spreadsheet (CSV)', hint: 'Export your people from your church software and pick the file. Works everywhere.', live: false },
+  { id: 'churchsuite', label: 'Connect ChurchSuite', hint: 'Bring people, groups and events straight across with your ChurchSuite API credentials.', live: true, lib: 'ChurchSuiteImport' },
+];
+function dataImportHttp() {
+  const b = window.__t1NativeHttp;
+  return (b && typeof b.get === 'function' && typeof b.post === 'function')
+    ? { get: (u, o) => b.get(u, o), post: (u, o) => b.post(u, o) } : null;
+}
+function DataImportModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated }) {
+  const [step, setStep] = React.useState('source');   // source → connect → scope → preview → people | csv
+  const [source, setSource] = React.useState(null);
+  const [creds, setCreds] = React.useState({ clientId: '', clientSecret: '' });
+  const [token, setToken] = React.useState('');
+  const [scope, setScope] = React.useState({ people: true, groups: false, events: false });
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState('');
+  const [fetched, setFetched] = React.useState(null);   // { rows, groups, events } -- counts for the preview, rows for the review
+  const http = dataImportHttp();
+  const lib = source && source.lib ? window[source.lib] : null;
+  const inner = { onClose, sg, kidPhotosAllowed, nameByPub, delegated };
+  if (step === 'csv') return <SetupAccountsModal {...inner} />;
+  if (step === 'people') return <SetupAccountsModal {...inner} initialRows={(fetched && fetched.rows) || []} />;
+  const pick = (s) => { setSource(s); setErr(''); setStep(s.live ? 'connect' : 'csv'); };
+  const connect = async () => {
+    if (!lib || !http || busy) return;
+    setBusy(true); setErr('');
+    try {
+      const t = await lib.getToken({ clientId: creds.clientId.trim(), clientSecret: creds.clientSecret }, http);
+      setToken(t.token); setCreds({ clientId: creds.clientId, clientSecret: '' }); setStep('scope');
+    } catch (e) { setErr('Couldn’t connect. Check the client ID and secret, and that this computer is online.'); }
+    setBusy(false);
+  };
+  const anyScope = scope.people || scope.groups || scope.events;
+  const gather = async () => {
+    if (!lib || !http || busy || !anyScope) return;
+    setBusy(true); setErr('');
+    try {
+      const out = { rows: [], groups: null, events: null };
+      if (scope.people) out.rows = (await lib.toImportRows(await lib.fetchPeople(token, http))).map(r => ({ name: String(r.name || '').replace(/\s+/g, ' ').trim(), isChild: !!r.isChild })).filter(r => r.name);
+      if (scope.groups) { const d = await lib.fetchGroups(token, http); out.groups = { models: lib.toGroupModel(d), memberships: (d.members || []).length, withChildren: new Set((d.members || []).filter(m => m && m.person && m.person.type === 'children_child').map(m => String(m.group_id))).size }; }
+      if (scope.events) { const d = await lib.fetchEvents(token, http); out.events = { models: lib.toEventModel(d) }; }
+      setFetched(out); setStep('preview');
+    } catch (e) { setErr('Couldn’t read everything from ' + source.label.replace('Connect ', '') + '. Nothing was changed — try again.'); }
+    setBusy(false);
+  };
+  const box = { width: '100%', boxSizing: 'border-box', border: '1px solid var(--line)', borderRadius: 10, padding: '9px 11px', fontSize: 14, background: 'var(--surface-2)', color: 'var(--ink)', marginTop: 4 };
+  const errBox = err ? <div role="alert" style={{ fontSize: 13, color: 'var(--clay-ink)', margin: '10px 0' }}>{err}</div> : null;
+  return (
+    <CkModal title="Bring your data in" onClose={onClose}>
+      {step === 'source' ? <React.Fragment>
+        <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 12 }}>Where is your church’s information now?</div>
+        {DATA_IMPORT_SOURCES.map(s => (s.live && !http)
+          ? <div key={s.id} aria-disabled="true" style={{ padding: '12px 14px', marginBottom: 8, borderRadius: 12, border: '1px dashed var(--line)', color: 'var(--ink-3)', fontSize: 13.5 }}>
+              <b>{s.label}</b><div style={{ fontSize: 12.5, marginTop: 3 }}>Available in the desktop app</div></div>
+          : <button key={s.id} onClick={() => pick(s)} className="sk-btn sk-btn--ghost" style={{ display: 'block', width: '100%', textAlign: 'left', padding: '12px 14px', marginBottom: 8 }}>
+              <b>{s.label}</b><div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 3, fontWeight: 400 }}>{s.hint}</div></button>)}
+      </React.Fragment> : null}
+      {step === 'connect' ? <React.Fragment>
+        <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 10 }}>In ChurchSuite, create an API client (read-only is enough) and paste its details here. The secret is used once to sign in and is not saved.</div>
+        <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 10 }}>Client ID
+          <input type="text" value={creds.clientId} autoComplete="off" spellCheck={false} onChange={e => setCreds(c => ({ ...c, clientId: e.target.value }))} style={box} /></label>
+        <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600 }}>Client secret
+          <input type="password" value={creds.clientSecret} autoComplete="off" spellCheck={false} onChange={e => setCreds(c => ({ ...c, clientSecret: e.target.value }))} style={box} /></label>
+        {errBox}
+        <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+          <button onClick={() => { setErr(''); setStep('source'); }} className="sk-btn sk-btn--ghost">Back</button>
+          <button onClick={connect} disabled={busy || !creds.clientId.trim() || !creds.clientSecret} className="sk-btn sk-btn--primary">{busy ? 'Connecting…' : 'Connect'}</button>
+        </div>
+      </React.Fragment> : null}
+      {step === 'scope' ? <React.Fragment>
+        <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 10 }}>Connected. What would you like to bring in?</div>
+        {[['people', 'People', 'Become ready-made accounts you review before anything is made.'], ['groups', 'Groups', 'Previewed here; adding them to TrinityOne comes in the installed app.'], ['events', 'Events', 'Previewed here; adding them to TrinityOne comes in the installed app.']].map(([k, n, d]) => (
+          <label key={k} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '8px 0', fontSize: 14 }}>
+            <input type="checkbox" checked={!!scope[k]} onChange={e => setScope(s => ({ ...s, [k]: e.target.checked }))} style={{ marginTop: 3 }} />
+            <span><b>{n}</b><span style={{ display: 'block', fontSize: 12.5, color: 'var(--ink-3)' }}>{d}</span></span></label>))}
+        {errBox}
+        <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+          <button onClick={gather} disabled={busy || !anyScope} className="sk-btn sk-btn--primary">{busy ? 'Reading…' : 'Continue'}</button>
+        </div>
+      </React.Fragment> : null}
+      {step === 'preview' && fetched ? <React.Fragment>
+        <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 10 }}>Here is what was found. Nothing has been made yet.</div>
+        {scope.people ? <div style={{ padding: '8px 0', fontSize: 14 }}><b>People:</b> {fetched.rows.length} ({fetched.rows.filter(r => r.isChild).length} marked as children) — you will review every name, and who is a child, before any account is made.</div> : null}
+        {fetched.groups ? <div style={{ padding: '8px 0', fontSize: 14 }}><b>Groups:</b> {fetched.groups.models.length} groups, {fetched.groups.memberships} memberships{fetched.groups.withChildren ? ', ' + fetched.groups.withChildren + ' with children in them (you will be asked before any room is made)' : ''}.</div> : null}
+        {fetched.events ? <div style={{ padding: '8px 0', fontSize: 14 }}><b>Events:</b> {fetched.events.models.length} events.</div> : null}
+        {(fetched.groups || fetched.events) ? <div style={{ fontSize: 12.5, color: 'var(--ink-3)', margin: '8px 0' }}>Groups and events are a preview only for now — adding them to your church comes in the installed app, so nothing is published from here.</div> : null}
+        <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+          <button onClick={() => setStep('scope')} className="sk-btn sk-btn--ghost">Back</button>
+          {scope.people && fetched.rows.length ? <button onClick={() => setStep('people')} className="sk-btn sk-btn--primary">Review people</button> : <button onClick={onClose} className="sk-btn sk-btn--primary">Done</button>}
+        </div>
+      </React.Fragment> : null}
+    </CkModal>
+  );
+}
+window.DataImportModal = DataImportModal;
+
+// Settings → Import: the page that opens DataImportModal. NOT "Backup & data" (that is TrinityOne's own export/restore).
+// Callers (rule 2): DashSettings, page key 'import'.
+function DashImportPage({ church, delegated }) {
+  const [open, setOpen] = React.useState(false);
+  const sg = window.useStewardSafeguard ? window.useStewardSafeguard() : { minors: [], approved: [], nophoto: [] };
+  const members = window.useStewardMembers ? window.useStewardMembers() : [];
+  const nameByPub = {}; members.forEach(m => { if (m.name) nameByPub[m.pubkey] = m.name; });
+  const kidPhotosAllowed = !!(church && church.features && church.features.childPhotos === true);
+  return (
+    <Panel title="Bring your data in">
+      <div style={{ fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.55, marginBottom: 12 }}>
+        Moving from ChurchSuite or other church software? Bring your people across from a spreadsheet, or connect ChurchSuite in the desktop app to read people, groups and events. You review everything — especially who is a child — before any account is made. This is separate from <b>Backup &amp; data</b>, which saves and restores TrinityOne’s own copy.
+      </div>
+      <button onClick={() => setOpen(true)} className="sk-btn sk-btn--primary">Start an import</button>
+      {open ? <DataImportModal onClose={() => setOpen(false)} sg={sg} kidPhotosAllowed={kidPhotosAllowed} nameByPub={nameByPub} delegated={!!delegated} /> : null}
+    </Panel>
+  );
+}
 
 // Survives DashMembers unmounting when the steward leaves the Members tab — see the back-fill effect below.
 // (These files are classic scripts sharing ONE global scope, so this name must stay unique across app/*.jsx;
@@ -15974,6 +16108,7 @@ const SETTINGS_GROUPS = [
     // the console mirrors the public copies only in owner mode — a delegate's switch would flip nothing.
     { k: 'website', n: 'Your website', d: 'Your calendar on your own site', owner: true },
     { k: 'backup', n: 'Backup & data', d: 'Export, import and recovery' },
+    { k: 'import', n: 'Import', d: 'Bring people across from ChurchSuite or a spreadsheet' },   // NOT backup: that is TrinityOne's own copy
   ]],
   ['Congregation', [
     { k: 'features', n: 'Features', d: 'What members see' },
@@ -16508,6 +16643,7 @@ function DashSettings({ onTab, initialSection, initialIntent, onSectionConsumed,
 
       {open === 'media' ? <DashMediaPanel church={church} /> : null}
       {open === 'backup' ? <DashBackup /> : null}
+      {open === 'import' ? <DashImportPage church={church} delegated={delegated} /> : null}
       {open === 'website' ? <DashWebsitePanel church={church} /> : null}
 
       {/* Giving and Practical care used to be cards of their own here. They are rows inside "Congregation
