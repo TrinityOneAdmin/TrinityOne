@@ -90,7 +90,24 @@
     return out.sort((a, b) => ((a.date || '') + (a.time || '')).localeCompare((b.date || '') + (b.time || '')));
   }
 
+  // THE WINDOW A MONTH-GRID CALENDAR MUST EXPAND. A grid you can page to any month must expand recurring
+  // occurrences for the MONTH IT IS SHOWING, not a fixed horizon from "today". DashCalendar expanded only 120
+  // days ahead, so a recurring series whose occurrences fell beyond that — e.g. an April weekly created in
+  // December, ~121 days out — never generated for the grid even when you navigated to April, while the member
+  // app (180 days) and one-off events (kept regardless, above) both showed it, and stewards made duplicates
+  // thinking it had failed. Returns { fromISO, days } covering the whole {y,m} month, to hand straight to
+  // expandEvents. The window is driven by the viewed month, so it is independent of the system clock. Pure.
+  function calMonthWindow(view) {
+    const now = new Date();
+    const y = (view && Number.isInteger(view.y)) ? view.y : now.getFullYear();
+    const m = (view && Number.isInteger(view.m)) ? view.m : now.getMonth();
+    const fromISO = y + '-' + String(m + 1).padStart(2, '0') + '-01';
+    const days = new Date(y, m + 1, 0).getDate() + 1;   // whole month; +1 so an occurrence on the last day is inside [from, to]
+    return { fromISO, days };
+  }
+
   window.expandEvents = expandEvents;
+  window.calMonthWindow = calMonthWindow;
   window.RECUR_DOW = DOW;
 
   // EVENT COVER FOCAL POINT + ZOOM — the pure render math, shared by every surface an event image shows on

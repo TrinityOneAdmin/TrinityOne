@@ -2067,8 +2067,6 @@ function DashCalendar() {
   });
   const dragRef = useSchR(null);                  // the chip being dragged: { id, from, shown, recurring }
   const [dragOverKey, setDragOverKey] = useSch(null);
-  // expand recurring meetings (the church's rhythm) into concrete dated occurrences so they populate the calendar
-  const events = window.expandEvents ? window.expandEvents(rawView, new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10), 120) : rawView;
   const rotas = window.useStewardRotas();
   const rosters = window.useStewardRosters();
   const teams = window.useStewardGroups().filter(g => g.kind === 'team');
@@ -2087,6 +2085,15 @@ function DashCalendar() {
   };
   const today = new Date();
   const [view, setView] = useSch({ y: today.getFullYear(), m: today.getMonth() });
+  // Expand recurring meetings (the church's rhythm) into concrete dated occurrences for the MONTH BEING SHOWN,
+  // so paging to any month — near or far, past or future — populates it. A fixed horizon from today (the old
+  // 120-day window) silently dropped any series whose occurrences fell beyond it: an April weekly created in
+  // December (~121 days out) never generated for the grid even when you navigated to April, while the member
+  // app (180 days) and one-off events (kept regardless by expandEvents) both showed it — so stewards made
+  // duplicates. The window now follows `view`, so it is clock-independent. See recur.jsx calMonthWindow.
+  const _calWin = window.calMonthWindow ? window.calMonthWindow(view)
+    : { fromISO: new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10), days: 120 };
+  const events = window.expandEvents ? window.expandEvents(rawView, _calWin.fromISO, _calWin.days) : rawView;
   const [pickedDay, setPickedDay] = useSch(null);
   const [adding, setAdding] = useSch(null);   // day string for new event, or '' for generic
   const [showBookings, setShowBookings] = useSch(true);   // room bookings layer on the calendar
