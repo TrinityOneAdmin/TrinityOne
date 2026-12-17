@@ -2214,7 +2214,7 @@ function StewSetupWizard({ church, onDone, onTab, onSettings, onInvite, onNewPos
           // The tour starts over the page this opens, not by sending them back to Overview (owner, 2026-11-19).
           ['globe', 'Relays & settings', 'Manage relays, video & audio in Settings.', () => { if (onSettings) onSettings('relays'); else if (onTab) onTab('settings'); if (onDone) onDone({ keepTab: true }); }],
           // OPTIONAL AND NEVER ON THE PATH: a church may have nothing to import. Same members gate as every other entry.
-          ...(stewCapState('members').allowed ? [['share', 'Import your existing data', 'Bring people across from ChurchSuite or a spreadsheet.', () => setImportOpen(true)]] : []),
+          ...(stewCapState('members').allowed ? [['download', 'Import your existing data', 'Bring people across from ChurchSuite or a spreadsheet.', () => setImportOpen(true)]] : []),
         ].map(([ic, t, d, act]) => (
           <button key={t} onClick={act} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 13px', borderRadius: 13, background: 'var(--surface-2)', border: '1px solid var(--line)', cursor: 'pointer', textAlign: 'left', width: '100%', fontFamily: 'var(--font-ui)' }}>
             <div style={{ width: 34, height: 34, borderRadius: 10, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--surface)', color: 'var(--clay-ink)' }}><Icon name={ic} size={17} color="currentColor" /></div>
