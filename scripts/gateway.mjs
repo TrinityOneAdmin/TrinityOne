@@ -7777,6 +7777,20 @@ async function fetchText(url) {
   }
   throw new Error('too many redirects');
 }
+function _parseOg(html, url) {
+  const meta = (name) => {
+    const re = new RegExp('<meta[^>]+(?:property|name)=["\x27]' + name + '["\x27][^>]+content=["\x27]([^"\x27]*)["\x27]', 'i');
+    const re2 = new RegExp('<meta[^>]+content=["\x27]([^"\x27]*)["\x27][^>]+(?:property|name)=["\x27]' + name + '["\x27]', 'i');
+    return decodeXml((html.match(re) || html.match(re2) || [])[1] || '');
+  };
+  const title = meta('og:title') || meta('twitter:title') || decodeXml((html.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1] || '');
+  const description = meta('og:description') || meta('twitter:description') || meta('description');
+  let image = meta('og:image') || meta('twitter:image');
+  if (image && !/^https?:\/\//i.test(image)) { try { image = new URL(image, url).href; } catch { image = ''; } }
+  const siteName = meta('og:site_name') || '';
+  if (!title && !description && !image) return { error: 'no_metadata', url };
+  return { title: title.slice(0, 300), description: description.slice(0, 500), image: image || '', siteName: siteName.slice(0, 100), url };
+}
 function _ytVideos(xml) {   // parse a YouTube RSS (channel OR playlist) into our video list
   const videos = [];
   for (const e of xml.split('<entry>').slice(1)) {
@@ -10041,6 +10055,37 @@ function serveStatic(req, res) {
       return;
     }
     res.writeHead(405, H); res.end('{"error":"method"}'); return;
+  }
+  // LINK PREVIEW — fetch og:title / og:description / og:image for a URL the member-app shows in chat.
+  // SSRF: assertPublicUrl rejects private IPs after DNS resolution. Response is JSON, cached 10 min.
+  if (route === '/link-preview' && req.method === 'GET') {
+    const q = new URL(req.url, 'http://x').searchParams;
+    const raw = q.get('url');
+    if (!raw) { res.writeHead(400, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end('{"error":"missing url"}'); return; }
+    const cacheKey = 'lp:' + raw;
+    const cached = feedCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < 600000) {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=600', 'Access-Control-Allow-Origin': '*' });
+      res.end(JSON.stringify(cached.data)); return;
+    }
+    (async () => {
+      try {
+        await assertPublicUrl(raw);
+        const html = await fetchText(raw);
+        const og = _parseOg(html, raw);
+        if (og.image) try { await assertPublicUrl(og.image); } catch { og.image = ''; }
+        feedCache.set(cacheKey, { ts: Date.now(), data: og });
+        if (feedCache.size > 500) boundCache(feedCache);
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=600', 'Access-Control-Allow-Origin': '*' });
+        res.end(JSON.stringify(og));
+      } catch (e) {
+        const err = { error: 'fetch_failed', url: raw };
+        feedCache.set(cacheKey, { ts: Date.now(), data: err });
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300', 'Access-Control-Allow-Origin': '*' });
+        res.end(JSON.stringify(err));
+      }
+    })();
+    return;
   }
   // audio (podcast) feed proxy
   // FEDERATION Phase 5 Tier 2 — self-hosted media blobs (Blossom-style, content-addressed).
