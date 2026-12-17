@@ -3297,6 +3297,19 @@ function DMThread({ peer, open, onClose, ctx, docked }) {
   const [dmReply, setDmReply] = useC(null);   // the message being answered, or null — mirrors group rooms
   const [dmEditing, setDmEditing] = useC(null);   // the OWN message being edited ({ id, text }) or null: the composer is then in edit mode
   const [dmMenuFor, setDmMenuFor] = useC(null);   // which message has its three-dots menu open — mirrors `menuFor` in ChatRoom
+  // LINK PREVIEWS ARE HIDDEN FROM A YOUNG PERSON (same reader derivation as ChatScreen: the engine's `assumeMinor`
+  // answer, or this member's own confirmed minor flag). Fails safe: if the engine errors we ASSUME a minor.
+  const [dmAssumeMinor, setDmAssumeMinor] = useC(false);
+  useCE(() => {
+    let live = true;
+    const np = ctx && ctx.church && ctx.church.npub, F = window.Fellowship;
+    if (!open || !np || !(F && F.assumeMinor)) return undefined;
+    Promise.resolve(F.assumeMinor(np))
+      .then(v => { if (live) setDmAssumeMinor(!!v); })
+      .catch(() => { if (live) setDmAssumeMinor(true); });
+    return () => { live = false; };
+  }, [open, ctx && ctx.church && ctx.church.npub, ctx && ctx.safeguard && ctx.safeguard.clearanceKnown, ctx && ctx.safeguard && ctx.safeguard.isMinor]);
+  const iAmMinor = !!(ctx && ctx.safeguard && ctx.safeguard.isMinor) || dmAssumeMinor;
   // TAP OFF TO CLOSE (owner 2026-10-15), same as the group room above and the console. The reactions picker
   // trigger is the bubble itself (data-dm-rx on the bubble AND the picker); the ⋯ menu lives in DMSwipe
   // (data-dm-menu on the dots button and the menu). Shared rule, local effect — see the note in ChatRoom.
@@ -3491,7 +3504,7 @@ function DMThread({ peer, open, onClose, ctx, docked }) {
                   This sibling was never reported — only the notice was — and fixing one of two is how half a
                   defect ships. */}
               <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, textWrap: 'pretty', wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>{TrinityLinkify.render(m.content)}</p>
-              {typeof TrinityLinkPreview !== 'undefined' ? <TrinityLinkPreview.Previews text={m.content} /> : null}
+              {typeof TrinityLinkPreview !== 'undefined' ? <TrinityLinkPreview.Previews text={m.content} hidden={iAmMinor} /> : null}
             </div>}
             {m.careOffer && !m.mine ? <CareOfferAccept offer={m.careOffer} ctx={ctx} /> : null}
             {/* THE STATE THE COMMIT CLAIMED AND DID NOT SHIP. c2aacf7 queued a failed private message and

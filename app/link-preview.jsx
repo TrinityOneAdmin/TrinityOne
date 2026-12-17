@@ -2,9 +2,10 @@
 // ONE GLOBAL NAME: `TrinityLinkPreview` (classic scripts share a global scope).
 // Loaded by index.html AFTER linkify.jsx (uses TrinityLinkify.split).
 //
-// Users (CLAUDE.md rule 2): [screens-chat.jsx] ChatBubble · DMThread bubble · ChatCardThoughts ·
-// verse-card comment · [screens-today.jsx] Care conversation bubble.
-// Deliberately NOT shown: steward console (own copies), childsafe rooms when group.linkPreviews === false.
+// Users (CLAUDE.md rule 2): [screens-chat.jsx] Bubble (group chat; hidden per-room via hidePreview) and
+// DMThread (hidden for a minor). Nothing else renders it: not the verse card, not ChatCardThoughts, not
+// screens-today.jsx.
+// Deliberately NOT shown: steward console (own copies), a minor's DMs, childsafe rooms unless group.linkPreviews === true.
 //
 // The phone fetches og:image directly on tap (tap-to-reveal). The gateway fetches title/description
 // (og:title, og:description) via /link-preview?url=<encoded> with SSRF protection.
