@@ -9408,12 +9408,17 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
           <button onClick={run} className="sk-btn sk-btn--clay" style={{ flex: 2, padding: 11 }}>Create {entries.length} account{entries.length === 1 ? '' : 's'}</button>
         </div>
       </React.Fragment> : null}
-      {stage === 'running' ? <React.Fragment>
-        <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Creating accounts… {progressLog.length} of {entries.length}</div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 240, overflowY: 'auto' }}>
-          {progressLog.map((p, i) => <div key={i} style={{ fontSize: 13, display: 'flex', gap: 8 }}><span>{p.ok ? '✓' : '✗'}</span><span style={{ flex: 1 }}>{p.current}</span>{!p.ok && p.reason ? <span style={{ color: 'var(--clay-ink)', fontSize: 12 }}>{p.reason}</span> : null}</div>)}
-        </div>
-      </React.Fragment> : null}
+      {stage === 'running' ? (() => {
+        // DETERMINATE PROGRESS, NOT A GROWING LIST: hundreds of names scrolling past is painful to watch.
+        // done = one onProgress push per account; total = the frozen entries list.
+        const total = entries.length, done = Math.min(progressLog.length, total);
+        return <React.Fragment>
+          <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Creating {done} of {total}…</div>
+          <div role="progressbar" aria-label="Creating accounts" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} style={{ height: 10, borderRadius: 999, background: 'var(--line)', overflow: 'hidden' }}>
+            <div style={{ height: '100%', width: (total ? (done / total * 100) : 0) + '%', background: 'var(--clay)', borderRadius: 999, transition: 'width .2s ease' }} />
+          </div>
+        </React.Fragment>;
+      })() : null}
       {stage === 'done' ? (() => {
         const ok = (results || []).filter(r => r.ok), failed = (results || []).filter(r => !r.ok);
         // THE CHILD MARK REACHED N OF M MACHINES (sim 2026-11-20 D3; owner-approved line, F7 — same rule and

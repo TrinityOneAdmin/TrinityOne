@@ -417,3 +417,35 @@ test('POINT OF USE (reprint): the original Print button still prints every slip 
   await press(tree, 'Print 2 slips');
   assert.ok(printed.length === 1 && printed[0].includes('QR<u#key-1>') && printed[0].includes('QR<u#key-2>'), 'Print must still include everyone (the click event must not be taken for a subset)');
 });
+
+// ── progress bar while accounts are made (owner device test 2026-12-16: a growing list is painful at hundreds) ──
+test('POINT OF USE (progress): while running, the modal draws a progressbar at done/total and NOT the growing name list; done screen keeps summary + Print', async () => {
+  let release; const gate = new Promise(r => { release = r; });
+  const steward = spy([]);
+  steward.createMemberAccounts = async (entries, opts) => {
+    for (let i = 0; i < 3; i++) opts.onProgress({ done: i + 1, total: entries.length, current: entries[i].name, ok: true, reason: '' });
+    await gate;   // hold the batch open part-way: 3 of 5 made
+    const rs = entries.map(e => ({ ok: true, attempted: true, name: e.name, pubkey: 'pk-' + e.mnemonic, isChild: false, mnemonic: e.mnemonic, reason: '' }));
+    return { results: rs, authed: true, childrenRefused: '' };
+  };
+  const { draw, load } = loadModal({ steward });
+  const { SetupAccountsModal } = await load; const p = props();
+  let tree = draw(SetupAccountsModal, p);
+  pickFile(tree, 'Full Name\nAlpha One\nBravo Two\nCharlie Three\nDelta Four\nEcho Five\n'); tree = draw(SetupAccountsModal, p);
+  press(tree, 'Continue with'); tree = draw(SetupAccountsModal, p);
+  const running = press(tree, 'Create');   // deliberately not awaited
+  await new Promise(r => setTimeout(r, 0));
+  tree = draw(SetupAccountsModal, p);
+  const bar = find(tree, n => n.props && n.props.role === 'progressbar');
+  assert.equal(bar.length, 1, 'no progressbar while running: ' + say(tree));
+  assert.equal(bar[0].props['aria-valuemax'], 5); assert.equal(bar[0].props['aria-valuenow'], 3);
+  const fill = bar[0].kids.find(k => k && k.props && k.props.style);
+  assert.equal(fill.props.style.width, '60%');
+  assert.ok(say(tree).includes('Creating 3 of 5'), say(tree));
+  assert.ok(!say(tree).includes('Alpha One') && !say(tree).includes('Charlie Three'), 'the running stage must not list the names as they are made: ' + say(tree));
+  release(); await running; await new Promise(r => setTimeout(r, 0));
+  tree = draw(SetupAccountsModal, p);
+  assert.equal(find(tree, n => n.props && n.props.role === 'progressbar').length, 0, 'bar gone on the done screen');
+  assert.ok(say(tree).includes('Alpha One') && say(tree).includes('Echo Five'), 'done summary lists everyone');
+  assert.equal(button(tree, 'Print 5 slips').length, 1);
+});
