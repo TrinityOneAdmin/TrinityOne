@@ -2194,6 +2194,7 @@ function StewSetupWizard({ church, onDone, onTab, onSettings, onInvite, onNewPos
   );
 
   return (
+    <React.Fragment>
     <WizShell step={step} title="You’re all set 🎉" sub="Your church is live. Hand members a joining code from “Invite code”, and post your first note any time."
       footer={<React.Fragment>
         {/* THE SUITE'S GUIDED PATH ENDS ON THE LAUNCHER, not here (owner, 2026-09-22): the launcher's two doors
@@ -2214,7 +2215,7 @@ function StewSetupWizard({ church, onDone, onTab, onSettings, onInvite, onNewPos
           // The tour starts over the page this opens, not by sending them back to Overview (owner, 2026-11-19).
           ['globe', 'Relays & settings', 'Manage relays, video & audio in Settings.', () => { if (onSettings) onSettings('relays'); else if (onTab) onTab('settings'); if (onDone) onDone({ keepTab: true }); }],
           // OPTIONAL AND NEVER ON THE PATH: a church may have nothing to import. Same members gate as every other entry.
-          ...(stewCapState('members').allowed ? [['download', 'Import your existing data', 'Bring people across from ChurchSuite or a spreadsheet.', () => setImportOpen(true)]] : []),
+          ...(stewCapState('members').allowed ? [['download', 'Import your existing data', 'Bring people across from your church software or a spreadsheet.', () => setImportOpen(true)]] : []),
         ].map(([ic, t, d, act]) => (
           <button key={t} onClick={act} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 13px', borderRadius: 13, background: 'var(--surface-2)', border: '1px solid var(--line)', cursor: 'pointer', textAlign: 'left', width: '100%', fontFamily: 'var(--font-ui)' }}>
             <div style={{ width: 34, height: 34, borderRadius: 10, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--surface)', color: 'var(--clay-ink)' }}><Icon name={ic} size={17} color="currentColor" /></div>
@@ -2223,8 +2224,12 @@ function StewSetupWizard({ church, onDone, onTab, onSettings, onInvite, onNewPos
           </button>
         ))}
       </div>
-      {importOpen ? <DataImportHost onClose={() => setImportOpen(false)} /> : null}
     </WizShell>
+    {/* A SIBLING OF WizShell, NOT ITS CHILD (owner test 2026-12-17: "a window inside a window"). WizShell's panel keeps
+        a transform from its lumenScale entrance, which makes it the containing block for CkModal's position:fixed
+        backdrop, so inside it the modal was clipped to the 520px card. Same trap as SkConfirm beside CkModal. */}
+    {importOpen ? <DataImportHost onClose={() => setImportOpen(false)} /> : null}
+    </React.Fragment>
   );
 }
 
@@ -9595,7 +9600,7 @@ function DashImportPage() {
   return (
     <Panel title="Bring your data in">
       <div style={{ fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.55, marginBottom: 12 }}>
-        Moving from ChurchSuite or other church software? Bring your people across from a spreadsheet, or connect ChurchSuite in the desktop app to read people, groups and events. You review everything — especially who is a child — before any account is made. This is separate from <b>Backup &amp; data</b>, which saves and restores TrinityOne’s own copy.
+        Moving from church management software? Bring your people across from a spreadsheet, or connect ChurchSuite in the desktop app to read people, groups and events. You review everything — especially who is a child — before any account is made. This is separate from <b>Backup &amp; data</b>, which saves and restores TrinityOne’s own copy.
       </div>
       <button onClick={() => setOpen(true)} className="sk-btn sk-btn--primary">Start an import</button>
       {open ? <DataImportHost onClose={() => setOpen(false)} /> : null}
@@ -9616,7 +9621,7 @@ function ImportOnboardingCard({ realCount }) {
   return (
     <Panel title="Bring your church in">
       <div style={{ fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.55, marginBottom: 12 }}>
-        Already on ChurchSuite or a spreadsheet? Bring your people across instead of typing them in. You review who is a child before any account is made.
+        Already using church management software, or a spreadsheet? Bring your people across instead of typing them in. You review who is a child before any account is made.
       </div>
       <button onClick={() => setOpen(true)} className="sk-btn sk-btn--primary">Import your people</button>
       {open ? <DataImportHost onClose={() => setOpen(false)} /> : null}
@@ -16149,7 +16154,7 @@ const SETTINGS_GROUPS = [
     // the console mirrors the public copies only in owner mode — a delegate's switch would flip nothing.
     { k: 'website', n: 'Your website', d: 'Your calendar on your own site', owner: true },
     { k: 'backup', n: 'Backup & data', d: 'Export, import and recovery' },
-    { k: 'import', n: 'Import', d: 'Bring people across from ChurchSuite or a spreadsheet' },   // NOT backup: that is TrinityOne's own copy
+    { k: 'import', n: 'Import', d: 'Bring people across from your church software or a spreadsheet' },   // NOT backup: that is TrinityOne's own copy
   ]],
   ['Congregation', [
     { k: 'features', n: 'Features', d: 'What members see' },

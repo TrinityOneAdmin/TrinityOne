@@ -122,3 +122,55 @@ test('SETTINGS LIST (point of use): the real DashSettings lists "Import" with me
   assert.equal(listed({ caps: undefined, acting: false }), true, 'owner sees the Import page in the list');
   assert.equal(listed({ caps: DENIED }), false, 'an under-capped delegate must not see it');
 });
+
+// ---- 2026-12-17 owner test findings: (a) the import modal drew as "a window inside a window" from the wizard,
+//      (b) generic surfaces hard-coded the one provider's name. ----
+const WIZ_PROPS = { church: { name: 'Grace' }, onDone() {}, onTab() {}, onSettings() {}, onInvite() {}, onNewPost() {} };
+const PICKER = 'Upload a spreadsheet (CSV)';
+
+test('WIZARD MODAL (point of use): the import flow is NOT drawn inside the wizard panel (a transformed panel clips a fixed modal)', () => {
+  const b = boot({ caps: ALLOWED, step: 6 });
+  const t1 = b.draw(b.mod.StewSetupWizard, WIZ_PROPS);
+  assert.ok(find(t1, n => (n.props || {})['data-stew-modal-panel'] !== undefined).length, 'harness must draw the wizard panel, or this test proves nothing');
+  press(t1, 'Import your existing data');
+  const t2 = b.draw(b.mod.StewSetupWizard, WIZ_PROPS);
+  assert.ok(MODAL(t2).length, 'the import flow must be on screen');
+  const panels = find(t2, n => (n.props || {})['data-stew-modal-panel'] !== undefined);
+  assert.ok(panels.length, 'wizard panel still drawn behind the modal');
+  for (const p of panels) assert.equal(reads(p).includes(PICKER), false, 'the import flow must not be a descendant of the wizard panel');
+  assert.ok(has(t2, 'Go to dashboard'), 'the wizard stays behind the modal');
+});
+
+test('OTHER DOORS: Import page and onboarding card mount the flow outside any wizard panel', () => {
+  const b = boot({ caps: ALLOWED, members: 0 });
+  let t = b.draw(b.mod.DashImportPage, {}); press(t, 'Start an import'); t = b.draw(b.mod.DashImportPage, {});
+  assert.ok(MODAL(t).length);
+  assert.equal(find(t, n => (n.props || {})['data-stew-modal-panel'] !== undefined).filter(p => reads(p).includes(PICKER)).length, 0);
+  let c = b.draw(b.mod.ImportOnboardingCard, { realCount: 0 }); press(c, 'Import your people'); c = b.draw(b.mod.ImportOnboardingCard, { realCount: 0 });
+  assert.ok(MODAL(c).length);
+  assert.equal(find(c, n => (n.props || {})['data-stew-modal-panel'] !== undefined).filter(p => reads(p).includes(PICKER)).length, 0);
+});
+
+test('COPY: generic import surfaces do not hard-code ChurchSuite; the provider picker still names it', () => {
+  const b = boot({ caps: ALLOWED, members: 0, step: 6 });
+  const w = reads(b.draw(b.mod.StewSetupWizard, WIZ_PROPS));
+  assert.match(w, /Import your existing data/);
+  assert.match(w, /your church software or a spreadsheet/);
+  assert.doesNotMatch(w, /ChurchSuite/, 'wizard row: ' + w);
+  const page = reads(b.draw(b.mod.DashImportPage, {}));
+  assert.match(page, /Moving from church management software\?/);
+  assert.equal((page.match(/ChurchSuite/g) || []).length, 1, 'the page names ChurchSuite once: ' + page);
+  assert.match(page, /connect ChurchSuite in the desktop app/);
+  const card = reads(b.draw(b.mod.ImportOnboardingCard, { realCount: 0 }));
+  assert.match(card, /Already using church management software, or a spreadsheet\?/);
+  assert.doesNotMatch(card, /ChurchSuite/, 'card: ' + card);
+  const settings = boot({ caps: undefined, acting: false });
+  const render = () => settings.draw(settings.mod.DashSettings, { initialSection: 'identity', onSectionConsumed() {} });
+  render();
+  const item = find(render(), n => n.type === 'button' && /(^| )set-item( |$)/.test(String((n.props || {}).className || ''))).map(n => reads(n)).find(s => s.startsWith('Import'));
+  assert.ok(item, 'settings list has the Import row');
+  assert.match(item, /your church software or a spreadsheet/);
+  assert.doesNotMatch(item, /ChurchSuite/, 'settings row: ' + item);
+  let pt = b.draw(b.mod.DashImportPage, {}); press(pt, 'Start an import'); pt = b.draw(b.mod.DashImportPage, {});
+  assert.match(reads(pt), /Connect ChurchSuite/, 'the real provider button must keep its name');
+});
