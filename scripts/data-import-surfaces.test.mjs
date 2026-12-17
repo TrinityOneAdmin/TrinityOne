@@ -28,7 +28,11 @@ function load({ bridge, extraWin = {} } = {}) {
     + '\n' + stmt(STEW, 'const DATA_IMPORT_SOURCES = [', 'DATA_IMPORT_SOURCES')
     + '\n' + fnBody(STEW, 'function dataImportHttp() {', 'dataImportHttp')
     + '\n' + fnBody(STEW, 'function DataImportModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated }) {', 'DataImportModal')
-    + '\n' + fnBody(STEW, 'function DashImportPage({ church, delegated }) {', 'DashImportPage');
+    + '\n' + stmt(STEW, 'const STEW_CAP_LABEL = {', 'STEW_CAP_LABEL')
+    + '\n' + fnBody(STEW, 'function stewCapState(cap) {', 'stewCapState')
+    + '\n' + fnBody(STEW, 'function StewCapBlocked({ cap, note }) {', 'StewCapBlocked')
+    + '\n' + fnBody(STEW, 'function DataImportHost({ onClose }) {', 'DataImportHost')
+    + '\n' + fnBody(STEW, 'function DashImportPage() {', 'DashImportPage');
   const tmp = join(tmpdir(), 'dataimport-' + process.pid + '-' + Math.random().toString(36).slice(2) + '.jsx');
   let js;
   try {
@@ -184,10 +188,10 @@ test('POINT OF USE: live people reach the EXISTING review modal, children pre-ti
 test('POINT OF USE: Settings -> Import renders a control that opens the modal', async () => {
   const { draw, load: l } = load({ bridge: bridgeFor([]), extraWin: { useStewardSafeguard: () => ({ minors: [] }), useStewardMembers: () => [{ pubkey: 'a', name: 'Ann' }] } });
   const { DashImportPage } = await l;
-  let t = draw(DashImportPage, { church: {}, delegated: false });
+  let t = draw(DashImportPage, {});
   assert.ok(say(t).includes('Backup & data') || say(t).includes('Backup &amp; data'), 'the page must say it is separate from Backup & data: ' + say(t));
   assert.equal(find(t, n => n.type === 'div' && n.props.title === 'Bring your data in').length, 0, 'modal closed at first');
-  press(t, 'Start an import'); t = draw(DashImportPage, { church: {}, delegated: false });
+  press(t, 'Start an import'); t = draw(DashImportPage, {});
   assert.ok(find(t, n => n.type === 'div' && n.props.title === 'Bring your data in').length, 'pressing the button must open DataImportModal');
   assert.ok(say(t).includes('Upload a spreadsheet (CSV)'));
 });

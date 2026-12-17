@@ -1653,6 +1653,7 @@ function WizShell({ step, title, sub, children, footer }) {
 // a localStorage flag (set on finish/skip) keeps it from reappearing.
 function StewSetupWizard({ church, onDone, onTab, onSettings, onInvite, onNewPost }) {
   const [step, setStep] = React.useState(0);
+  const [importOpen, setImportOpen] = React.useState(false);   // the optional "bring your data in" offer on the last screen
   const [name, setName] = React.useState(church.name || '');
   const [busy, setBusy] = React.useState(false);
   // THE NAME STEP'S WAIT IS NAMED. Continue on step 0 registers the church with its relays and publishes the
@@ -2212,6 +2213,8 @@ function StewSetupWizard({ church, onDone, onTab, onSettings, onInvite, onNewPos
           // first, which since 2026-09-09 is Church identity — not what these words promise.
           // The tour starts over the page this opens, not by sending them back to Overview (owner, 2026-11-19).
           ['globe', 'Relays & settings', 'Manage relays, video & audio in Settings.', () => { if (onSettings) onSettings('relays'); else if (onTab) onTab('settings'); if (onDone) onDone({ keepTab: true }); }],
+          // OPTIONAL AND NEVER ON THE PATH: a church may have nothing to import. Same members gate as every other entry.
+          ...(stewCapState('members').allowed ? [['share', 'Import your existing data', 'Bring people across from ChurchSuite or a spreadsheet.', () => setImportOpen(true)]] : []),
         ].map(([ic, t, d, act]) => (
           <button key={t} onClick={act} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 13px', borderRadius: 13, background: 'var(--surface-2)', border: '1px solid var(--line)', cursor: 'pointer', textAlign: 'left', width: '100%', fontFamily: 'var(--font-ui)' }}>
             <div style={{ width: 34, height: 34, borderRadius: 10, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--surface)', color: 'var(--clay-ink)' }}><Icon name={ic} size={17} color="currentColor" /></div>
@@ -2220,6 +2223,7 @@ function StewSetupWizard({ church, onDone, onTab, onSettings, onInvite, onNewPos
           </button>
         ))}
       </div>
+      {importOpen ? <DataImportHost onClose={() => setImportOpen(false)} /> : null}
     </WizShell>
   );
 }
@@ -4343,11 +4347,12 @@ function DashOverview({ onTab, onNewPost, onSettings, onResources }) {
     </Panel>
   );
 
+  const importCard = <ImportOnboardingCard realCount={realCount} />;
   const chatModal = chatGroup ? <GroupChatModal group={chatGroup} onClose={() => setChatGroup(null)} /> : null;
   if (narrow) {
     return (
       <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 16 }}>
-        {pendingBanner}{careReqBanner}{stewardReqBanner}{safeguardExpiryBanner}{bannerPair}{stat}{joinPanel}{groupsPanel}{activityPanel}
+        {pendingBanner}{careReqBanner}{stewardReqBanner}{safeguardExpiryBanner}{bannerPair}{importCard}{stat}{joinPanel}{groupsPanel}{activityPanel}
         {chatModal}
       </div>
     );
@@ -4356,7 +4361,7 @@ function DashOverview({ onTab, onNewPost, onSettings, onResources }) {
     // the Suite's window: the desktop stat row, then one column of content-sized cards — see `stacked`
     return (
       <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 18 }}>
-        {pendingBanner}{careReqBanner}{stewardReqBanner}{safeguardExpiryBanner}{bannerPair}{stat}{groupsPanel}{joinPanel}{activityPanel}
+        {pendingBanner}{careReqBanner}{stewardReqBanner}{safeguardExpiryBanner}{bannerPair}{importCard}{stat}{groupsPanel}{joinPanel}{activityPanel}
         {chatModal}
       </div>
     );
@@ -4368,6 +4373,7 @@ function DashOverview({ onTab, onNewPost, onSettings, onResources }) {
       {stewardReqBanner}
       {safeguardExpiryBanner}
       {bannerPair}
+      {importCard}
       {stat}
       <div style={{ display: 'grid', gridTemplateColumns: '1.45fr 1fr', gap: 18, flex: 1, minHeight: 0 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18, minHeight: 0 }}>{groupsPanel}</div>
@@ -9564,21 +9570,56 @@ function DataImportModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated }
 }
 window.DataImportModal = DataImportModal;
 
-// Settings → Import: the page that opens DataImportModal. NOT "Backup & data" (that is TrinityOne's own export/restore).
-// Callers (rule 2): DashSettings, page key 'import'.
-function DashImportPage({ church, delegated }) {
-  const [open, setOpen] = React.useState(false);
+// THE ONE DOOR TO THE IMPORT FLOW. Every entry (Settings -> Import, the Overview onboarding card, the setup wizard's
+// offer) opens DataImportModal THROUGH THIS, so the members-capability gate lives in exactly one place: the flow can
+// mint adult accounts (SetupAccountsModal), and the relay accepts those admissions from ANY rostered steward -- it
+// does not enforce the members cap, the limit is UI-only. A delegate without Members therefore gets nothing here,
+// whichever door they came through. Callers (rule 2): DashImportPage, ImportOnboardingCard, StewSetupWizard.
+function DataImportHost({ onClose }) {
+  const church = window.useStewardChurch ? window.useStewardChurch() : {};
   const sg = window.useStewardSafeguard ? window.useStewardSafeguard() : { minors: [], approved: [], nophoto: [] };
   const members = window.useStewardMembers ? window.useStewardMembers() : [];
   const nameByPub = {}; members.forEach(m => { if (m.name) nameByPub[m.pubkey] = m.name; });
   const kidPhotosAllowed = !!(church && church.features && church.features.childPhotos === true);
+  const delegated = !!(window.Steward && window.Steward.isDelegated && window.Steward.isDelegated());
+  if (!stewCapState('members').allowed) return null;
+  return <DataImportModal onClose={onClose} sg={sg} kidPhotosAllowed={kidPhotosAllowed} nameByPub={nameByPub} delegated={delegated} />;
+}
+
+// Settings → Import: the page that opens the import flow. NOT "Backup & data" (that is TrinityOne's own export/restore).
+// Callers (rule 2): DashSettings, page key 'import'. The page is also hidden from the list for an under-capped
+// delegate (settingsPageCapOk); this body refuses too, so a deep link cannot get past the list.
+function DashImportPage() {
+  const [open, setOpen] = React.useState(false);
+  if (!stewCapState('members').allowed) return <StewCapBlocked cap='members' />;
   return (
     <Panel title="Bring your data in">
       <div style={{ fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.55, marginBottom: 12 }}>
         Moving from ChurchSuite or other church software? Bring your people across from a spreadsheet, or connect ChurchSuite in the desktop app to read people, groups and events. You review everything — especially who is a child — before any account is made. This is separate from <b>Backup &amp; data</b>, which saves and restores TrinityOne’s own copy.
       </div>
       <button onClick={() => setOpen(true)} className="sk-btn sk-btn--primary">Start an import</button>
-      {open ? <DataImportModal onClose={() => setOpen(false)} sg={sg} kidPhotosAllowed={kidPhotosAllowed} nameByPub={nameByPub} delegated={!!delegated} /> : null}
+      {open ? <DataImportHost onClose={() => setOpen(false)} /> : null}
+    </Panel>
+  );
+}
+
+// Settings pages that need a capability to be listed at all. Pure, so the list filter and the test share it.
+// Callers (rule 2): DashSettings' `groups` filter.
+function settingsPageCapOk(p) { return p.k !== 'import' || stewCapState('members').allowed; }
+
+// Overview onboarding card: "Bring your church in". Shown ONLY to a steward holding Members AND while the church has
+// no real members (realCount === 0, DashOverview's own Members tile signal; null = still reading, so hidden). It
+// recedes by itself once anyone has joined. Callers (rule 2): DashOverview only.
+function ImportOnboardingCard({ realCount }) {
+  const [open, setOpen] = React.useState(false);
+  if (realCount !== 0 || !stewCapState('members').allowed) return null;
+  return (
+    <Panel title="Bring your church in">
+      <div style={{ fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.55, marginBottom: 12 }}>
+        Already on ChurchSuite or a spreadsheet? Bring your people across instead of typing them in. You review who is a child before any account is made.
+      </div>
+      <button onClick={() => setOpen(true)} className="sk-btn sk-btn--primary">Import your people</button>
+      {open ? <DataImportHost onClose={() => setOpen(false)} /> : null}
     </Panel>
   );
 }
@@ -16306,7 +16347,7 @@ function DashSettings({ onTab, initialSection, initialIntent, onSectionConsumed,
   // one present in it always has a body.
   const groups = React.useMemo(() => SETTINGS_GROUPS
     .map(([g, items], gi) => [g, (gi === 0 && stewNetView(church)) ? [...items, NETWORK_WORDS_PAGE] : items])   // the network's own words page: network view only
-    .map(([g, items]) => [g, items.filter(p => (delegated ? !p.owner : !p.delegate) && (p.k !== 'network' || window.NETWORKS_ENABLED === true) && !(stewNetView(church) && !NETWORK_SETTINGS_PAGES.has(p.k)))])   // NETWORKS SWITCH: the Network page; NETWORK VIEW shows only NETWORK_SETTINGS_PAGES
+    .map(([g, items]) => [g, items.filter(p => (delegated ? !p.owner : !p.delegate) && settingsPageCapOk(p) && (p.k !== 'network' || window.NETWORKS_ENABLED === true) && !(stewNetView(church) && !NETWORK_SETTINGS_PAGES.has(p.k)))])   // NETWORKS SWITCH: the Network page; NETWORK VIEW shows only NETWORK_SETTINGS_PAGES
     .filter(([, items]) => items.length), [delegated, stewNetView(church)]);   // B2a: the view is a dependency (church <-> network on one mounted page)
   const pages = groups.reduce((a, [, items]) => a.concat(items), []);
   // ON A PHONE THE LIST IS THE FIRST SCREEN and a page opens on tap, so nothing is open to begin with. In a
@@ -16643,7 +16684,7 @@ function DashSettings({ onTab, initialSection, initialIntent, onSectionConsumed,
 
       {open === 'media' ? <DashMediaPanel church={church} /> : null}
       {open === 'backup' ? <DashBackup /> : null}
-      {open === 'import' ? <DashImportPage church={church} delegated={delegated} /> : null}
+      {open === 'import' ? <DashImportPage /> : null}
       {open === 'website' ? <DashWebsitePanel church={church} /> : null}
 
       {/* Giving and Practical care used to be cards of their own here. They are rows inside "Congregation
