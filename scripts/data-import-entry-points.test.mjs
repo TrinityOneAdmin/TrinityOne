@@ -221,3 +221,17 @@ test('PLANNING CENTER (point of use): after Connect the scope step offers People
   assert.match(reads(t), /People/);
   assert.doesNotMatch(reads(t), /Groups|Events/, 'no Groups/Events offered for PCO: ' + reads(t));
 });
+
+// ---- the connector libs must actually be LOADED by every console page that carries the import modal.
+// (HTML, so text-matching is allowed here.) Without the tags window.ChurchSuiteImport / PlanningCenterImport are
+// undefined and the live connectors are dead in the real console, while every unit test still passes.
+for (const page of ['steward.html', 'finance.html']) {
+  test('LOAD GUARD: ' + page + ' loads both connector libs (churchsuite.jsx and planningcenter.jsx) as babel scripts', () => {
+    const html = readFileSync(new URL('../' + page, import.meta.url), 'utf8');
+    assert.ok(html.includes('app/stew-dashboard.jsx'), page + ' must still carry the import modal, or this guard is stale');
+    for (const lib of ['churchsuite', 'planningcenter']) {
+      const tags = html.split('\n').filter(l => /^\s*<script type="text\/babel" src="app\/(?:churchsuite|planningcenter)\.jsx"><\/script>/.test(l) && l.includes('app/' + lib + '.jsx'));
+      assert.equal(tags.length, 1, page + ' must load app/' + lib + '.jsx exactly once');
+    }
+  });
+}
