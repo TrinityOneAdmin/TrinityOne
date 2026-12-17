@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadScreen } from './render-jsx-screen.mjs';
-import { miniReact, button, reads } from './render-jsx-screen.mjs';
+import { miniReact, find, button, reads } from './render-jsx-screen.mjs';
 
 // The flow is open iff its first screen (the source picker) is on screen.
 const MODAL = (t) => (reads(t).includes('Upload a spreadsheet (CSV)') ? [1] : []);
@@ -23,7 +23,7 @@ function boot({ caps, acting = !!caps, members = 0, step } = {}) {
       isDelegated: () => acting, npub: 'npub1x', exportMnemonic: () => '', hasPinLock: () => true, needsPin: false,
       relayAuthed: () => true, packagedOrigin: () => false,
     },
-    addEventListener() {}, removeEventListener() {}, innerWidth: 1200, localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; }, innerWidth: 1200, localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     useStewardChurch: () => ({ name: 'Grace', features: {} }), useStewardSafeguard: () => ({ minors: [], approved: [], nophoto: [] }),
     useStewardMembers: () => Array.from({ length: members }, (_, i) => ({ pubkey: 'p' + i, name: 'M' + i })), useStewardGroups: () => [], useStewardRelays: () => [], useStewardStats: () => ({}),
     useStewardActivity: () => [], useStewardRosters: () => [], useStewardAdmitted: () => [], useStewardBlocked: () => [],
@@ -31,7 +31,7 @@ function boot({ caps, acting = !!caps, members = 0, step } = {}) {
   };
   const Panel = ({ title, children }) => R.createElement('section', { title }, children);
   const mod = loadScreen('app/stew-dashboard.jsx',
-    ['DashImportPage', 'ImportOnboardingCard', 'DashOverview', 'StewSetupWizard', 'settingsPageCapOk', 'DataImportHost'], {
+    ['DashImportPage', 'ImportOnboardingCard', 'DashOverview', 'StewSetupWizard', 'settingsPageCapOk', 'DataImportHost', 'DashSettings'], {
       React, window: win, location: { hostname: 'app.trinityone.church', host: 'app.trinityone.church', protocol: 'https:' },
       localStorage: win.localStorage, document: { addEventListener() {}, removeEventListener() {} }, navigator: { userAgent: '' },
       setTimeout, clearTimeout, console, fetch: async () => ({ ok: false, json: async () => ({}) }),
@@ -40,6 +40,9 @@ function boot({ caps, acting = !!caps, members = 0, step } = {}) {
       churchMarkDataUrl: async () => '', FileReader: class {}, SkQR: () => null, SkPill: () => null, SK_TINT: new Proxy({}, { get: () => ({ bg: '#fff', fg: '#000', bd: '#ccc' }) }),
       WizMeetings: () => null, _wizMeetingId: () => 'e', useStewDialog: () => ({ current: null }), useStewModalOpen: () => {},
       useStewNarrow: () => false,
+      Halo: () => null, SkBadge: () => null, SkKey: () => null, DashMealsPanel: () => null, DashMannaPanel: () => null, StewVersion: () => null,
+      NetworkAnnounceComposer: () => null, DismissibleNote: (p) => p.children, ConsoleChrome: (p) => p.children, StewHelpButton: () => null,
+      StewHelpLink: () => null, churchHandle: () => 'grace', setInterval, clearInterval, CustomEvent: class { constructor(t, i) { this.type = t; this.detail = i && i.detail; } },
       StatCard: ({ label }) => R.createElement('div', { 'data-stat': label }), GroupChatModal: () => null,
     });
   return { draw, mod, win };
@@ -106,4 +109,16 @@ test('WIZARD: the last screen offers the import, it opens the flow, it never blo
   assert.ok(MODAL(t2).length, 'the offer must open DataImportModal');
   assert.ok(has(t2, 'Go to dashboard'));
   assert.equal(has(last({ caps: DENIED }).tree, 'Import your existing data'), false, 'no offer without the members cap');
+});
+
+test('SETTINGS LIST (point of use): the real DashSettings lists "Import" with members and omits it for an under-capped delegate', () => {
+  const listed = (cfg) => {
+    const b = boot(cfg);
+    const render = () => b.draw(b.mod.DashSettings, { initialSection: 'identity', onSectionConsumed() {} });
+    render();
+    return find(render(), n => n.type === 'button' && /(^| )set-item( |$)/.test(String((n.props || {}).className || '')))
+      .some(n => reads(n).startsWith('Import'));
+  };
+  assert.equal(listed({ caps: undefined, acting: false }), true, 'owner sees the Import page in the list');
+  assert.equal(listed({ caps: DENIED }), false, 'an under-capped delegate must not see it');
 });
