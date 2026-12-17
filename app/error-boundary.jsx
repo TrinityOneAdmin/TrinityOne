@@ -59,7 +59,7 @@ class TrinityErrorBoundary extends React.Component {
           <button style={btn} onClick={() => { try { location.reload(); } catch (e) {} }}>Reload</button>
           <button style={quiet} onClick={() => this.setState({ err: null })}>Try this screen again</button>
           <p style={{ fontSize: 12, color: '#8A8078', lineHeight: 1.5, margin: '16px 0 0' }}>
-            If it keeps happening, tell whoever set up your church — the details have been noted on this phone.
+            If it keeps happening, tell whoever set up your church — the details have been noted on this device.
           </p>
         </div>
       </div>

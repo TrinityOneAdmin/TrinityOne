@@ -9,6 +9,13 @@ const { useState: useId, useEffect: useIdE } = React;
 // the 350ms delay waits out the iOS keyboard-open animation before scrolling. Pilot report, small iPhone, 2026-11.
 const scrollFocusCenter = e => { const t = e.target; setTimeout(() => { try { t.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch {} }, 350); };
 
+function BusyLine({ text, center }) {
+  return <div style={{ display: 'flex', alignItems: 'center', justifyContent: center ? 'center' : 'flex-start', gap: 8, fontSize: 13.5, color: 'var(--ink-2)', fontWeight: 600, margin: '10px 0' }}>
+    <div style={{ width: 16, height: 16, borderRadius: 999, border: '2px solid var(--clay-soft)', borderTopColor: 'var(--clay)', animation: 'trinitySpin .8s linear infinite', flexShrink: 0 }} />
+    {text}
+  </div>;
+}
+
 // ════════ First-run identity moment ════════
 // `initialRestore` opens straight into the restore route, so the SAME flow can be reached from settings rather
 // than existing only inside first-run onboarding. AUDIT-2026-07-30 U1: "Skip setup for now" writes
@@ -199,7 +206,7 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
   // action they actually wanted was the least visible thing on screen. Ask instead of assuming.
   const [intro, setIntro] = useId(true);
   // How they are coming back: pick a route, then type words or run a phone-to-phone transfer.
-  const [rMode, setRMode] = useId('choose');       // choose | words | xfer
+  const [rMode, setRMode] = useId('choose');       // choose | words | xfer | phonescan (a browser signs in by scanning)
   const [xfer, setXfer] = useId(null);             // { qr } this phone is showing (a throwaway PUBLIC key)
   const [xferStage, setXferStage] = useId('show'); // show (our QR) | scan (their reply) | check (compare codes) | busy
   const [xferSeen, setXferSeen] = useId(null);     // { sas, npub } decrypted from their reply, NOT yet adopted
@@ -259,6 +266,52 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
   const leaveTransfer = (mode) => {
     try { window.TrinityIdentity.endTransfer(); } catch (e) {}   // drop the throwaway key, don't just hide the screen
     setXfer(null); setXferStage('show'); setXferSeen(null); setRErr(''); setRMode(mode || 'choose');
+  };
+  // ── Sign in a BROWSER with the phone: this screen shows a QR of a throwaway key + a relay; the phone seals the
+  // account's words to it and sends them through the relay as an ephemeral event. The same check code as the
+  // phone-to-phone route is shown on both screens, and nothing is adopted until the member says they match.
+  const [bLink, setBLink] = useId(null);            // { pub, relay, qr } this screen is showing
+  const [bStage, setBStage] = useId('show');       // show | check | busy | failed
+  const [bSeen, setBSeen] = useId(null);           // { sas, mnemonic } received, NOT yet adopted
+  const pickLinkRelay = () => {
+    const F = window.Fellowship || {};
+    let c = [];
+    try { c = [].concat(typeof F.churchRelays === 'function' ? F.churchRelays() : [], F.relays || [], F.CANONICAL_RELAYS || []); } catch (e) {}
+    const u = c.find(x => typeof x === 'string' && /^wss?:\/\//i.test(x));
+    return u || '';
+  };
+  const startBrowserLink = () => {
+    setRErr(''); rTypedWords.current = false; setBSeen(null);
+    const relay = pickLinkRelay();
+    if (!relay) { setRErr('No relay is available to carry this sign-in. Use your 12 words instead.'); setRMode('choose'); return; }
+    try { setBLink(window.TrinityIdentity.beginBrowserLink(relay)); setBStage('show'); setRMode('phonescan'); }
+    catch (e) { setRErr('This browser couldn’t start a sign-in. Use your 12 words instead.'); setRMode('choose'); }
+  };
+  const leaveBrowserLink = (mode) => {
+    try { window.TrinityIdentity.endBrowserLink(); } catch (e) {}
+    setBLink(null); setBSeen(null); setBStage('show'); setRErr(''); setRMode(mode || 'choose');
+  };
+  // Wait for the phone while the QR is up. A timeout mints a fresh key and QR (the old one is dead); any other
+  // failure stops and says so, so an unreachable relay cannot spin forever.
+  useIdE(() => {
+    if (rMode !== 'phonescan' || !bLink || bStage !== 'show') return undefined;
+    let live = true;
+    window.TrinityIdentity.awaitBrowserLink(bLink.relay, bLink.pub, 60000).then(
+      (got) => { if (live) { setBSeen(got); setBStage('check'); } },
+      (e) => { if (!live) return; if (/timed out/.test((e && e.message) || '')) startBrowserLink(); else { setRErr((e && e.message) || 'Couldn’t reach the relay.'); setBStage('failed'); } });
+    return () => { live = false; };
+  }, [rMode, bLink && bLink.pub, bStage]);
+  const rejectBrowserLink = () => {
+    startBrowserLink();   // a brand-new throwaway key and QR — never re-show a spent one
+    setRErr('Stopped — nothing was signed in. This is a fresh code: try again with your own phone in front of you, and if the codes still differ, tell a steward.');
+  };
+  const confirmBrowserLink = async () => {
+    setBStage('busy'); setRErr('');
+    try { await window.TrinityIdentity.confirmBrowserLink((bSeen || {}).mnemonic, (bSeen || {}).backedUp, (bSeen || {}).name, (bSeen || {}).avatar); }
+    catch (e) { startBrowserLink(); setRErr((e && e.message) || 'Couldn’t finish — here is a fresh code, please try again.'); return; }
+    // finishRestore sets 'Finding your church…' itself; until then the busy screen falls back to 'Signing you in…'.
+    try { await finishRestore({ churchPub: (bSeen || {}).churchPub || null }); }
+    catch (e) { setBStage('failed'); setRBusy(''); setRErr('You’re signed in, but we couldn’t finish looking for your church. Go back and use your church’s invite link or QR code.'); }
   };
   // Scanning the old phone's reply DECRYPTS but does not adopt — it hands back the check code and the account
   // it opened, and we stop there. The previous version became that account the instant a payload decrypted, so
@@ -444,6 +497,7 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
       // unlocks the member's own documents. Cheap, and it costs nothing when the first pass already worked.
       found = F && F.recoverIdentityRetry ? await F.recoverIdentityRetry(2, 1500) : await F.recoverIdentity(7000);
     } catch (e) { found = { churches: [], name: '' }; }
+    if (opts && opts.churchPub && !found.churches.includes(opts.churchPub)) found.churches.unshift(opts.churchPub);
     // saveIdentity IS NOT IN SCOPE HERE. It is a local inside a component in app.jsx; this file only receives
     // { open, identity, onSave, onSkip }. So this line threw ReferenceError on every restore that recovered a
     // NAME — and the empty catch below swallowed it, taking the church list and the onboarded flag with it.
@@ -596,6 +650,10 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
               church with a duplicate entry on the roster, while at a church rollout almost everyone is new.
               So ask plainly and say what each choice leads to, rather than steering. */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) ? <button onClick={() => { setRestoring(true); setRErr(''); startBrowserLink(); }} style={introChoice}>
+            <div style={introChoiceTitle}>Sign in with my phone</div>
+            <div style={introChoiceSub}>Scan a code with your phone — one scan, nothing to type</div>
+          </button> : null}
           <button onClick={() => setIntro(false)} style={introChoice}>
             <div style={introChoiceTitle}>I’m new here</div>
             <div style={introChoiceSub}>Set up an account and follow your church</div>
@@ -659,7 +717,7 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
               <button onClick={tryChurchName} disabled={!cname.trim() || !!rBusy} style={{ padding: '10px 16px', borderRadius: 12, border: 'none', cursor: (!cname.trim() || rBusy) ? 'not-allowed' : 'pointer', background: 'var(--clay)', color: 'var(--on-clay)', fontFamily: 'var(--font-ui)', fontSize: 14.5, fontWeight: 700, opacity: (!cname.trim() || rBusy) ? .5 : 1 }}>Find</button>
             </div>
             {rErr ? <div style={{ fontSize: 13, color: 'var(--clay-ink)', fontWeight: 700, marginTop: 9, lineHeight: 1.45 }}>{rErr}</div> : null}
-            {rBusy ? <div style={{ fontSize: 13, color: 'var(--ink-2)', fontWeight: 600, marginTop: 9 }}>{rBusy}</div> : null}
+            {rBusy ? <BusyLine text={rBusy} /> : null}
           </div>
         </div>
       </div>
@@ -692,9 +750,13 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
             <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--ink)' }}>I have my backup file</div>
             <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-3)', marginTop: 3, lineHeight: 1.45 }}>Brings back everything — your account, your church and your notes</div>
           </button>
+          <button onClick={startBrowserLink} style={{ width: '100%', textAlign: 'left', padding: '15px 17px', borderRadius: 16, border: '1px solid var(--line)', cursor: 'pointer', background: 'var(--surface)', marginBottom: 10, fontFamily: 'var(--font-ui)', boxShadow: 'var(--shadow)' }}>
+            <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--ink)' }}>Sign in with my phone</div>
+            <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-3)', marginTop: 3, lineHeight: 1.45 }}>Scan a code with your phone — one scan, nothing to type</div>
+          </button>
           <button onClick={() => setRMode('words')} style={{ width: '100%', textAlign: 'left', padding: '15px 17px', borderRadius: 16, border: '1px solid var(--line)', cursor: 'pointer', background: 'var(--surface)', marginBottom: 10, fontFamily: 'var(--font-ui)', boxShadow: 'var(--shadow)' }}>
             <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--ink)' }}>I have my 12 words</div>
-            <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-3)', marginTop: 3, lineHeight: 1.45 }}>Brings back your account and your church — not your notes</div>
+            <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink-3)', marginTop: 3, lineHeight: 1.45 }}>Brings back your account and your church — and your notes</div>
           </button>
           <button onClick={startTransfer} style={{ width: '100%', textAlign: 'left', padding: '15px 17px', borderRadius: 16, border: '1px solid var(--line)', cursor: 'pointer', background: 'var(--surface)', marginBottom: 10, fontFamily: 'var(--font-ui)', boxShadow: 'var(--shadow)' }}>
             <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--ink)' }}>I still have my old phone</div>
@@ -785,7 +847,7 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
             </div>
           ) : null}
           {rErr ? <div style={{ fontSize: 13.5, color: 'var(--clay-ink)', fontWeight: 700, lineHeight: 1.5, marginTop: 14, padding: '11px 13px', borderRadius: 12, background: 'color-mix(in oklab, var(--clay) 9%, var(--surface))', border: '1px solid color-mix(in oklab, var(--clay) 32%, transparent)' }}>{rErr}</div> : null}
-          {rBusy ? <div style={{ fontSize: 13.5, color: 'var(--ink-2)', fontWeight: 700, marginTop: 14, textAlign: 'center' }}>{rBusy}</div> : null}
+          {rBusy ? <BusyLine text={rBusy} center /> : null}
         </div>
       </div>
       <div style={{ flexShrink: 0, padding: '10px 22px 26px', borderTop: '1px solid var(--line)', background: 'var(--paper)' }}>
@@ -813,7 +875,7 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
             On the other phone, open the code they were shown when they set this up. Point this camera at it.
           </p>
           {rErr ? <div style={{ fontSize: 13.5, color: 'var(--clay-ink)', fontWeight: 600, textAlign: 'center', margin: '0 0 12px' }}>{rErr}</div> : null}
-          {rBusy ? <div style={{ fontSize: 14, color: 'var(--ink-2)', textAlign: 'center', margin: '10px 0' }}>{rBusy}</div>
+          {rBusy ? <BusyLine text={rBusy} center />
             : <QRScanner key={scanNonce} onResult={doScanSignIn} onCancel={() => { setRErr(''); setRMode('choose'); }}
                 prompt="Point at the code on the other phone"
                 onManual={doScanSignIn} manualPrompt="Or paste the link they sent you" />}
@@ -840,7 +902,7 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
             style={{ width: '100%', padding: 11, borderRadius: 13, border: '1px solid var(--line)', background: 'var(--surface)', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontSize: 14, fontWeight: 700, color: 'var(--ink)', marginBottom: 6 }}>Copy it instead</button>
           <button onClick={async () => { const reseatCode = 'trinityone-reseat:' + myNpub; const who = name ? name.trim() : ''; const where = cname ? cname.trim() : ''; const label = (who || where) ? (who || 'A member') + (where ? ' from ' + where : '') : ''; const shareTitle = label ? 'Reconnect ' + who + ' — TrinityOne' : 'TrinityOne reconnect code'; const shareText = (label ? label + ' needs to reconnect to TrinityOne.\n\n' : '') + 'Reseat code:\n' + reseatCode; const Cap = window.Capacitor, P = Cap && Cap.Plugins; try { if (P && P.Share && Cap.isNativePlatform && Cap.isNativePlatform()) { await P.Share.share({ title: shareTitle, text: shareText }); return; } if (navigator.share) { await navigator.share({ title: shareTitle, text: shareText }); return; } } catch (e) { if (e && e.name === 'AbortError') return; } try { if (navigator.clipboard) await navigator.clipboard.writeText(shareText); } catch (e) {} setRBusy('Copied — send it to your steward'); setTimeout(() => setRBusy(''), 2500); }}
             style={{ width: '100%', padding: 11, borderRadius: 13, border: 'none', background: 'var(--clay)', color: 'var(--on-clay)', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontSize: 14, fontWeight: 700, marginBottom: 6 }}>Send to a steward</button>
-          {rBusy ? <div style={{ fontSize: 13, color: 'var(--ink-2)', fontWeight: 600, marginTop: 4, marginBottom: 8, textAlign: 'center' }}>{rBusy}</div> : null}
+          {rBusy ? <BusyLine text={rBusy} center /> : null}
           <div style={{ fontSize: 13, lineHeight: 1.55, color: 'var(--ink-3)', border: '1px solid var(--line)', borderRadius: 14, padding: '12px 14px', background: 'var(--surface)', marginTop: 8 }}>
             {/* Say exactly what comes back and no more. "your groups" used to be printed flat, and it was not
                 true of invite-only groups: those carry a list of keys on the group itself, and a re-seat does
@@ -863,6 +925,63 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
       </div>
     </div>
   );
+  // ── Browser sign-in. THIS screen shows a throwaway public key + relay as a QR; the member's phone (You → My
+  // devices → Connect another device) seals the account's words to it. The secret is never on screen, so the QR is
+  // safe to show in a room. The check code appears only once the sealed hand-off has actually arrived.
+  if (restoring && rMode === 'phonescan') return (
+    <div {...DLG} style={{ position: 'absolute', inset: 0, zIndex: 71, background: 'var(--paper)', display: 'flex', flexDirection: 'column', animation: 'trinityFade .3s ease both' }}>
+      <div className="no-scrollbar" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '48px 22px 18px', display: 'flex', alignItems: 'center' }}>
+        <div style={{ maxWidth: 440, margin: '0 auto', width: '100%' }}>
+          <h1 style={{ textAlign: 'center', fontFamily: 'var(--font-display)', fontSize: 23, fontWeight: 700, margin: '0 0 8px', letterSpacing: '-.4px' }}>
+            {bStage === 'check' ? 'One last check' : 'Sign in with your phone'}
+          </h1>
+          {bStage === 'check' ? (<React.Fragment>
+            <p style={{ textAlign: 'center', fontSize: 14.5, lineHeight: 1.55, color: 'var(--ink-2)', margin: '0 auto 14px', maxWidth: 380, fontFamily: 'var(--font-read)', textWrap: 'pretty' }}>
+              Your phone is showing a check code. Does it match this one?
+            </p>
+            <div style={{ textAlign: 'center', border: '1px solid var(--line)', borderRadius: 16, background: 'var(--surface)', padding: '16px 14px', marginBottom: 12 }}>
+              <div style={{ fontSize: 12.5, color: 'var(--ink-3)', fontWeight: 700, letterSpacing: '.5px' }}>CHECK CODE</div>
+              <div style={{ fontFamily: 'var(--mono)', fontSize: 27, fontWeight: 700, letterSpacing: '3px', color: 'var(--ink)', margin: '4px 0 2px' }}>{(bSeen || {}).sas || ''}</div>
+            </div>
+            <div style={{ fontSize: 13, lineHeight: 1.55, color: 'var(--ink-3)', border: '1px solid var(--line)', borderRadius: 14, padding: '12px 14px', background: 'var(--surface)' }}>
+              If the two codes are different, tap <b>They’re different</b>. Nothing has been signed in yet, and it means the code was read by another phone — not yours.
+            </div>
+          </React.Fragment>) : bStage === 'busy' ? (
+            <div role="status" aria-live="polite" style={{ textAlign: 'center', margin: '28px 0' }}>
+              <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true" style={{ display: 'block', margin: '0 auto 14px' }}>
+                <circle cx="20" cy="20" r="16" fill="none" stroke="var(--line)" strokeWidth="4" />
+                <path d="M20 4 a16 16 0 0 1 16 16" fill="none" stroke="var(--clay)" strokeWidth="4" strokeLinecap="round">
+                  <animateTransform attributeName="transform" type="rotate" from="0 20 20" to="360 20 20" dur="0.9s" repeatCount="indefinite" />
+                </path>
+              </svg>
+              <p style={{ fontSize: 16, color: 'var(--ink-2)', fontWeight: 700, margin: 0 }}>{rBusy || 'Signing you in…'}</p>
+              <p style={{ fontSize: 13, color: 'var(--ink-3)', margin: '6px 0 0' }}>This can take a few seconds.</p>
+            </div>
+          ) : (<React.Fragment>
+            <p style={{ textAlign: 'center', fontSize: 14.5, lineHeight: 1.55, color: 'var(--ink-2)', margin: '0 auto 16px', maxWidth: 380, fontFamily: 'var(--font-read)', textWrap: 'pretty' }}>
+              On your phone, tap <b>your picture</b> at the bottom of the screen, then <b>Connect another device</b>. Point it at this code.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
+              <div style={{ width: 240, height: 240, background: '#fff', borderRadius: 18, padding: 12, boxShadow: 'var(--shadow)', boxSizing: 'border-box' }}
+                dangerouslySetInnerHTML={{ __html: (bLink && window.TrinityIdentity.qrSVG) ? window.TrinityIdentity.qrSVG(bLink.qr) : '' }} />
+            </div>
+            {bStage === 'failed' ? <button onClick={startBrowserLink} style={{ width: '100%', padding: 11, borderRadius: 13, border: '1px solid var(--line)', background: 'var(--surface)', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontSize: 14, fontWeight: 700, color: 'var(--ink)' }}>Try again</button> : null}
+          </React.Fragment>)}
+          {rErr ? <div style={{ fontSize: 13, color: 'var(--clay-ink)', fontWeight: 700, marginTop: 10, textAlign: 'center' }}>{rErr}</div> : null}
+          {rBusy ? <BusyLine text={rBusy} center /> : null}
+        </div>
+      </div>
+      <div style={{ flexShrink: 0, padding: '10px 22px 26px', borderTop: '1px solid var(--line)', background: 'var(--paper)' }}>
+        <div style={{ maxWidth: 440, margin: '0 auto' }}>
+          {bStage === 'check' ? (<React.Fragment>
+            <button onClick={confirmBrowserLink} style={{ width: '100%', padding: 16, borderRadius: 16, border: 'none', cursor: 'pointer', background: 'var(--clay)', color: 'var(--on-clay)', fontFamily: 'var(--font-ui)', fontSize: 16, fontWeight: 700 }}>They match — sign me in</button>
+            <button onClick={rejectBrowserLink} style={{ width: '100%', padding: 13, borderRadius: 14, border: '1px solid var(--line)', background: 'var(--surface)', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontSize: 15, fontWeight: 700, color: 'var(--ink)', marginTop: 8 }}>They’re different — stop</button>
+          </React.Fragment>) : null}
+          <button onClick={() => leaveBrowserLink('choose')} style={{ width: '100%', padding: 12, borderRadius: 14, border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'var(--font-ui)', fontSize: 14, fontWeight: 700, color: 'var(--ink-3)', marginTop: 4 }}>Back</button>
+        </div>
+      </div>
+    </div>
+  );
   // ── Phone to phone. THIS phone shows a throwaway public key; the old phone encrypts the words to it. The
   // secret is never on screen, so the QR codes are safe to hold up in a room full of people.
   if (restoring && rMode === 'xfer') return (
@@ -878,7 +997,7 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
                 "Settings" in the member app (AUDIT-2026-07-26 #9); it is the You sheet, reached from the
                 picture in the bottom bar. */}
             <p style={{ textAlign: 'center', fontSize: 14.5, lineHeight: 1.55, color: 'var(--ink-2)', margin: '0 auto 16px', maxWidth: 380, fontFamily: 'var(--font-read)', textWrap: 'pretty' }}>
-              On your old phone, tap <b>your picture</b> at the bottom of the screen, then <b>Move to a new phone</b>. Point it at this code.
+              On your old phone, tap <b>your picture</b> at the bottom of the screen, then <b>Use on another phone</b>. Point it at this code.
             </p>
             <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}>
               <div style={{ width: 240, height: 240, background: '#fff', borderRadius: 18, padding: 12, boxShadow: 'var(--shadow)', boxSizing: 'border-box' }}
@@ -914,10 +1033,10 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
               means the code you scanned came from another phone — not yours.
             </div>
           </React.Fragment>) : (
-            <p style={{ textAlign: 'center', fontSize: 15, color: 'var(--ink-2)', fontWeight: 600, margin: '20px 0' }}>Bringing your account across…</p>
+            <BusyLine text="Bringing your account across…" center />
           )}
           {rErr ? <div style={{ fontSize: 13, color: 'var(--clay-ink)', fontWeight: 700, marginTop: 10, textAlign: 'center' }}>{rErr}</div> : null}
-          {rBusy ? <div style={{ fontSize: 13, color: 'var(--ink-2)', fontWeight: 600, marginTop: 10, textAlign: 'center' }}>{rBusy}</div> : null}
+          {rBusy ? <BusyLine text={rBusy} center /> : null}
         </div>
       </div>
       <div style={{ flexShrink: 0, padding: '10px 22px 26px', borderTop: '1px solid var(--line)', background: 'var(--paper)' }}>
@@ -952,7 +1071,7 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
             placeholder="word one  word two  word three …"
             style={{ width: '100%', boxSizing: 'border-box', border: '1px solid var(--line)', borderRadius: 14, background: 'var(--surface)', padding: '13px 15px', fontSize: 14.5, fontFamily: 'var(--mono)', color: 'var(--ink)', outline: 'none', resize: 'vertical', lineHeight: 1.7 }} />
           {rErr ? <div style={{ fontSize: 13, color: 'var(--clay-ink)', fontWeight: 700, marginTop: 10 }}>{rErr}</div> : null}
-          {rBusy ? <div style={{ fontSize: 13, color: 'var(--ink-2)', fontWeight: 600, marginTop: 10 }}>{rBusy}</div> : null}
+          {rBusy ? <BusyLine text={rBusy} /> : null}
           {/* The words typed are a DIFFERENT account from the one on this phone, which has been used. Said in the
               app (never window.confirm), with the words still in the box above. */}
           {rWordsWarn !== null ? (
@@ -963,9 +1082,6 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
               </div>
             </div>
           ) : null}
-          <p style={{ fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.5, margin: '14px 0 0' }}>
-            Your notes, journal and highlights are kept only on your old phone — restore your backup file in Settings afterwards to bring those across too.
-          </p>
         </div>
       </div>
       <div style={{ flexShrink: 0, padding: '10px 22px 26px', borderTop: '1px solid var(--line)', background: 'var(--paper)' }}>
@@ -1074,8 +1190,8 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
       {/* STEP 3 — lock the phone with a PIN (optional, strongly urged) */}
       <div style={{ padding: '60px 22px 12px', maxWidth: 480, margin: '0 auto', width: '100%', boxSizing: 'border-box' }}>
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 14 }}><div style={{ width: 62, height: 62, borderRadius: 18, background: 'color-mix(in oklab, var(--clay) 12%, var(--surface))', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--clay)' }}><Icon name="shield" size={28} /></div></div>
-        <h1 style={{ textAlign: 'center', fontFamily: 'var(--font-display)', fontSize: 25, fontWeight: 700, margin: '0 0 10px', letterSpacing: '-.4px' }}>Lock this phone with a PIN</h1>
-        <p style={{ textAlign: 'center', fontSize: 15, lineHeight: 1.55, color: 'var(--ink-2)', margin: '0 auto 18px', maxWidth: 380, fontFamily: 'var(--font-read)', textWrap: 'pretty' }}>Without a PIN, <b>anyone who picks up your phone can read your messages and act as you</b>. With one, your account can’t be opened and the church side of the app is cleared from this phone when it locks. <b>We strongly recommend setting one.</b></p>
+        <h1 style={{ textAlign: 'center', fontFamily: 'var(--font-display)', fontSize: 25, fontWeight: 700, margin: '0 0 10px', letterSpacing: '-.4px' }}>Lock this {(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? 'phone' : 'browser')} with a PIN</h1>
+        <p style={{ textAlign: 'center', fontSize: 15, lineHeight: 1.55, color: 'var(--ink-2)', margin: '0 auto 18px', maxWidth: 380, fontFamily: 'var(--font-read)', textWrap: 'pretty' }}>Without a PIN, <b>anyone who picks up your {(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? 'phone' : 'browser')} can read your messages and act as you</b>. With one, your account can’t be opened and the church side of the app is cleared from this {(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? 'phone' : 'browser')} when it locks. <b>We strongly recommend setting one.</b></p>
         {/* U5: this used to say a taken phone is "just a locked box". It is not — clearCommunityCache keeps the
             church list on purpose (wiping it strands the member), so someone examining the device can still tell
             which congregation you belong to. That matters under seizure, which is this product's threat model.
@@ -1087,7 +1203,7 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
         <input type="password" aria-label="Confirm your PIN" autoComplete="new-password" value={pin2} onChange={e => { setPin2(e.target.value); setPinErr(''); }} onFocus={scrollFocusCenter} placeholder="Type it again to confirm"
           style={{ width: '100%', boxSizing: 'border-box', height: 52, border: '1px solid ' + (pinErr ? 'var(--clay)' : 'var(--line)'), borderRadius: 14, background: 'var(--surface)', padding: '0 16px', fontSize: 17, fontFamily: 'var(--font-ui)', fontWeight: 600, color: 'var(--ink)', outline: 'none' }} />
         {pinErr ? <div style={{ fontSize: 13, color: 'var(--clay-ink)', margin: '10px 2px 0', lineHeight: 1.4 }}>{pinErr}</div> : null}
-        <div style={{ fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.5, margin: '12px 2px 0' }}>You’ll enter this each time you open the app. It never leaves your phone, and no one — not even us — can reset it. {skippedWords ? 'If you forget it, your 12 words are the only way back — and you have not written those down yet.' : 'If you forget it, your 12 words will open this account again.'}</div>
+        <div style={{ fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.5, margin: '12px 2px 0' }}>You’ll enter this each time you open the app. It never leaves your {(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? 'phone' : 'browser')}, and no one — not even us — can reset it. {skippedWords ? 'If you forget it, your 12 words are the only way back — and you have not written those down yet.' : 'If you forget it, your 12 words will open this account again.'}</div>
       </div>
       </React.Fragment>)}
       </div>
@@ -1103,7 +1219,7 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
              costs first. */
           <div style={{ padding: '2px 0 4px' }}>
             <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--ink)', marginBottom: 5 }}>Leave without your 12 words?</div>
-            <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 12 }}>They are the only way back into this account. If this phone is lost, broken or wiped, nobody can return it to you — not your church, not us. Writing them on paper takes a minute.</div>
+            <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 12 }}>They are the only way back into this account. If this {(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? 'phone' : 'browser')} is lost, broken or wiped, nobody can return it to you — not your church, not us. Writing them on paper takes a minute.</div>
             <button onClick={() => { setConfirmSkip(false); setStep(1); }} style={{ width: '100%', padding: 15, borderRadius: 15, border: 'none', cursor: 'pointer', background: 'var(--clay)', color: 'var(--on-clay)', fontWeight: 700, fontSize: 15, fontFamily: 'var(--font-ui)' }}>Show me the words again</button>
             <button onClick={() => { setConfirmSkip(false); setSkippedWords(true); setStep(3); }} style={{ width: '100%', marginTop: 8, padding: 12, borderRadius: 14, border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', fontWeight: 600, fontSize: 13.5, fontFamily: 'var(--font-ui)' }}>Skip anyway</button>
           </div>
@@ -1268,7 +1384,7 @@ function PinUnlockGate({ onUnlocked, onReadBible }) {
       alignItems: 'center', justifyContent: 'center', padding: '24px', animation: 'trinityFade .3s ease both' }}>
       <div style={{ width: 62, height: 62, borderRadius: 18, background: 'color-mix(in oklab, var(--clay) 12%, var(--surface))', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--clay)', marginBottom: 18 }}><Icon name="lock" size={28} /></div>
       <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 700, margin: '0 0 8px', textAlign: 'center' }}>Enter your PIN</h1>
-      <p style={{ fontSize: 14.5, color: 'var(--ink-2)', textAlign: 'center', margin: '0 0 22px', maxWidth: 300, lineHeight: 1.5 }}>Your account is locked on this phone. Enter your PIN to open it.</p>
+      <p style={{ fontSize: 14.5, color: 'var(--ink-2)', textAlign: 'center', margin: '0 0 22px', maxWidth: 300, lineHeight: 1.5 }}>Your account is locked on this {(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? 'phone' : 'browser')}. Enter your PIN to open it.</p>
       <input type="password" aria-label="Your PIN" autoComplete="off" value={pin} autoFocus onChange={e => { setPin(e.target.value); setErr(''); }} onKeyDown={e => { if (e.key === 'Enter') tryUnlock(); }}
         placeholder="PIN" style={{ width: 'min(320px, 100%)', boxSizing: 'border-box', height: 54, textAlign: 'center', letterSpacing: '.3em', border: '1px solid ' + (err ? 'var(--clay)' : 'var(--line)'), borderRadius: 14, background: 'var(--surface)', fontSize: 20, fontFamily: 'var(--font-ui)', color: 'var(--ink)', outline: 'none' }} />
       {err ? <div style={{ fontSize: 13.5, color: 'var(--clay-ink)', fontWeight: 600, marginTop: 12 }}>{err}</div> : null}
@@ -1603,8 +1719,60 @@ function HomeWidgetToggle() {
   );
 }
 
+// Sync indicators (Phase 3). Pure helpers, lifted by the tests.
+function _syncAgo(ts, now) {
+  const d = Math.max(0, (now || Date.now()) - ts);
+  if (d < 60000) return 'just now';
+  const m = Math.floor(d / 60000);
+  if (m < 60) return m + ' min ago';
+  const h = Math.floor(m / 60);
+  if (h < 24) return h + (h === 1 ? ' hour ago' : ' hours ago');
+  const days = Math.floor(h / 24);
+  return days + (days === 1 ? ' day ago' : ' days ago');
+}
+// Device registry (Phase 2). Pure helpers, lifted by the tests.
+const _STALE_DEVICE_MS = 90 * 86400000;
+function _deviceStale(d, now) {
+  const t = Date.parse(d && d.lastSeen);
+  return !!t && ((now || Date.now()) - t) > _STALE_DEVICE_MS;
+}
+function _deviceSub(d, now) {
+  const t = Date.parse(d && d.lastSeen);
+  return (d.platform ? d.platform + ' · ' : '') + (t ? 'Last seen ' + _syncAgo(t, now) : 'Not seen yet');
+}
+function _syncLine(st, now) {
+  if (st && st.syncing) return 'Syncing…';
+  if (st && st.deferred) return 'Waiting for relay…';
+  if (st && st.lastSync) return 'Synced ' + _syncAgo(st.lastSync, now);
+  return 'Syncing';
+}
 function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
   const D = window.TrinityData;
+  const [syncSt, setSyncSt] = useId(null);
+  useIdE(() => {
+    const read = () => { try { setSyncSt(window.MyData && window.MyData.syncStatus ? window.MyData.syncStatus() : null); } catch (e) {} };
+    read();
+    const h = () => read();
+    window.addEventListener('trinity-mydata-sync', h);
+    return () => window.removeEventListener('trinity-mydata-sync', h);
+  }, []);
+  // Device registry: re-read whenever the engine announces a sync or a remote change.
+  const [devs, setDevs] = useId({ list: [], me: null });
+  const [warnGone, setWarnGone] = useId(false);   // browser info banner dismissed this render
+  const [devAct, setDevAct] = useId(null);   // the other device whose Rename / Remove sheet is open
+  useIdE(() => {
+    const read = () => { try { const M = window.MyData; if (M && M.devices) setDevs({ list: M.devices.list(), me: M.devices.myId() }); } catch (e) {} };
+    read();
+    window.addEventListener('trinity-mydata-sync', read);
+    window.addEventListener('trinity-mydata-remote', read);
+    return () => { window.removeEventListener('trinity-mydata-sync', read); window.removeEventListener('trinity-mydata-remote', read); };
+  }, []);
+  // ONE toast per pull that brought changes (the engine fires the event once per pull, with all keys).
+  useIdE(() => {
+    const h = (e) => { const keys = (e.detail && e.detail.keys) || []; if (keys.length) ctx.toast('Updated from another device'); };
+    window.addEventListener('trinity-mydata-remote', h);
+    return () => window.removeEventListener('trinity-mydata-remote', h);
+  }, []);
   const [edit, setEdit] = useId(false);
   const [family, setFamily] = useId(false);
   const [kidsAt, setKidsAt] = useId(false);   // §3b: "Children at church" — the parent's own, local, answer
@@ -1767,8 +1935,8 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
   const Group = ({ children }) => (
     <div style={{ background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 18, overflow: 'hidden', boxShadow: 'var(--shadow)', marginBottom: 14 }}>{children}</div>
   );
-  const Row = ({ icon, label, sub, onClick, danger, accent }) => (
-    <button onClick={onClick} style={{
+  const Row = ({ icon, label, sub, onClick, danger, accent, dim, bold }) => (
+    <button onClick={onClick} data-device-row={dim === undefined ? undefined : (dim ? 'stale' : 'ok')} style={{ opacity: dim ? 0.55 : 1,
       width: '100%', display: 'flex', alignItems: 'center', gap: 13, padding: '14px 16px', border: 'none',
       borderTop: '1px solid var(--line-2)', background: 'none', cursor: 'pointer', textAlign: 'left',
       color: danger ? 'var(--clay-ink)' : 'var(--ink)', fontFamily: 'var(--font-ui)',
@@ -1777,7 +1945,7 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
         background: danger ? 'var(--clay-soft)' : 'var(--surface-2)', color: danger ? 'var(--clay-ink)' : (accent || 'var(--ink-2)') }}>
         <Icon name={icon} size={19} /></div>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontWeight: 700, fontSize: 14.5 }}>{label}</div>
+        <div style={{ fontWeight: bold === false ? 500 : 700, fontSize: 14.5 }}>{label}</div>
         {sub ? <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{sub}</div> : null}
       </div>
       <Icon name="chevR" size={17} color="var(--ink-3)" />
@@ -1916,7 +2084,7 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
                   parents"). They are different things: this one is names on this phone for the check-in desk, no
                   account anywhere; the next is a real account for a child who has their own phone. The
                   subtitles now say which is which; the labels stay, because help articles point at them. */}
-              <Row icon="child" label="Children at church" sub="For the Sunday children’s desk — their names, no account needed. Kept on this phone" accent="var(--sage)" onClick={() => setKidsAt(true)} />
+              <Row icon="child" label="Children at church" sub={"For the Sunday children’s desk — their names, no account needed. Kept on this " + (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? 'phone' : 'browser')} accent="var(--sage)" onClick={() => setKidsAt(true)} />
               {/* A YOUNG PERSON IS NOT OFFERED THE CONTROLS THAT MINT AND LINK CHILD ACCOUNTS (sim A2 #10). Same
                   clause as the wallet row and the young-person notices beside it. The engine refuses too — see
                   createChildAccount — because a modified build could otherwise do what this hides. */}
@@ -1969,17 +2137,44 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
         <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.6px', margin: '16px 4px 9px' }}>YOUR RECOVERY KEY</div>
         <Group>
           <Row icon="shield" label="Recovery key — your 12 words" sub="Your account’s master key. Restores you on any phone — write it on paper, keep it safe." accent="var(--sage)" onClick={() => ctx.openRecovery()} />
-          <Row icon="swap" label="Move to a new phone" sub="Carry this account across by scanning — nothing to write down or type." accent="var(--clay)" onClick={() => ctx.openMovePhone()} />
+          <Row icon="swap" label="Use on another phone" sub="Carry this account across by scanning — nothing to write down or type." accent="var(--clay)" onClick={() => ctx.openMovePhone()} />
           {/* U1: restore needs a PERMANENT home. It used to exist only inside the first-run wizard, which
               "Skip setup for now" hides for ever. Same flow, same church-can-vouch fallback — just reachable. */}
           <Row icon="refresh" label="Bring an account back" sub="Moving from another phone, or reinstalled? Use your backup file, your 12 words, or your old phone." accent="var(--sage)" onClick={() => ctx.openRestore()} />
           <Row icon="key" label="Your account ID" sub={identity.npub.slice(0, 24) + '…'} accent="var(--gold)" onClick={() => { if (navigator.clipboard) navigator.clipboard.writeText(identity.npub).catch(() => {}); ctx.toast('Your account ID copied'); }} />
         </Group>
 
+        <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.6px', margin: '16px 4px 9px' }}>MY DEVICES</div>
+        {!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) && !warnGone && !(function () { try { return sessionStorage.getItem('trinityone.browserWarnShown'); } catch (e) { return null; } })() ? (
+          <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', background: 'var(--surface-2, #EEF2F6)', borderRadius: 12, padding: '10px 12px', margin: '0 0 10px', fontSize: 12.5, lineHeight: 1.5, color: 'var(--ink-2)' }}>
+            <div style={{ flex: 1 }}>You’re signed in on this browser. Your account stays until you sign out or clear your browser data. In a private window, it lasts until the window closes.</div>
+            <button aria-label="Dismiss" onClick={() => { try { sessionStorage.setItem('trinityone.browserWarnShown', '1'); } catch (e) {} setWarnGone(true); }} style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--ink-3)', fontSize: 16, lineHeight: 1, padding: 0 }}>×</button>
+          </div>
+        ) : null}
+        <Group>
+          {(() => {
+            const native = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+            const others = devs.list.filter(d => d.id !== devs.me).sort((a, b) => String(b.lastSeen || '').localeCompare(String(a.lastSeen || '')));
+            const signOut = () => { if (confirm('Sign out of this browser? Your account stays safe on your phone.')) { try { localStorage.clear(); sessionStorage.clear(); } catch (e) {} location.reload(); } };
+            return (<React.Fragment>
+              {native
+                ? <Row icon="smartphone" label="This phone" sub={_syncLine(syncSt)} accent="var(--sage)" />
+                : <Row icon="monitor" label="This browser" sub={_syncLine(syncSt) + ' · signed in from your phone'} accent="var(--sage)" />}
+              {!native ? <div style={{ fontSize: 12, color: 'var(--ink-3)', padding: '0 16px 10px' }}>Sign out when you’re done on a shared computer.</div> : null}
+              {others.map(d => (
+                <Row key={d.id} icon={d.type === 'phone' ? 'smartphone' : 'monitor'} label={d.label || (d.type === 'phone' ? 'Phone' : 'Browser')} sub={_deviceSub(d)} accent="var(--ink-3)" bold={false} dim={_deviceStale(d)} onClick={() => setDevAct(d)} />
+              ))}
+              {native
+                ? <Row icon="globe" label="Connect another device" sub="Sign into TrinityOne on a computer — scan the code it shows you" accent="var(--clay)" onClick={() => ctx.openConnectBrowser()} />
+                : <Row icon="log-out" label="Sign out of this browser" sub="Your account stays on your phone — you can sign back in any time" accent="var(--ink-3)" onClick={signOut} />}
+            </React.Fragment>);
+          })()}
+        </Group>
+
         {/* optional community PIN — encrypts the identity so ONLY the church side needs a PIN; the Bible stays open */}
         <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.6px', margin: '16px 4px 9px' }}>PRIVACY</div>
         <Group>
-          <Row icon="lock" label={ctx.hasCommunityPin ? 'Identity lock — on' : 'Lock identity with a PIN'} sub={ctx.hasCommunityPin ? 'A PIN protects the church side of the app on this phone. Your Bible always stays open.' : 'PIN-lock your identity so the church side needs the PIN — without it nobody can open your church or read your messages, and the screen shows only the Bible.'} accent="var(--sage)" onClick={() => { onClose && onClose(); ctx.openCommunitySecurity(); }} />
+          <Row icon="lock" label={ctx.hasCommunityPin ? 'Identity lock — on' : 'Lock identity with a PIN'} sub={ctx.hasCommunityPin ? 'A PIN protects the church side of the app on this ' + (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? 'phone' : 'browser') + '. Your Bible always stays open.' : 'PIN-lock your identity so the church side needs the PIN — without it nobody can open your church or read your messages, and the screen shows only the Bible.'} accent="var(--sage)" onClick={() => { onClose && onClose(); ctx.openCommunitySecurity(); }} />
         </Group>
 
         {/* steward-only tools — hidden for ordinary members */}
@@ -1997,6 +2192,20 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
 
         {/* YOUR DATA — backs up *content* (notes/journals/highlights/books). A different job. */}
         <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '.6px', margin: '16px 4px 9px' }}>YOUR DATA</div>
+        {syncSt && syncSt.perType ? (
+          <Group>
+            {['notes', 'bookmarks', 'highlights', 'journal', 'settings'].map((t, i) => syncSt.perType[t] ? (
+              <div key={t} data-sync-row={t} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '11px 16px', borderTop: i ? '1px solid var(--line-2)' : 'none', fontFamily: 'var(--font-ui)', fontSize: 14, color: 'var(--ink)' }}>
+                <span style={{ flex: 1 }}>{syncSt.perType[t].label}</span>
+                <span style={{ color: 'var(--ink-3)' }}>{syncSt.perType[t].count == null ? '·' : syncSt.perType[t].count}</span>
+              </div>
+            ) : null)}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '11px 16px', borderTop: '1px solid var(--line-2)', fontFamily: 'var(--font-ui)', fontSize: 13, color: 'var(--ink-3)' }}>
+              <span data-sync-line style={{ flex: 1 }}>{_syncLine(syncSt)}</span>
+              <button data-sync-now disabled={!!syncSt.syncing} onClick={() => { try { window.MyData.syncNow(); } catch (e) {} }} style={{ border: '1px solid var(--line-2)', background: 'none', borderRadius: 999, padding: '6px 14px', fontFamily: 'var(--font-ui)', fontSize: 13, fontWeight: 700, color: 'var(--ink)', cursor: syncSt.syncing ? 'default' : 'pointer', opacity: syncSt.syncing ? .5 : 1 }}>Sync now</button>
+            </div>
+          </Group>
+        ) : null}
         <BackupCard ctx={ctx} />
 
         {/* relays + danger */}
@@ -2007,6 +2216,17 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
         {/* "Start a new identity" hidden for the pilot — too easy to wipe a key by accident */}
         <AppVersion />
       </div>
+      {devAct ? (
+        <BottomSheet open={true} onClose={() => setDevAct(null)}>
+          <div style={{ fontFamily: 'var(--font-ui)' }}>
+            <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 2 }}>{devAct.label || 'Device'}</div>
+            <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginBottom: 14 }}>{_deviceSub(devAct)}</div>
+            <button data-device-rename onClick={() => { const id = devAct.id; const v = window.prompt('Name this device', devAct.label || ''); setDevAct(null); if (v && v.trim()) { try { window.MyData.devices.rename(id, v.trim().slice(0, 40)); setDevs({ list: window.MyData.devices.list(), me: window.MyData.devices.myId() }); } catch (e) {} } }} style={{ width: '100%', padding: '13px 0', border: '1px solid var(--line-2)', background: 'none', borderRadius: 12, fontSize: 14.5, fontWeight: 700, color: 'var(--ink)', cursor: 'pointer', marginBottom: 8 }}>Rename</button>
+            <button data-device-remove onClick={() => { const id = devAct.id; setDevAct(null); try { window.MyData.devices.remove(id); setDevs({ list: window.MyData.devices.list(), me: window.MyData.devices.myId() }); } catch (e) {} }} style={{ width: '100%', padding: '13px 0', border: '1px solid var(--line-2)', background: 'none', borderRadius: 12, fontSize: 14.5, fontWeight: 700, color: 'var(--clay-ink)', cursor: 'pointer' }}>Remove from this list</button>
+            <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 10 }}>This only tidies the list. It does not sign that device out.</div>
+          </div>
+        </BottomSheet>
+      ) : null}
       {family ? <FamilySheet open={family} onClose={() => setFamily(false)} ctx={ctx} /> : null}
       {kidsAt ? <ChildrenAtChurchSheet open={kidsAt} onClose={() => setKidsAt(false)} ctx={ctx} /> : null}
     </Overlay>
@@ -2153,7 +2373,7 @@ function ChildrenAtChurchSheet({ open, onClose, ctx }) {
             this sheet reaches a relay: scripts/a-parents-children-stay-on-their-own-phone.test.mjs runs the
             shipped setters with every publishing path replaced by a proxy that throws. */}
         <p style={{ fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.55, margin: '8px 6px 0' }}>
-          These names stay on this phone. Your church is never sent them, and nobody else can see them. They are shown, on screen, only to the person checking your children in — and only when you hold up the code.
+          These names stay on this {(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? 'phone' : 'browser')}. Your church is never sent them, and nobody else can see them. They are shown, on screen, only to the person checking your children in — and only when you hold up the code.
         </p>
         {/* AND THE HONEST BOUNDARY. This list is DELIBERATELY KEPT when the app is PIN-locked, closed, or the
             church is left: clearCommunityCache's KEEP_PREFIX exempts bringkids/mykidnames/arrivedat, and
@@ -2162,7 +2382,7 @@ function ChildrenAtChurchSheet({ open, onClose, ctx }) {
             used to say the lock CLEARS the list, which was false. It now says what is true: the names stay
             until the parent removes them. Do not "fix" it the other way by making the wipe clear the list. */}
         <p style={{ fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.55, margin: '10px 6px 0' }}>
-          These names stay on this phone until you remove them, even if you lock the app. Remove them here whenever you like.
+          These names stay on this {(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? 'phone' : 'browser')} until you remove them, even if you lock the app. Remove them here whenever you like.
         </p>
       </div>
     </Overlay>
@@ -2340,7 +2560,7 @@ function FamilySheet({ open, onClose, ctx }) {
           <React.Fragment>
             <div style={{ display: 'flex', gap: 11, padding: 14, borderRadius: 16, background: 'color-mix(in oklab, var(--gold) 11%, var(--surface))', border: '1px solid color-mix(in oklab, var(--gold) 30%, transparent)', marginBottom: 18 }}>
               <Icon name="shield" size={20} color="#8a6717" style={{ flexShrink: 0, marginTop: 1 }} />
-              <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5 }}><b style={{ color: 'var(--ink)' }}>Save these 12 words.</b> They’re the only way to restore <b>{made && made.name}</b>’s account. Write them on paper and keep them safe — they’re shown once.</div>
+              <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5 }}><b style={{ color: 'var(--ink)' }}>Save these 12 words.</b> They’re the only way to restore <b>{made && made.name}</b>'s account. Write them on paper and keep them safe — they’re shown once.</div>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 18 }}>
               {words.map((w, i) => (

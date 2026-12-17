@@ -419,6 +419,7 @@ export const DOC_TYPES = Object.freeze({
   // which binds a pubkey to a specific congregation. Both halves of that fix (encrypt here, default-deny at
   // the relay) are in place; declaring them is the third half — so the next person to touch this cannot
   // reintroduce it without something going red.
+  // RE-ADDED 2026-12-15 (owner reversal of D1): the six below sync again, encrypted, same policy as chatseen.
   // REMOVED 2026-09-29: bookmarks, highlights, notes, journal, prayer, settings — the MyData module
   // (src/mydata.src.js → vendor/mydata.js) no longer ships any of these d-tag prefixes. Only
   // trinityone/chatseen survives. The C1 exposure is closed: if any of these are ever reintroduced,
@@ -428,6 +429,12 @@ export const DOC_TYPES = Object.freeze({
   // and restored from here on unlock. Same shape and policy as the five above: member writes, author-only
   // reads, no church tag, NIP-44 sealed to themselves. It names GROUPS, so it is the most church-revealing of
   // the MyData set — author-only is doing real work here, not just tidiness.
+  'trinityone/highlights':           { write: 'member',    read: 'author',  scope: 'none', gatedBy: 'authed === e.pubkey',   note: 'personal doc, NIP-44 self-sealed, synced across the member\'s devices (owner reversal of D1, 2026-12-15)' },
+  'trinityone/bookmarks':            { write: 'member',    read: 'author',  scope: 'none', gatedBy: 'authed === e.pubkey',   note: 'personal doc, NIP-44 self-sealed, synced across the member\'s devices (owner reversal of D1, 2026-12-15)' },
+  'trinityone/notes':                { write: 'member',    read: 'author',  scope: 'none', gatedBy: 'authed === e.pubkey',   note: 'personal doc, NIP-44 self-sealed, synced across the member\'s devices (owner reversal of D1, 2026-12-15)' },
+  'trinityone/journal':              { write: 'member',    read: 'author',  scope: 'none', gatedBy: 'authed === e.pubkey',   note: 'personal doc, NIP-44 self-sealed, synced across the member\'s devices (owner reversal of D1, 2026-12-15)' },
+  'trinityone/settings':             { write: 'member',    read: 'author',  scope: 'none', gatedBy: 'authed === e.pubkey',   note: 'personal doc, NIP-44 self-sealed, synced across the member\'s devices (owner reversal of D1, 2026-12-15)' },
+  'trinityone/devices':              { write: 'member',    read: 'author',  scope: 'none', gatedBy: 'authed === e.pubkey',   note: 'device registry — self-encrypted device list per member' },
   'trinityone/chatseen':      { write: 'member',    read: 'author',  scope: 'none', gatedBy: 'authed === e.pubkey',   note: 'F17: unread marks, keyed by group slug — restored after a locked-boot wipe' },
   'trinityone/wallet:':       { write: 'member',    read: 'author',  scope: 'none', gatedBy: 'authed === e.pubkey',   note: 'Cashu wallet: mint+proofs mirrored so a reinstall restores the balance. NIP-44 self-sealed, author-only read' },
 });

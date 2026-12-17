@@ -942,7 +942,7 @@ test('the sheet says, in words, that the names stay on the phone', () => {
   // overclaim. It is here because a parent typing a child's name deserves to be told where it goes.
   const s = settings({ seed: { ['trinityone.bringkids.' + CHURCH + '|' + ME]: '1' } });
   const t = reads(s.tree);
-  assert.match(t, /stay on this phone/i, 'the sheet does not say where a child’s name goes');
+  assert.match(t, /stay on this (phone|browser)/i, 'the sheet does not say where a child’s name goes');
   assert.match(t, /never sent/i, 'the sheet does not say the church is not told');
 });
 

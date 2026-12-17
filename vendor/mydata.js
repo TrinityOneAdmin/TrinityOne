@@ -5187,7 +5187,14 @@
   function NostrBackend(cache) {
     var KIND = 30078;
     var SYNC = {
-      "data/chatseen": { d: "trinityone/chatseen", priv: true }
+      "data/chatseen": { d: "trinityone/chatseen", priv: true },
+      "data/highlights": { d: "trinityone/highlights", priv: true },
+      "data/bookmarks": { d: "trinityone/bookmarks", priv: true },
+      "data/notes": { d: "trinityone/notes", priv: true },
+      "data/journal": { d: "trinityone/journal", priv: true },
+      "settings": { d: "trinityone/settings", priv: true },
+      // Device registry: a FLAT MAP keyed by device id (never an array) so the map reconcile merges per device.
+      "devices": { d: "trinityone/devices", priv: true }
     };
     var D_TO_KEY = {};
     Object.keys(SYNC).forEach(function(k) {
@@ -5220,6 +5227,13 @@
     var _deferred = false;
     var _reconciled = false;
     var _pulling = null;
+    var _syncing = false, _lastSyncTime = 0, _lastPushTime = 0, _touchedKeys = [];
+    function fire(name, detail) {
+      try {
+        if (typeof window !== "undefined" && window.dispatchEvent && typeof CustomEvent === "function") window.dispatchEvent(new CustomEvent(name, { detail }));
+      } catch (e) {
+      }
+    }
     function sharedPull() {
       if (!_pulling) _pulling = pull().then(function(r) {
         _pulling = null;
@@ -5295,7 +5309,10 @@
         return;
       }
       try {
-        Promise.any(pool.publish(targets, evt)).catch(function() {
+        Promise.any(pool.publish(targets, evt)).then(function() {
+          _lastPushTime = Date.now();
+          fire("trinity-mydata-sync", { kind: "push" });
+        }).catch(function() {
         });
       } catch (e) {
       }
@@ -5340,7 +5357,35 @@
       }
       if (payload && payload.settings) {
         var cur = cache.getDoc(key) || {};
-        var next = Object.assign({}, payload.settings, cur);
+        var next;
+        if (key === "devices") {
+          var myDevId = null;
+          try {
+            myDevId = localStorage.getItem("trinityone.deviceId");
+          } catch (e) {
+          }
+          next = {};
+          var allIds = {};
+          Object.keys(payload.settings).forEach(function(id) {
+            allIds[id] = true;
+          });
+          Object.keys(cur).forEach(function(id) {
+            allIds[id] = true;
+          });
+          Object.keys(allIds).forEach(function(id) {
+            var remote = payload.settings[id];
+            var local2 = cur[id];
+            if (!local2) {
+              next[id] = remote;
+            } else if (!remote) {
+              next[id] = local2;
+            } else {
+              next[id] = (remote.lastSeen || "") >= (local2.lastSeen || "") ? remote : local2;
+            }
+          });
+        } else {
+          next = Object.assign({}, payload.settings, cur);
+        }
         cache.putDoc(key, next);
         if (JSON.stringify(next) !== JSON.stringify(payload.settings)) schedulePublish(key);
         return JSON.stringify(next) !== JSON.stringify(cur);
@@ -5354,6 +5399,9 @@
         return Promise.resolve({ touched: false, inconclusive: true });
       }
       return new Promise(function(resolve) {
+        _syncing = true;
+        fire("trinity-mydata-sync", { kind: "start" });
+        var touchedKeys = /* @__PURE__ */ new Set();
         var touched = false, done = false, eosed = false, evCount = 0, closed = false, idleT = null;
         _pullAuthed = false;
         var connects0 = _connects;
@@ -5362,7 +5410,12 @@
           done = true;
           _onPullAuth = null;
           if ((eosed || evCount > 0) && _connects > connects0) _reconciled = true;
+          _syncing = false;
+          _touchedKeys = Array.from(touchedKeys);
+          if ((eosed || evCount > 0) && _reconciled) _lastSyncTime = Date.now();
           if (touched) onChange();
+          fire("trinity-mydata-sync", { kind: "pull" });
+          if (touchedKeys.size) fire("trinity-mydata-remote", { keys: _touchedKeys.slice() });
           resolve({ touched, inconclusive: _pullAuthed && evCount === 0 });
         };
         var closeNow = function() {
@@ -5391,7 +5444,10 @@
             }) || [])[1];
             var key = D_TO_KEY[dTag];
             if (key) try {
-              if (reconcile(key, decode(key, e.content))) touched = true;
+              if (reconcile(key, decode(key, e.content))) {
+                touched = true;
+                if (key !== "devices") touchedKeys.add(key);
+              }
               if (SYNC[key].priv && String(e.content || "").charAt(0) === "{") schedulePublish(key);
             } catch (err) {
               console.warn("[mydata] reconcile failed", dTag, err);
@@ -5422,6 +5478,27 @@
       },
       getDoc: function(key) {
         return cache.getDoc(key);
+      },
+      // Re-pull with the identity already loaded (does NOT re-derive keys, unlike startSync).
+      resync: function() {
+        if (!sk) return Promise.resolve(false);
+        return sharedPull().then(function(r) {
+          if (_reconciled && !(r && r.inconclusive)) Object.keys(SYNC).forEach(function(k) {
+            if (cache.getDoc(k) != null) schedulePublish(k);
+          });
+          return true;
+        }).catch(function() {
+          return false;
+        });
+      },
+      syncStatus: function() {
+        var perType = {};
+        ["highlights", "bookmarks", "notes", "journal"].forEach(function(t) {
+          var d = cache.getDoc("data/" + t);
+          perType[t] = { count: Array.isArray(d) ? d.length : 0, label: SCHEMA[t].label };
+        });
+        perType.settings = { count: null, label: "Settings" };
+        return { syncing: _syncing, lastSync: _lastSyncTime, lastPush: _lastPushTime, deferred: _deferred, reconciled: _reconciled, perType };
       },
       putDoc: function(key, value) {
         if (SYNC[key] && Array.isArray(value)) {
@@ -5494,8 +5571,7 @@
     highlights: { label: "Highlights", icon: "marker", visibility: "public" },
     bookmarks: { label: "Bookmarks", icon: "bookmark", visibility: "public" },
     notes: { label: "Notes", icon: "pen", visibility: "private" },
-    journal: { label: "Journal", icon: "pen", visibility: "private" },
-    prayer: { label: "Prayer list", icon: "pray", visibility: "private" }
+    journal: { label: "Journal", icon: "pen", visibility: "private" }
   };
   var TYPES = Object.keys(SCHEMA);
   function MyDataStore(backend) {
@@ -5525,6 +5601,15 @@
     }
     function defVis(type) {
       return SCHEMA[type] && SCHEMA[type].visibility || "private";
+    }
+    var MAX_DEVICES = 50;
+    function _detectPlatform() {
+      var ua = typeof navigator !== "undefined" && navigator.userAgent || "";
+      if (/Android/i.test(ua)) return "Android";
+      if (/iPhone|iPad|iPod/i.test(ua)) return "iOS";
+      var browser = /Chrome/i.test(ua) ? "Chrome" : /Firefox/i.test(ua) ? "Firefox" : /Safari/i.test(ua) ? "Safari" : "Browser";
+      var os = /Mac/i.test(ua) ? "macOS" : /Windows/i.test(ua) ? "Windows" : /Linux/i.test(ua) ? "Linux" : "";
+      return os ? browser + " on " + os : browser;
     }
     var api = {
       backend,
@@ -5596,6 +5681,89 @@
       // whether the store actually exposed these rather than assuming it did).
       getDoc: function(key) {
         return backend.getDoc(key);
+      },
+      // Sync indicators (additive). Absent backends (local-only) report null / false.
+      syncStatus: function() {
+        return backend.syncStatus ? backend.syncStatus() : null;
+      },
+      syncNow: function() {
+        return backend.resync ? backend.resync() : Promise.resolve(false);
+      },
+      onSync: function(fn) {
+        var h = function(e) {
+          try {
+            fn(e && e.detail);
+          } catch (err) {
+          }
+        };
+        window.addEventListener("trinity-mydata-sync", h);
+        return function() {
+          window.removeEventListener("trinity-mydata-sync", h);
+        };
+      },
+      // ---- device registry (flat map keyed by device id; see SYNC['devices']) ----
+      devices: {
+        id: function() {
+          var did = null;
+          try {
+            did = localStorage.getItem("trinityone.deviceId");
+          } catch (e) {
+          }
+          if (!did) {
+            did = Array.from(crypto.getRandomValues(new Uint8Array(6))).map(function(b) {
+              return b.toString(16).padStart(2, "0");
+            }).join("");
+            try {
+              localStorage.setItem("trinityone.deviceId", did);
+            } catch (e) {
+            }
+          }
+          return did;
+        },
+        heartbeat: function() {
+          var doc = Object.assign({}, backend.getDoc("devices") || {});
+          var myId = api.devices.id();
+          var isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+          var now = (/* @__PURE__ */ new Date()).toISOString();
+          var existing = doc[myId];
+          doc[myId] = {
+            type: isNative ? "phone" : "browser",
+            label: existing ? existing.label : isNative ? "Phone" : "Browser",
+            platform: _detectPlatform(),
+            firstSeen: existing ? existing.firstSeen : now,
+            lastSeen: now
+          };
+          var ids = Object.keys(doc);
+          if (ids.length > MAX_DEVICES) {
+            ids.sort(function(a, b) {
+              return (doc[b].lastSeen || "").localeCompare(doc[a].lastSeen || "");
+            });
+            ids.slice(MAX_DEVICES).forEach(function(id) {
+              delete doc[id];
+            });
+          }
+          backend.putDoc("devices", doc);
+        },
+        list: function() {
+          var doc = backend.getDoc("devices") || {};
+          return Object.keys(doc).map(function(id) {
+            return Object.assign({ id }, doc[id]);
+          });
+        },
+        remove: function(deviceId) {
+          var doc = Object.assign({}, backend.getDoc("devices") || {});
+          delete doc[deviceId];
+          backend.putDoc("devices", doc);
+        },
+        rename: function(deviceId, label) {
+          var doc = Object.assign({}, backend.getDoc("devices") || {});
+          if (!doc[deviceId]) return;
+          doc[deviceId] = Object.assign({}, doc[deviceId], { label, lastSeen: (/* @__PURE__ */ new Date()).toISOString() });
+          backend.putDoc("devices", doc);
+        },
+        myId: function() {
+          return api.devices.id();
+        }
       },
       putDoc: function(key, value) {
         backend.putDoc(key, value);
@@ -5678,6 +5846,14 @@
       });
       window.addEventListener("trinity-relays-verified", function() {
         if (backend.takeDeferred && backend.takeDeferred()) kick();
+      });
+      window.addEventListener("trinity-mydata-sync", function(e) {
+        try {
+          if (!(e && e.detail && e.detail.kind === "pull")) return;
+          var st = api.syncStatus();
+          if (st && !st.syncing && st.reconciled) api.devices.heartbeat();
+        } catch (err) {
+        }
       });
     } else {
       api.ready = Promise.resolve(false);

@@ -7,7 +7,7 @@
 //
 // Exposes window.TrinityIdentity and dispatches a 'trinity-identity' event when it changes.
 import { generateSeedWords, privateKeyFromSeedWords } from 'nostr-tools/nip06';
-import { getPublicKey, generateSecretKey } from 'nostr-tools/pure';
+import { getPublicKey, generateSecretKey, finalizeEvent, verifyEvent } from 'nostr-tools/pure';
 import { npubEncode } from 'nostr-tools/nip19';
 // deep subpath, NOT the `nostr-tools` barrel. AUDIT-2026-07-26 S7: `import { nip44 } from 'nostr-tools'` pulled
 // the whole library into this bundle for one function — vendor/identity.js went 282 KB → 409 KB, and a full
@@ -40,6 +40,8 @@ let _lockWork = Promise.resolve();   // the in-flight clearing of the remembered
 // ── phone-to-phone transfer (see beginTransfer/sealTransfer/acceptTransfer below) ──
 const XFER_PREFIX = 'trinityone:xfer:';
 let xferSk = null;   // the RECEIVING phone's throwaway private key. Memory only — never persisted, cleared after one use.
+let linkSk = null;   // a BROWSER's throwaway private key for relay-mediated sign-in by QR. Memory only, one use.
+const LINK_PREFIX = 'trinityone/link#';
 let xferPending = null;   // { mnemonic, sas, npub } decrypted but NOT yet adopted — waiting on the member's check
 
 // The check code both phones display.
@@ -622,6 +624,90 @@ window.TrinityIdentity = {
     return window.TrinityIdentity.importMnemonic(m);   // validates the phrase again; clears any PIN
   },
   endTransfer() { xferSk = null; xferPending = null; },
+
+  // ── RELAY-MEDIATED SIGN-IN: a browser with no account shows a QR, the member's phone scans it ──
+  // Same payload and same check code as the phone-to-phone transfer, but the sealed words travel as an EPHEMERAL
+  // relay event (kind 20078, d=trinityone/xfer, never stored) instead of a second QR, because a computer has no
+  // camera pointed at the phone. The relay only ever sees ciphertext sealed to a throwaway key.
+  // BROWSER: make the throwaway key and the QR text. `relayUrl` is the relay both sides will talk to.
+  beginBrowserLink(relayUrl) {
+    linkSk = generateSecretKey();
+    const pub = getPublicKey(linkSk);
+    return { pub, relay: relayUrl, qr: LINK_PREFIX + pub + '@' + relayUrl };
+  },
+  // BROWSER: wait for the phone's sealed event, open it, validate it. Does NOT adopt the account — the caller shows
+  // `sas`, the member compares it with the phone, and only then calls confirmBrowserLink(mnemonic).
+  // Anything that does not verify, is not addressed to us, or does not open is IGNORED (keep waiting) — a stranger
+  // spraying junk at the relay must not be able to cancel a sign-in. Rejects on timeout (default 60s).
+  awaitBrowserLink(relayUrl, throwawayPub, timeoutMs) {
+    const limit = timeoutMs > 0 ? timeoutMs : 60000;
+    return new Promise((resolve, reject) => {
+      if (!linkSk || getPublicKey(linkSk) !== throwawayPub) { reject(new Error('Start the sign-in on this screen first.')); return; }
+      const sk = linkSk;
+      let ws = null, done = false, timer = null;
+      const finish = (fn, v) => { if (done) return; done = true; clearTimeout(timer); try { ws && ws.close(); } catch (e) {} fn(v); };
+      timer = setTimeout(() => finish(reject, new Error('That code timed out — a fresh one is ready.')), limit);
+      try { ws = new WebSocket(relayUrl); } catch (e) { finish(reject, new Error('Couldn’t reach the relay.')); return; }
+      ws.onopen = () => { try { ws.send(JSON.stringify(['REQ', 'link', { kinds: [20078], '#p': [throwawayPub] }])); } catch (e) {} };
+      ws.onerror = () => finish(reject, new Error('Couldn’t reach the relay.'));
+      ws.onmessage = (m) => {
+        let f = null; try { f = JSON.parse(m.data); } catch (e) { return; }
+        if (!Array.isArray(f) || f[0] !== 'EVENT' || f[1] !== 'link' || !f[2]) return;
+        const ev = f[2];
+        try {
+          if (ev.kind !== 20078 || !verifyEvent(ev)) return;
+          if (!(ev.tags || []).some(t => t[0] === 'p' && t[1] === throwawayPub)) return;
+          const o = JSON.parse(ev.content);
+          if (!o || o.t !== 'trinityone/link' || !/^[0-9a-f]{64}$/i.test(o.s || '') || !o.c) return;
+          const decrypted = nip44v2.decrypt(o.c, nip44v2.utils.getConversationKey(sk, o.s));
+          let payload; try { payload = JSON.parse(decrypted); } catch (e) { return; }
+          if (!payload || !payload.mn) return;
+          const w = String(payload.mn || '').trim().toLowerCase().replace(/\s+/g, ' ');
+          if (!validateMnemonic(w, wordlist)) return;
+          finish(resolve, { sas: xferSas(throwawayPub, o.s, o.c), mnemonic: w, backedUp: payload.b || null, name: payload.n || '', avatar: payload.av || null, churchPub: payload.cp || null });
+        } catch (e) { /* not for us, or not decryptable: keep waiting */ }
+      };
+    });
+  },
+  // PHONE: scan the browser's QR, seal this account's words to its throwaway key, publish the ephemeral event.
+  // Returns the check code for the phone to show. Throws if the QR is not ours or the relay refuses.
+  async sendBrowserLink(scannedQr) {
+    const q = String(scannedQr || '').trim();
+    const m = /^trinityone\/link#([0-9a-f]{64})@(wss?:\/\/\S+)$/i.exec(q);
+    if (!m) throw new Error('That doesn’t look like a TrinityOne sign-in code.');
+    const browserPub = m[1].toLowerCase(), relayUrl = m[2];
+    const mn = await secureGet();
+    if (!mn) throw new Error('This phone’s account is locked — unlock it first, then try again.');
+    const sk = generateSecretKey();   // throwaway SENDER key, so the event carries no hint of who this is
+    const s = getPublicKey(sk);
+    const ck = nip44v2.utils.getConversationKey(sk, browserPub);
+    let b, n, av, cp; try { const cur = window.TrinityIdentity && window.TrinityIdentity.current; const np = cur && cur.npub; b = np && localStorage.getItem('trinityone.backedup.' + np); n = cur && cur.name; av = cur && cur.avatar; try { cp = window.Fellowship && window.Fellowship.churchPub; } catch (e2) {} } catch (e) {}
+    const c = nip44v2.encrypt(JSON.stringify({ mn, b: b || undefined, n: n || undefined, av: av || undefined, cp: cp || undefined }), ck);
+    const ev = finalizeEvent({ kind: 20078, created_at: Math.floor(Date.now() / 1000), tags: [['d', 'trinityone/xfer'], ['p', browserPub]],
+      content: JSON.stringify({ v: 1, t: 'trinityone/link', s, c }) }, sk);
+    await new Promise((resolve, reject) => {
+      let ws = null, done = false, timer = null;
+      const finish = (fn, v) => { if (done) return; done = true; clearTimeout(timer); try { ws && ws.close(); } catch (e) {} fn(v); };
+      timer = setTimeout(() => finish(reject, new Error('The relay didn’t answer — try again.')), 10000);
+      try { ws = new WebSocket(relayUrl); } catch (e) { finish(reject, new Error('Couldn’t reach the relay.')); return; }
+      ws.onopen = () => { try { ws.send(JSON.stringify(['EVENT', ev])); } catch (e) { finish(reject, e); } };
+      ws.onerror = () => finish(reject, new Error('Couldn’t reach the relay.'));
+      ws.onmessage = (x) => {
+        let f = null; try { f = JSON.parse(x.data); } catch (e) { return; }
+        if (Array.isArray(f) && f[0] === 'OK' && f[1] === ev.id) { if (f[2]) finish(resolve); else finish(reject, new Error('The relay refused it: ' + String(f[3] || ''))); }
+      };
+    });
+    return { sas: xferSas(browserPub, s, c) };
+  },
+  // BROWSER: the member says the two check codes match. Only now do we become that account; the key is dropped.
+  async confirmBrowserLink(mnemonic, backedUp, name, avatar) {
+    linkSk = null;
+    const r = await window.TrinityIdentity.importMnemonic(mnemonic);
+    if (backedUp) { try { const np = r && r.npub; if (np) localStorage.setItem('trinityone.backedup.' + np, backedUp); } catch (e) {} }
+    if (name || avatar) { try { r.name = name || ''; r.avatar = avatar || null; window.TrinityIdentity.current = r; window.dispatchEvent(new CustomEvent('trinity-identity', { detail: r })); } catch (e) {} }
+    return r;
+  },
+  endBrowserLink() { linkSk = null; },
 
   // restore an identity from a pasted 12-word BIP-39 phrase. RECOVERY ALWAYS WINS: importing clears any
   // community-PIN lock and restores the plaintext seed, so a forgotten PIN can NEVER trap the key —
