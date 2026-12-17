@@ -10,11 +10,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadScreen } from './render-jsx-screen.mjs';
 import { miniReact, find, button, reads } from './render-jsx-screen.mjs';
+import { readFileSync } from 'node:fs';
 
 // The flow is open iff its first screen (the source picker) is on screen.
 const MODAL = (t) => (reads(t).includes('Upload a spreadsheet (CSV)') ? [1] : []);
 
-function boot({ caps, acting = !!caps, members = 0, step } = {}) {
+function boot({ caps, acting = !!caps, members = 0, step, extraWin = {} } = {}) {
   const { React: R, draw } = miniReact();
   const React = step == null ? R : { ...R, useState: (init) => (init === 0 ? [step, () => {}] : R.useState(init)) };
   const win = {
@@ -27,7 +28,7 @@ function boot({ caps, acting = !!caps, members = 0, step } = {}) {
     useStewardChurch: () => ({ name: 'Grace', features: {} }), useStewardSafeguard: () => ({ minors: [], approved: [], nophoto: [] }),
     useStewardMembers: () => Array.from({ length: members }, (_, i) => ({ pubkey: 'p' + i, name: 'M' + i })), useStewardGroups: () => [], useStewardRelays: () => [], useStewardStats: () => ({}),
     useStewardActivity: () => [], useStewardRosters: () => [], useStewardAdmitted: () => [], useStewardBlocked: () => [],
-    useStewardJoinPolicy: () => false, rosterReadyFrom: () => true, __realMemberCountHeld: null,
+    useStewardJoinPolicy: () => false, rosterReadyFrom: () => true, __realMemberCountHeld: null, ...extraWin,
   };
   const Panel = ({ title, children }) => R.createElement('section', { title }, children);
   const mod = loadScreen('app/stew-dashboard.jsx',
@@ -173,4 +174,50 @@ test('COPY: generic import surfaces do not hard-code ChurchSuite; the provider p
   assert.doesNotMatch(item, /ChurchSuite/, 'settings row: ' + item);
   let pt = b.draw(b.mod.DashImportPage, {}); press(pt, 'Start an import'); pt = b.draw(b.mod.DashImportPage, {});
   assert.match(reads(pt), /Connect ChurchSuite/, 'the real provider button must keep its name');
+});
+
+// ---- 2026-12-17 Planning Center connector (people-only): the SHIPPED modal, driven by its own handlers. ----
+// The live pull needs a real token and the running Suite; here the bridge is a fake that answers one PCO person.
+const PCO_SRC = readFileSync(new URL('../app/planningcenter.jsx', import.meta.url), 'utf8');
+function pcoBoot() {
+  const win = {};
+  const calls = [];
+  const bridge = {
+    get: async (url) => { calls.push(url); return { status: 200, headers: {}, body: { data: [{ id: '5', attributes: { first_name: 'Ada', last_name: 'Lovelace', child: false } }], meta: { total_count: 1 } } }; },
+    post: async () => ({ status: 500, headers: {}, body: null }),
+  };
+  const b = boot({ caps: ALLOWED, members: 0, extraWin: { __t1NativeHttp: bridge } });
+  new Function('window', 'unescape', 'encodeURIComponent', PCO_SRC)(b.win, unescape, encodeURIComponent);
+  return { ...b, calls };
+}
+const openPicker = (b) => { let t = b.draw(b.mod.DashImportPage, {}); press(t, 'Start an import'); return b.draw(b.mod.DashImportPage, {}); };
+const checkboxes = (t) => find(t, n => n.type === 'input' && (n.props || {}).type === 'checkbox');
+
+test('PLANNING CENTER (point of use): listed in the source picker, its connect step shows PCO help and not ChurchSuite', () => {
+  const b = pcoBoot();
+  let t = openPicker(b);
+  assert.ok(has(t, 'Connect Planning Center'), 'source list: ' + reads(t));
+  assert.ok(has(t, 'Connect ChurchSuite'));
+  press(t, 'Connect Planning Center'); t = b.draw(b.mod.DashImportPage, {});
+  const modal = find(t, n => (n.props || {}).title === 'Bring your data in');
+  assert.ok(modal.length >= 1, 'the import modal is on screen');
+  const said = reads(modal[modal.length - 1]);
+  assert.match(said, /In Planning Center, create a Personal Access Token/);
+  assert.doesNotMatch(said, /ChurchSuite/, 'PCO connect step must not mention ChurchSuite: ' + said);
+});
+
+test('PLANNING CENTER (point of use): after Connect the scope step offers People ONLY (ChurchSuite three: see data-import-surfaces test)', async () => {
+  const b = pcoBoot();
+  let t = openPicker(b);
+  press(t, 'Connect Planning Center'); t = b.draw(b.mod.DashImportPage, {});
+  find(t, n => n.type === 'input' && n.props.type === 'text')[0].props.onChange({ target: { value: 'app-id' } }); t = b.draw(b.mod.DashImportPage, {});
+  find(t, n => n.type === 'input' && n.props.type === 'password')[0].props.onChange({ target: { value: 'sekret' } }); t = b.draw(b.mod.DashImportPage, {});
+  await press(t, 'Connect'); t = b.draw(b.mod.DashImportPage, {});
+  assert.ok(b.calls.length >= 1 && b.calls.every(u => u.startsWith('https://api.planningcenteronline.com/')), 'only the PCO host is dialled: ' + b.calls);
+  { const m = find(t, n => (n.props || {}).title === 'Bring your data in'); t = m[m.length - 1]; }
+  const boxes = checkboxes(t);
+  assert.equal(boxes.length, 1, 'exactly one scope checkbox for PCO: ' + reads(t));
+  assert.deepEqual(boxes.map(x => !!x.props.checked), [true]);
+  assert.match(reads(t), /People/);
+  assert.doesNotMatch(reads(t), /Groups|Events/, 'no Groups/Events offered for PCO: ' + reads(t));
 });

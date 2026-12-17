@@ -9485,7 +9485,10 @@ window.SetupAccountsModal = SetupAccountsModal;
 // Callers (rule 2): DashImportPage (Settings → Import). Names here are unique across the shared classic-script scope.
 const DATA_IMPORT_SOURCES = [   // more providers slot in here: { id, label, hint, live, lib }
   { id: 'csv', label: 'Upload a spreadsheet (CSV)', hint: 'Export your people from your church software and pick the file. Works everywhere.', live: false },
-  { id: 'churchsuite', label: 'Connect ChurchSuite', hint: 'Bring people, groups and events straight across with your ChurchSuite API credentials.', live: true, lib: 'ChurchSuiteImport' },
+  { id: 'churchsuite', label: 'Connect ChurchSuite', hint: 'Bring people, groups and events straight across with your ChurchSuite API credentials.', live: true, lib: 'ChurchSuiteImport', scopes: ['people', 'groups', 'events'],
+    connectHelp: 'In ChurchSuite, create an API client (read-only is enough) and paste its details here. The secret is used once to sign in and is not saved.' },
+  { id: 'planningcenter', label: 'Connect Planning Center', hint: 'Bring people across with a Planning Center access token.', live: true, lib: 'PlanningCenterImport', scopes: ['people'],
+    connectHelp: 'In Planning Center, create a Personal Access Token (api.planningcenteronline.com/personal_access_tokens) and paste its Application ID into Client ID and its Secret into the secret field. They are used to sign in and are not saved.' },
 ];
 function dataImportHttp() {
   const b = window.__t1NativeHttp;
@@ -9506,7 +9509,7 @@ function DataImportModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated }
   const inner = { onClose, sg, kidPhotosAllowed, nameByPub, delegated };
   if (step === 'csv') return <SetupAccountsModal {...inner} />;
   if (step === 'people') return <SetupAccountsModal {...inner} initialRows={(fetched && fetched.rows) || []} />;
-  const pick = (s) => { setSource(s); setErr(''); setStep(s.live ? 'connect' : 'csv'); };
+  const pick = (s) => { setSource(s); setScope({ people: true, groups: false, events: false }); setErr(''); setStep(s.live ? 'connect' : 'csv'); };
   const connect = async () => {
     if (!lib || !http || busy) return;
     setBusy(true); setErr('');
@@ -9542,7 +9545,7 @@ function DataImportModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated }
               <b>{s.label}</b><div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 3, fontWeight: 400 }}>{s.hint}</div></button>)}
       </React.Fragment> : null}
       {step === 'connect' ? <React.Fragment>
-        <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 10 }}>In ChurchSuite, create an API client (read-only is enough) and paste its details here. The secret is used once to sign in and is not saved.</div>
+        <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 10 }}>{(source && source.connectHelp) || ''}</div>
         <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 10 }}>Client ID
           <input type="text" value={creds.clientId} autoComplete="off" spellCheck={false} onChange={e => setCreds(c => ({ ...c, clientId: e.target.value }))} style={box} /></label>
         <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600 }}>Client secret
@@ -9555,7 +9558,7 @@ function DataImportModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated }
       </React.Fragment> : null}
       {step === 'scope' ? <React.Fragment>
         <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 10 }}>Connected. What would you like to bring in?</div>
-        {[['people', 'People', 'Become ready-made accounts you review before anything is made.'], ['groups', 'Groups', 'Previewed here; adding them to TrinityOne comes in the installed app.'], ['events', 'Events', 'Previewed here; adding them to TrinityOne comes in the installed app.']].map(([k, n, d]) => (
+        {[['people', 'People', 'Become ready-made accounts you review before anything is made.'], ['groups', 'Groups', 'Previewed here; adding them to TrinityOne comes in the installed app.'], ['events', 'Events', 'Previewed here; adding them to TrinityOne comes in the installed app.']].filter(([k]) => ((source && source.scopes) || ['people', 'groups', 'events']).includes(k)).map(([k, n, d]) => (
           <label key={k} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '8px 0', fontSize: 14 }}>
             <input type="checkbox" checked={!!scope[k]} onChange={e => setScope(s => ({ ...s, [k]: e.target.checked }))} style={{ marginTop: 3 }} />
             <span><b>{n}</b><span style={{ display: 'block', fontSize: 12.5, color: 'var(--ink-3)' }}>{d}</span></span></label>))}

@@ -8,8 +8,9 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 /// Allowed hosts, exact match after lowercasing. One entry per named host, added deliberately with its
-/// connector. ChurchSuite's two must stay in step with TOKEN_URL / API in app/churchsuite.jsx.
-pub const ALLOWED_HOSTS: &[&str] = &["login.churchsuite.com", "api.churchsuite.com"];
+/// connector. ChurchSuite's two must stay in step with TOKEN_URL / API in app/churchsuite.jsx;
+/// Planning Center's one with API in app/planningcenter.jsx.
+pub const ALLOWED_HOSTS: &[&str] = &["login.churchsuite.com", "api.churchsuite.com", "api.planningcenteronline.com"];
 
 const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
 const GENERIC_ERR: &str = "request failed";
@@ -127,8 +128,15 @@ mod tests {
     }
 
     #[test]
-    fn allow_list_is_exactly_the_two_churchsuite_hosts() {
-        assert_eq!(super::ALLOWED_HOSTS, &["login.churchsuite.com", "api.churchsuite.com"]);
+    fn allow_list_is_exactly_the_expected_hosts() {
+        assert_eq!(super::ALLOWED_HOSTS, &["login.churchsuite.com", "api.churchsuite.com", "api.planningcenteronline.com"]);
+    }
+
+    #[test]
+    fn planning_center_host_is_exact() {
+        assert!(v("GET", "https://api.planningcenteronline.com/people/v2/people").is_ok());
+        assert!(v("GET", "https://api.planningcenteronline.com.evil.com/x").is_err());
+        assert!(v("GET", "https://upload.planningcenteronline.com/x").is_err());
     }
 
     #[test]
