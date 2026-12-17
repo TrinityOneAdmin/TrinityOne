@@ -202,7 +202,7 @@ test('screen: tapping "Sign in with my phone" shows the QR for the throwaway key
   const tree = draw();
   assert.deepEqual(calls.begin, ['wss://relay.example/ws'], 'the sign-in did not start on the church relay');
   const said = reads(tree);
-  assert.match(said, /Connect a browser/, 'the screen does not tell the member where to scan from');
+  assert.match(said, /Connect another device/, 'the screen does not tell the member where to scan from');
   assert.match(JSON.stringify(tree), /trinityone\/link#b{64}@wss:\/\/relay\.example\/ws/, 'the QR does not carry the throwaway key and relay');
   button(tree, 'Back')[0].props.onClick();
   assert.equal(calls.end, 1, 'Back left the throwaway key alive');

@@ -11,10 +11,14 @@
 // Users (CLAUDE.md rule 2): _parseOg is called by the /link-preview endpoint (gateway.mjs:10075).
 // isPrivateIp is called by assertPublicUrl (gateway.mjs:7766). Bubble is called by ChatRoom
 // (screens-chat.jsx:2560) and DMThread (screens-chat.jsx:3494).
-import { describe, it } from 'node:test';
+import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { requireFreePort } from './test-ports.mjs';
 import { loadScreen, miniReact, find } from './render-jsx-screen.mjs';
 
 const ROOT = new URL('../', import.meta.url).pathname;
@@ -155,5 +159,83 @@ describe('POINT OF USE: link preview in Bubble', () => {
   it('hidePreview=true suppresses the preview (childsafe rooms)', () => {
     const previews = findPreviews(drawBubble(true));
     assert.equal(previews.length, 0, 'no preview should render when hidden');
+  });
+});
+
+// ── 4. POINT OF USE: DMThread hides previews from a young person (audit 2026-12-17 #3) ──────────────
+// DMThread's own reader derivation: ctx.safeguard.isMinor (confirmed) OR Fellowship.assumeMinor(church) (engine,
+// fails safe to "minor" on error). Both reach the same `hidden` prop of TrinityLinkPreview.Previews.
+const PEER = 'b'.repeat(64);
+async function drawDM({ isMinor = false, assume = false, assumeThrows = false } = {}) {
+  const { React, draw } = miniReact();
+  const F = {
+    myPubkey: ME, relays: ['wss://relay.example'], ready: Promise.resolve(),
+    subscribeThread: (_p, add) => { add({ id: 'm1', mine: false, pubkey: PEER, ts: 1760000000, content: 'read https://example.com/article' }); return () => {}; },
+    outboxForPeer: () => [], onOutbox: () => () => {}, dmPlaintextOf: () => '', displayFor: () => ({ handle: 'Sam' }),
+    requestProfiles: () => {}, reactDM: () => {}, sendDM: async () => ({}), requeue: () => true, dropQueued: () => {},
+    assumeMinor: async () => { if (assumeThrows) throw new Error('offline'); return assume; },
+  };
+  const TLP = { Previews: function Previews({ text, hidden }) { return hidden ? null : React.createElement('div', { 'data-testid': 'link-preview', 'data-text': text }); } };
+  const mod = loadScreen('app/screens-chat.jsx', ['DMThread', 'DMSwipe'], {
+    React,
+    window: { matchMedia: () => ({ matches: true }), Fellowship: F, TrinityLinkPreview: TLP, addEventListener() {}, removeEventListener() {} },
+    TrinityLinkPreview: TLP,
+    document: { createElement: () => ({ style: {}, appendChild() {}, remove() {}, click() {} }), body: { appendChild() {}, removeChild() {} }, addEventListener() {}, removeEventListener() {} },
+    location: { search: '', href: 'https://app.trinityone.church/' },
+    setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {},
+    lsGet: (_k, d) => d, lsSet: () => {}, todayISO: () => '2026-12-17',
+    Icon: ({ name }) => React.createElement('i', { 'data-icon': name }),
+    IconBtn: ({ name, title, onClick }) => React.createElement('button', { title: title || name, onClick }),
+    Overlay: ({ children }) => children, ScreenScroll: ({ children }) => children,
+    ChurchPill: () => null, UserAvatar: () => null, SectionLabel: ({ children }) => children,
+    BottomSheet: ({ open, children }) => (open ? children : null),
+    safeCssColor: (c) => c, relTime: () => 'now', D: { GROUPS: [], RELAYS: [] },
+  });
+  const ctx = { toast() {}, canDMPeer: () => true, connTick: 0, openDM() {}, church: { npub: 'npub1church', id: CHURCH, name: 'T' }, safeguard: { isMinor, clearanceKnown: true } };
+  const props = { peer: PEER, open: true, onClose() {}, ctx, docked: false };
+  draw(mod.DMThread, props);                 // the subscription and the engine question start in effects
+  await new Promise(r => setImmediate(r)); await Promise.resolve();
+  return draw(mod.DMThread, props);
+}
+
+describe('POINT OF USE: link preview in DMThread', () => {
+  it('an adult reader sees the preview under a DM that contains a URL', async () => {
+    const hits = findPreviews(await drawDM());
+    assert.ok(hits.length >= 1, 'no preview rendered for an adult in a DM - the feature is not on the screen');
+    assert.ok(hits[0].props['data-text'].includes('https://example.com/article'));
+  });
+  it('a confirmed minor sees NO preview in a DM', async () => {
+    assert.equal(findPreviews(await drawDM({ isMinor: true })).length, 0, 'a minor was shown a link preview in a DM');
+  });
+  it('a reader the engine ASSUMES is a minor sees NO preview in a DM', async () => {
+    assert.equal(findPreviews(await drawDM({ assume: true })).length, 0, 'an assumed minor was shown a link preview in a DM');
+  });
+  it('if the engine cannot answer, the reader is treated as a minor (fails safe): no preview', async () => {
+    assert.equal(findPreviews(await drawDM({ assumeThrows: true })).length, 0, 'a preview was shown while the minor question could not be answered');
+  });
+});
+
+// ── 5. POINT OF USE: the REAL gateway rate-limits /link-preview per IP (audit 2026-12-17 #2) ─────────
+// Requests with no ?url= are answered 400 before any outbound fetch, so this never touches the network; the
+// limiter counts BEFORE that check. Deleting the limiter call from the route turns the 429 assertion red.
+describe('POINT OF USE: /link-preview rate limit (30 per IP per minute)', () => {
+  const GPORT = 19347;
+  let proc, dataDir;
+  before(async () => {
+    await requireFreePort(GPORT, 'a-link-preview-parses-and-hides.test.mjs (it spawns its own gateway)');
+    dataDir = mkdtempSync(join(tmpdir(), 'trin-lp-rl-'));
+    proc = spawn(process.execPath, ['scripts/gateway.mjs', String(GPORT)], { cwd: ROOT, stdio: 'ignore', env: { ...process.env, TRINITY_DATA_DIR: dataDir, TRINITY_TAILSCALE_BIN: '/nonexistent' } });
+    const t0 = Date.now();
+    while (Date.now() - t0 < 25000) { try { if ((await fetch(`http://127.0.0.1:${GPORT}/status`)).ok) break; } catch {} await new Promise(r => setTimeout(r, 150)); }
+  });
+  after(() => { try { proc && proc.kill('SIGKILL'); } catch {} try { rmSync(dataDir, { recursive: true, force: true }); } catch {} });
+  const hit = (ip) => fetch(`http://127.0.0.1:${GPORT}/link-preview`, { headers: { 'x-forwarded-for': ip } }).then(r => r.status);
+
+  it('allows 30 requests from one IP, refuses the 31st with 429, and still serves a different IP', async () => {
+    const codes = [];
+    for (let i = 0; i < 30; i++) codes.push(await hit('203.0.113.7'));
+    assert.ok(codes.every(c => c === 400), 'under the cap every request should reach the handler (400 missing url), got ' + codes.join(','));
+    assert.equal(await hit('203.0.113.7'), 429, 'the 31st request in a minute from one IP was not refused');
+    assert.equal(await hit('198.51.100.9'), 400, 'a different IP was limited by someone else\'s requests');
   });
 });
