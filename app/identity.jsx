@@ -307,10 +307,14 @@ function IdentityOnboarding({ open, identity, onSave, onSkip, onJustRead, initia
   };
   const confirmBrowserLink = async () => {
     setBStage('busy'); setRErr('');
-    try { await window.TrinityIdentity.confirmBrowserLink((bSeen || {}).mnemonic, (bSeen || {}).backedUp, (bSeen || {}).name, (bSeen || {}).avatar); }
+    let holdback;
+    try {
+      holdback = await window.TrinityIdentity.awaitBrowserHoldback(bLink.relay, bLink.pub, (bSeen || {}).wrapped, 15000);
+      await window.TrinityIdentity.confirmBrowserLink(holdback.mnemonic, holdback.backedUp, holdback.name, holdback.avatar, holdback.churchPub);
+    }
     catch (e) { startBrowserLink(); setRErr((e && e.message) || 'Couldn’t finish — here is a fresh code, please try again.'); return; }
     // finishRestore sets 'Finding your church…' itself; until then the busy screen falls back to 'Signing you in…'.
-    try { await finishRestore({ churchPub: (bSeen || {}).churchPub || null }); }
+    try { await finishRestore({ churchPub: (holdback && holdback.churchPub) || null }); }
     catch (e) { setBStage('failed'); setRBusy(''); setRErr('You’re signed in, but we couldn’t finish looking for your church. Go back and use your church’s invite link or QR code.'); }
   };
   // Scanning the old phone's reply DECRYPTS but does not adopt — it hands back the check code and the account

@@ -563,18 +563,30 @@ function _linkRelayKnown(relay) {
   return known.some(u => norm(u) === norm(relay));
 }
 function ConnectBrowserSheet({ open, onClose, ctx }) {
-  const [stage, setStage] = useIx('intro');   // intro | scan | busy | check
+  const [stage, setStage] = useIx('intro');   // intro | scan | busy | check | releasing
   const [sas, setSas] = useIx('');
   const [err, setErr] = useIx('');
-  useIxE(() => { if (!open) { setStage('intro'); setSas(''); setErr(''); } }, [open]);
+  const holdbackRef = React.useRef(null);
+  useIxE(() => { if (!open) { setStage('intro'); setSas(''); setErr(''); holdbackRef.current = null; } }, [open]);
   const onScan = async (text) => {
     setErr(''); setStage('busy');
     try {
       const m = /^trinityone\/link#[0-9a-f]{64}@(\S+)$/i.exec(String(text || '').trim());
       if (m && !_linkRelayKnown(m[1])) throw new Error('That code is for a relay this phone doesn’t use, so it wasn’t sent anything.');
       const r = await window.TrinityIdentity.sendBrowserLink(text);
+      holdbackRef.current = { holdbackKey: r.holdbackKey, senderSk: r.senderSk, browserPub: r.browserPub, relayUrl: r.relayUrl };
       setSas(r.sas); setStage('check');
     } catch (e) { setErr((e && e.message) || 'That wasn’t a TrinityOne sign-in code.'); setStage('scan'); }
+  };
+  const onConfirm = async () => {
+    setStage('releasing'); setErr('');
+    try {
+      const h = holdbackRef.current;
+      if (!h) throw new Error('No holdback key — please scan again.');
+      await window.TrinityIdentity.releaseBrowserHoldback(h.holdbackKey, h.senderSk, h.browserPub, h.relayUrl);
+      holdbackRef.current = null;
+      onClose(); ctx.toast('Connected');
+    } catch (e) { setErr((e && e.message) || 'Couldn’t finish — please try again.'); setStage('check'); }
   };
   return (
     <BottomSheet open={open} onClose={onClose} maxHeight="88%" z={60}>
@@ -596,6 +608,8 @@ function ConnectBrowserSheet({ open, onClose, ctx }) {
           onManual={onScan} manualPrompt="Paste the code from the computer" />
       </React.Fragment>) : stage === 'busy' ? (
         <p style={{ textAlign: 'center', fontSize: 15, color: 'var(--ink-2)', fontWeight: 600, margin: '20px 0' }}>Sending…</p>
+      ) : stage === 'releasing' ? (
+        <p style={{ textAlign: 'center', fontSize: 15, color: 'var(--ink-2)', fontWeight: 600, margin: '20px 0' }}>Finishing…</p>
       ) : (<React.Fragment>
         <p style={{ fontFamily: 'var(--font-read)', fontSize: 15.5, lineHeight: 1.55, color: 'var(--ink-2)', margin: '4px 0 14px', textWrap: 'pretty' }}>
           The computer is showing a check code. Does it match this one?
@@ -604,7 +618,7 @@ function ConnectBrowserSheet({ open, onClose, ctx }) {
           <div style={{ fontSize: 12.5, color: 'var(--ink-3)', fontWeight: 700, letterSpacing: '.5px' }}>CHECK CODE</div>
           <div style={{ fontFamily: 'var(--mono)', fontSize: 25, fontWeight: 700, letterSpacing: '3px', color: 'var(--ink)', margin: '4px 0 2px' }}>{sas}</div>
         </div>
-        <button onClick={() => { onClose(); ctx.toast('Connected'); }} style={{ width: '100%', padding: 15, borderRadius: 15, border: 'none', cursor: 'pointer', background: 'var(--clay)', color: 'var(--on-clay)', fontFamily: 'var(--font-ui)', fontSize: 16, fontWeight: 700 }}>They match</button>
+        <button onClick={onConfirm} style={{ width: '100%', padding: 15, borderRadius: 15, border: 'none', cursor: 'pointer', background: 'var(--clay)', color: 'var(--on-clay)', fontFamily: 'var(--font-ui)', fontSize: 16, fontWeight: 700 }}>They match</button>
         <button onClick={() => { setSas(''); setErr('Stopped — if the codes differ, the code you scanned was read by another computer. Scan the fresh code it shows, and tell a steward if it happens again.'); setStage('scan'); }} style={{ width: '100%', padding: 13, borderRadius: 14, border: '1px solid var(--line)', cursor: 'pointer', background: 'var(--surface)', fontFamily: 'var(--font-ui)', fontSize: 15, fontWeight: 700, color: 'var(--ink)', marginTop: 8 }}>They’re different</button>
       </React.Fragment>)}
     </BottomSheet>
