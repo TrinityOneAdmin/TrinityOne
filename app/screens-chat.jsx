@@ -410,7 +410,7 @@ function ChatScreen({ ctx }) {
   //
   // So ask the engine, which distinguishes "this church says they are not a child" from "we have not heard",
   // and remembers the answer. Start from what we already know so nothing flickers.
-  const [assumeMinor, setAssumeMinor] = React.useState(false);
+  const [assumeMinor, setAssumeMinor] = React.useState(true);
   // WHICH CHURCH has the engine answered for? Only the tour's Groups step reads it (data-tour-minor below): until
   // THIS church has answered, "not a child" is a guess, and the tour must not word the step on a guess (audit L3).
   // Keyed by npub, not a yes/no: this screen is not keyed by church, so a yes/no would carry the last church's
@@ -1939,7 +1939,7 @@ function GroupInfo({ group, open, onClose, ctx }) {
   // src/fellowship.src.js _assumeMinor). So ask the engine, which answers false when the church clears
   // nobody (→ the list simply shows), and true when safeguarding is in use and this member is unheard-of or
   // offline (→ assume a minor, fail safe). Start from what we already know so nothing flickers.
-  const [assumeMinor, setAssumeMinor] = useC(false);
+  const [assumeMinor, setAssumeMinor] = useC(true);
   useCE(() => {
     let live = true;
     const np = ctx.church && ctx.church.npub;
@@ -3299,7 +3299,7 @@ function DMThread({ peer, open, onClose, ctx, docked }) {
   const [dmMenuFor, setDmMenuFor] = useC(null);   // which message has its three-dots menu open — mirrors `menuFor` in ChatRoom
   // LINK PREVIEWS ARE HIDDEN FROM A YOUNG PERSON (same reader derivation as ChatScreen: the engine's `assumeMinor`
   // answer, or this member's own confirmed minor flag). Fails safe: if the engine errors we ASSUME a minor.
-  const [dmAssumeMinor, setDmAssumeMinor] = useC(false);
+  const [dmAssumeMinor, setDmAssumeMinor] = useC(true);
   useCE(() => {
     let live = true;
     const np = ctx && ctx.church && ctx.church.npub, F = window.Fellowship;
