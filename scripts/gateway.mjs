@@ -5,6 +5,8 @@
 //
 //   node scripts/gateway.mjs [port]        default port 8090
 import { createServer } from 'http';
+import { request as httpsRequest } from 'https';
+import { request as httpRequest } from 'http';
 import { WebSocketServer } from 'ws';
 import { readFileSync, writeFileSync, appendFileSync, renameSync, statSync, lstatSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, unlinkSync, rmSync, statfsSync, accessSync, openSync, fsyncSync, closeSync, constants as fsConstants } from 'fs';
 import { Transform } from 'stream';
@@ -7763,7 +7765,7 @@ const decodeXml = (s) => String(s || '').replace(/&amp;/g, '&').replace(/&lt;/g,
 // ---- SSRF guard: the /feed and /audiofeed proxies fetch church-supplied URLs server-side. Only
 // allow public http(s) hosts, re-checked on every redirect hop, so the proxy can't be aimed at the
 // gateway's own network — cloud metadata (169.254.169.254), localhost, or LAN admin panels.
-// (Residual: DNS rebinding between this lookup and fetch's own resolution; acceptable for the pilot.)
+// DNS rebinding closed: fetchText pins the validated IP via a custom lookup callback.
 function isPrivateIp(ip) {
   ip = String(ip).toLowerCase();
   const v4 = ip.replace(/^::ffff:/, '').match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
@@ -7781,16 +7783,42 @@ async function assertPublicUrl(raw) {
   if (!host || /^(localhost|.*\.localhost|.*\.local|.*\.internal)$/i.test(host)) throw new Error('blocked host');
   let addrs; try { addrs = await dnsLookup(host, { all: true }); } catch { throw new Error('dns'); }
   for (const a of addrs) if (isPrivateIp(a.address)) throw new Error('blocked address');
-  return u;
+  return { url: u, address: addrs[0].address, family: addrs[0].family };
+}
+function _pinnedFetch(parsedUrl, pinnedAddr, pinnedFamily) {
+  const mod = parsedUrl.protocol === 'https:' ? httpsRequest : httpRequest;
+  const port = parsedUrl.port || (parsedUrl.protocol === 'https:' ? 443 : 80);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { req.destroy(); reject(new Error('timeout')); }, 8000);
+    const req = mod({
+      hostname: parsedUrl.hostname, port, path: parsedUrl.pathname + parsedUrl.search,
+      method: 'GET', headers: { 'user-agent': 'Mozilla/5.0 (compatible; TrinityOne/1.0)', host: parsedUrl.host },
+      servername: parsedUrl.hostname,
+      lookup: (_host, opts, cb) => { if (typeof opts === 'function') { cb = opts; } cb(null, opts && opts.all ? [{ address: pinnedAddr, family: pinnedFamily }] : pinnedAddr, pinnedFamily); },
+    }, (res) => {
+      clearTimeout(timer);
+      if (res.statusCode >= 300 && res.statusCode < 400) {
+        res.resume();
+        resolve({ status: res.statusCode, headers: { get: (k) => res.headers[k.toLowerCase()] || null }, ok: false, body: null });
+        return;
+      }
+      const chunks = []; let total = 0;
+      res.on('data', (c) => { total += c.length; if (total > MAX_PROXY_BYTES) { res.destroy(); reject(new Error('response too large')); } else chunks.push(c); });
+      res.on('end', () => resolve({ status: res.statusCode, ok: res.statusCode >= 200 && res.statusCode < 300, text: () => Buffer.concat(chunks).toString('utf8'), headers: { get: (k) => res.headers[k.toLowerCase()] || null } }));
+      res.on('error', reject);
+    });
+    req.on('error', (e) => { clearTimeout(timer); reject(e); });
+    req.end();
+  });
 }
 async function fetchText(url) {
   let cur = url;
   for (let hop = 0; hop < 5; hop++) {
-    await assertPublicUrl(cur);
-    const r = await fetch(cur, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; TrinityOne/1.0)' }, redirect: 'manual', signal: AbortSignal.timeout(8000) });
+    const { url: validUrl, address, family } = await assertPublicUrl(cur);
+    const r = await _pinnedFetch(validUrl, address, family);
     if (r.status >= 300 && r.status < 400) { const loc = r.headers.get('location'); if (!loc) throw new Error('bad redirect'); cur = new URL(loc, cur).toString(); continue; }
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    return readCapped(r, MAX_PROXY_BYTES);
+    return typeof r.text === 'function' ? await r.text() : '';
   }
   throw new Error('too many redirects');
 }
