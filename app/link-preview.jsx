@@ -31,13 +31,12 @@ var TrinityLinkPreview = (function () {
   function PreviewCard({ url, origin, hidden }) {
     var ref = React.useRef(null);
     var _s = React.useState(0), tick = _s[1];
+    var _img = React.useState(false), showImg = _img[0], setShowImg = _img[1];
     React.useEffect(function () { fetchPreview(url, origin); return subscribe(url, function () { tick(function (n) { return n + 1; }); }); }, [url, origin]);
 
     var data = cache[url];
     if (!data || data.status === 'loading' || data.status === 'error' || hidden) return null;
     if (!data.title && !data.description) return null;
-
-    var _img = React.useState(false), showImg = _img[0], setShowImg = _img[1];
 
     return (
       <div ref={ref} style={{ marginTop: 6, borderRadius: 10, overflow: 'hidden', border: '1px solid var(--line)', background: 'var(--surface-2)', maxWidth: 340, cursor: 'pointer' }}
