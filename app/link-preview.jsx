@@ -17,6 +17,10 @@ var TrinityLinkPreview = (function () {
   function fetchPreview(url, origin) {
     if (cache[url]) return cache[url];
     cache[url] = { status: 'loading' };
+    if (!origin && typeof Capacitor !== 'undefined' && Capacitor.isNativePlatform && Capacitor.isNativePlatform()) {
+      var FS = window.Fellowship, rl = FS && FS.relays;
+      if (rl && rl.length) origin = String(rl[0]).replace(/^wss:\/\//i, 'https://').replace(/^ws:\/\//i, 'http://').replace(/\/relay\/?$/, '').replace(/\/+$/, '');
+    }
     var endpoint = (origin || '') + '/link-preview?url=' + encodeURIComponent(url);
     fetch(endpoint).then(function (r) { return r.json(); }).then(function (data) {
       if (data.error) { cache[url] = { status: 'error' }; } else { cache[url] = { status: 'ready', title: data.title || '', description: data.description || '', image: data.image || '', siteName: data.siteName || '', url: data.url || url }; }
