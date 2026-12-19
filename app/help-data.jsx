@@ -807,11 +807,11 @@ window.HelpData = {
       id: 'console-import',
       illo: 'people',
       title: 'Bringing your people across',
-      summary: 'Connect ChurchSuite (or a spreadsheet) and turn your existing people into ready-made accounts — you review every name, and who is a child, before anything is made.',
+      summary: 'Connect your church software (or a spreadsheet) and turn your existing people into ready-made accounts — you review every name, and who is a child, before anything is made.',
       minutes: 4,
       blocks: [
         // ---- GENERAL: true for any connector (and mostly for a spreadsheet) ----
-        { type: 'p', text: 'Import reads the people out of your church software and turns them into ready-made accounts you review before anything is created. This works for any service TrinityOne can connect to, and for a plain spreadsheet. Connecting a live service (like ChurchSuite or Planning Center) needs the desktop Suite; a phone can’t reach them directly, so those options are greyed out there.' },
+        { type: 'p', text: 'Import reads the people out of your church software and turns them into ready-made accounts you review before anything is created. This works for any service TrinityOne can connect to, and for a plain spreadsheet. Connecting a live service needs the desktop Suite; a phone can’t reach one directly, so those options are greyed out there.' },
         { type: 'steps', label: 'In TrinityOne — the same for every source', items: [
           'Settings → Import, then pick your source: a spreadsheet, or a service to connect. A service asks for its sign-in details; a spreadsheet asks for the file.',
           'Choose what to bring in. People become accounts you review; groups and events (where a service has them) are previewed only for now.',

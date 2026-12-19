@@ -9618,7 +9618,7 @@ function DashImportPage() {
   return (
     <Panel title="Bring your data in">
       <div style={{ fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.55, marginBottom: 12 }}>
-        Moving from church management software? Bring your people across from a spreadsheet, or connect ChurchSuite in the desktop app to read people, groups and events. You review everything — especially who is a child — before any account is made. This is separate from <b>Backup &amp; data</b>, which saves and restores TrinityOne’s own copy.
+        Moving from church management software? Bring your people across from a spreadsheet, or connect your church software in the desktop app to read people, groups and events. You review everything — especially who is a child — before any account is made. This is separate from <b>Backup &amp; data</b>, which saves and restores TrinityOne’s own copy.
       </div>
       <button onClick={() => setOpen(true)} className="sk-btn sk-btn--primary">Start an import</button>
       {open ? <DataImportHost onClose={() => setOpen(false)} /> : null}
