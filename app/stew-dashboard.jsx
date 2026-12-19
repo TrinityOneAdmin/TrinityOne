@@ -8496,6 +8496,7 @@ function _BibleProviderCard(props) {
               onChange={function(ev) { onUpdate(idx, { key: ev.target.value, list: null }); setErr(''); }} style={Object.assign({}, inp, { flex: 1 })} />
             <button onClick={validate} disabled={checking || !card.key.trim()} className="sk-btn sk-btn--clay" style={{ padding: '9px 16px', fontSize: 13.5, opacity: (checking || !card.key.trim()) ? .5 : 1 }}>Validate</button>
           </div>
+          {card.hadKey && !card.key ? <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 4 }}>Your key is stored securely. Re-enter it here to save changes.</div> : null}
           {checking ? <div role="status" style={{ marginTop: 8, fontSize: 13, color: 'var(--ink-2)' }}>Checking your key…</div> : null}
           {err ? <div role="alert" style={{ marginTop: 8, fontSize: 13.5, color: 'var(--rose, #b4533f)' }}>{err}</div> : null}
           {!card.list && Object.keys(card.picked).length ? (
@@ -8540,7 +8541,7 @@ function _cardsFromSaved(saved, emptyCard) {
   var cards = Object.keys(byProv).map(function(p) {
     var pk = {};
     byProv[p].forEach(function(t) { pk[t.providerBibleId] = true; });
-    return { provId: p, key: '', list: null, picked: pk };
+    return { provId: p, key: '', list: null, picked: pk, hadKey: true };
   });
   if (saved.requests && saved.requests.length) {
     saved.requests.forEach(function(r) {
