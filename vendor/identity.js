@@ -11933,6 +11933,8 @@ zoo`.split("\n"));
   var _lockWork = Promise.resolve();
   var XFER_PREFIX = "trinityone:xfer:";
   var xferSk = null;
+  var linkSk = null;
+  var LINK_PREFIX = "trinityone/link#";
   var xferPending = null;
   function xferSas(recvPubHex, sendPubHex, ct) {
     const A = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -12483,6 +12485,316 @@ zoo`.split("\n"));
     endTransfer() {
       xferSk = null;
       xferPending = null;
+    },
+    // ── RELAY-MEDIATED SIGN-IN: a browser with no account shows a QR, the member's phone scans it ──
+    // Same payload and same check code as the phone-to-phone transfer, but the sealed words travel as an EPHEMERAL
+    // relay event (kind 20078, d=trinityone/xfer, never stored) instead of a second QR, because a computer has no
+    // camera pointed at the phone. The relay only ever sees ciphertext sealed to a throwaway key.
+    // BROWSER: make the throwaway key and the QR text. `relayUrl` is the relay both sides will talk to.
+    beginBrowserLink(relayUrl) {
+      linkSk = generateSecretKey();
+      const pub = getPublicKey(linkSk);
+      return { pub, relay: relayUrl, qr: LINK_PREFIX + pub + "@" + relayUrl };
+    },
+    // BROWSER: wait for the phone's sealed event, open it, validate it. Does NOT adopt the account — the caller shows
+    // `sas`, the member compares it with the phone, and only then calls confirmBrowserLink(mnemonic).
+    // Anything that does not verify, is not addressed to us, or does not open is IGNORED (keep waiting) — a stranger
+    // spraying junk at the relay must not be able to cancel a sign-in. Rejects on timeout (default 60s).
+    awaitBrowserLink(relayUrl, throwawayPub, timeoutMs) {
+      const limit = timeoutMs > 0 ? timeoutMs : 6e4;
+      return new Promise((resolve, reject) => {
+        if (!linkSk || getPublicKey(linkSk) !== throwawayPub) {
+          reject(new Error("Start the sign-in on this screen first."));
+          return;
+        }
+        const sk = linkSk;
+        let ws = null, done = false, timer = null;
+        const finish = (fn, v) => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          try {
+            ws && ws.close();
+          } catch (e) {
+          }
+          fn(v);
+        };
+        timer = setTimeout(() => finish(reject, new Error("That code timed out \u2014 a fresh one is ready.")), limit);
+        try {
+          ws = new WebSocket(relayUrl);
+        } catch (e) {
+          finish(reject, new Error("Couldn\u2019t reach the relay."));
+          return;
+        }
+        ws.onopen = () => {
+          try {
+            ws.send(JSON.stringify(["REQ", "link", { kinds: [20078], "#p": [throwawayPub] }]));
+          } catch (e) {
+          }
+        };
+        ws.onerror = () => finish(reject, new Error("Couldn\u2019t reach the relay."));
+        ws.onmessage = (m) => {
+          let f = null;
+          try {
+            f = JSON.parse(m.data);
+          } catch (e) {
+            return;
+          }
+          if (!Array.isArray(f) || f[0] !== "EVENT" || f[1] !== "link" || !f[2]) return;
+          const ev = f[2];
+          try {
+            if (ev.kind !== 20078 || !verifyEvent(ev)) return;
+            if (!(ev.tags || []).some((t) => t[0] === "p" && t[1] === throwawayPub)) return;
+            const o = JSON.parse(ev.content);
+            if (!o || o.t !== "trinityone/link" || !/^[0-9a-f]{64}$/i.test(o.s || "") || !o.c) return;
+            const decrypted = v2.decrypt(o.c, v2.utils.getConversationKey(sk, o.s));
+            if (!decrypted) return;
+            finish(resolve, { sas: xferSas(throwawayPub, o.s, o.c), wrapped: decrypted, senderPub: o.s, relay: relayUrl });
+          } catch (e) {
+          }
+        };
+      });
+    },
+    // BROWSER: after user confirms SAS, wait for the phone to release the holdback key so the AES-wrapped
+    // mnemonic can be decrypted. 15s timeout; on failure the browser mints a fresh QR. The orphaned blob
+    // on the relay is cryptographically useless without the holdback key.
+    awaitBrowserHoldback(relayUrl, throwawayPub, wrapped, timeoutMs) {
+      const limit = timeoutMs > 0 ? timeoutMs : 15e3;
+      return new Promise((resolve, reject) => {
+        if (!linkSk || getPublicKey(linkSk) !== throwawayPub) {
+          reject(new Error("Start the sign-in on this screen first."));
+          return;
+        }
+        const sk = linkSk;
+        let ws = null, done = false, timer = null;
+        const finish = (fn, v) => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          try {
+            ws && ws.close();
+          } catch (e) {
+          }
+          fn(v);
+        };
+        timer = setTimeout(() => finish(reject, new Error("Your phone couldn\u2019t finish \u2014 please try again.")), limit);
+        try {
+          ws = new WebSocket(relayUrl);
+        } catch (e) {
+          finish(reject, new Error("Couldn\u2019t reach the relay."));
+          return;
+        }
+        ws.onopen = () => {
+          try {
+            ws.send(JSON.stringify(["REQ", "link-confirm", { kinds: [20078], "#p": [throwawayPub] }]));
+          } catch (e) {
+          }
+        };
+        ws.onerror = () => finish(reject, new Error("Couldn\u2019t reach the relay."));
+        ws.onmessage = (m) => {
+          let f = null;
+          try {
+            f = JSON.parse(m.data);
+          } catch (e) {
+            return;
+          }
+          if (!Array.isArray(f) || f[0] !== "EVENT" || f[1] !== "link-confirm" || !f[2]) return;
+          const ev = f[2];
+          try {
+            if (ev.kind !== 20078 || !verifyEvent(ev)) return;
+            if (!(ev.tags || []).some((t) => t[0] === "p" && t[1] === throwawayPub)) return;
+            const o = JSON.parse(ev.content);
+            if (!o || o.t !== "trinityone/link-confirm" || !o.hk) return;
+            const hk = v2.decrypt(o.hk, v2.utils.getConversationKey(sk, o.s));
+            if (!hk) return;
+            const hkBytes = b64d(hk);
+            crypto.subtle.importKey("raw", hkBytes, "AES-GCM", false, ["decrypt"]).then((aesKey) => {
+              const inner = JSON.parse(wrapped);
+              crypto.subtle.decrypt({ name: "AES-GCM", iv: b64d(inner.iv) }, aesKey, b64d(inner.ct)).then((plainBuf) => {
+                let payload;
+                try {
+                  payload = JSON.parse(new TextDecoder().decode(plainBuf));
+                } catch (e) {
+                  return;
+                }
+                if (!payload || !payload.mn) return;
+                const w = String(payload.mn || "").trim().toLowerCase().replace(/\s+/g, " ");
+                if (!validateMnemonic2(w, wordlist2)) return;
+                finish(resolve, { mnemonic: w, backedUp: payload.b || null, name: payload.n || "", avatar: payload.av || null, churchPub: payload.cp || null });
+              }).catch(() => {
+              });
+            }).catch(() => {
+            });
+          } catch (e) {
+          }
+        };
+      });
+    },
+    // PHONE: scan the browser's QR, seal this account's words to its throwaway key, publish the ephemeral event.
+    // Returns the check code for the phone to show. Throws if the QR is not ours or the relay refuses.
+    async sendBrowserLink(scannedQr) {
+      const q = String(scannedQr || "").trim();
+      const m = /^trinityone\/link#([0-9a-f]{64})@(wss?:\/\/\S+)$/i.exec(q);
+      if (!m) throw new Error("That doesn\u2019t look like a TrinityOne sign-in code.");
+      const browserPub = m[1].toLowerCase(), relayUrl = m[2];
+      const mn = await secureGet();
+      if (!mn) throw new Error("This phone\u2019s account is locked \u2014 unlock it first, then try again.");
+      const sk = generateSecretKey();
+      const s = getPublicKey(sk);
+      const ck = v2.utils.getConversationKey(sk, browserPub);
+      let b, n, av, cp;
+      try {
+        const cur = window.TrinityIdentity && window.TrinityIdentity.current;
+        const np = cur && cur.npub;
+        b = np && localStorage.getItem("trinityone.backedup." + np);
+        n = cur && cur.name;
+        av = cur && cur.avatar;
+        try {
+          cp = window.Fellowship && window.Fellowship.churchPub;
+        } catch (e2) {
+        }
+      } catch (e) {
+      }
+      const payload = JSON.stringify({ mn, b: b || void 0, n: n || void 0, av: av || void 0, cp: cp || void 0 });
+      const hk = crypto.getRandomValues(new Uint8Array(32));
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const aesKey = await crypto.subtle.importKey("raw", hk, "AES-GCM", false, ["encrypt"]);
+      const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, aesKey, new TextEncoder().encode(payload)));
+      const wrapped = JSON.stringify({ iv: b64e(iv), ct: b64e(ct) });
+      const c = v2.encrypt(wrapped, ck);
+      const ev = finalizeEvent({
+        kind: 20078,
+        created_at: Math.floor(Date.now() / 1e3),
+        tags: [["d", "trinityone/xfer"], ["p", browserPub]],
+        content: JSON.stringify({ v: 1, t: "trinityone/link", s, c })
+      }, sk);
+      await new Promise((resolve, reject) => {
+        let ws = null, done = false, timer = null;
+        const finish = (fn, v) => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          try {
+            ws && ws.close();
+          } catch (e) {
+          }
+          fn(v);
+        };
+        timer = setTimeout(() => finish(reject, new Error("The relay didn\u2019t answer \u2014 try again.")), 1e4);
+        try {
+          ws = new WebSocket(relayUrl);
+        } catch (e) {
+          finish(reject, new Error("Couldn\u2019t reach the relay."));
+          return;
+        }
+        ws.onopen = () => {
+          try {
+            ws.send(JSON.stringify(["EVENT", ev]));
+          } catch (e) {
+            finish(reject, e);
+          }
+        };
+        ws.onerror = () => finish(reject, new Error("Couldn\u2019t reach the relay."));
+        ws.onmessage = (x) => {
+          let f = null;
+          try {
+            f = JSON.parse(x.data);
+          } catch (e) {
+            return;
+          }
+          if (Array.isArray(f) && f[0] === "OK" && f[1] === ev.id) {
+            if (f[2]) finish(resolve);
+            else finish(reject, new Error("The relay refused it: " + String(f[3] || "")));
+          }
+        };
+      });
+      return { sas: xferSas(browserPub, s, c), holdbackKey: b64e(hk), senderSk: sk, browserPub, relayUrl };
+    },
+    // PHONE: after user confirms SAS match, publish the holdback key so the browser can decrypt the mnemonic.
+    // Retries 3 times at 3s intervals. If all fail, throws so the caller can tell the user to start over.
+    async releaseBrowserHoldback(holdbackKey, senderSk, browserPub, relayUrl) {
+      const s = getPublicKey(senderSk);
+      const ck = v2.utils.getConversationKey(senderSk, browserPub);
+      const hkEnc = v2.encrypt(holdbackKey, ck);
+      const ev = finalizeEvent({
+        kind: 20078,
+        created_at: Math.floor(Date.now() / 1e3),
+        tags: [["d", "trinityone/xfer-confirm"], ["p", browserPub]],
+        content: JSON.stringify({ v: 1, t: "trinityone/link-confirm", s, hk: hkEnc })
+      }, senderSk);
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await new Promise((resolve, reject) => {
+            let ws = null, done = false, timer = null;
+            const finish = (fn, v) => {
+              if (done) return;
+              done = true;
+              clearTimeout(timer);
+              try {
+                ws && ws.close();
+              } catch (e) {
+              }
+              fn(v);
+            };
+            timer = setTimeout(() => finish(reject, new Error("timeout")), 1e4);
+            try {
+              ws = new WebSocket(relayUrl);
+            } catch (e) {
+              finish(reject, e);
+              return;
+            }
+            ws.onopen = () => {
+              try {
+                ws.send(JSON.stringify(["EVENT", ev]));
+              } catch (e) {
+                finish(reject, e);
+              }
+            };
+            ws.onerror = () => finish(reject, new Error("relay error"));
+            ws.onmessage = (x) => {
+              let f = null;
+              try {
+                f = JSON.parse(x.data);
+              } catch (e) {
+                return;
+              }
+              if (Array.isArray(f) && f[0] === "OK" && f[1] === ev.id) {
+                if (f[2]) finish(resolve);
+                else finish(reject, new Error(String(f[3] || "refused")));
+              }
+            };
+          });
+          return;
+        } catch (e) {
+          if (attempt < 2) await new Promise((r) => setTimeout(r, 3e3));
+        }
+      }
+      throw new Error("Couldn\u2019t finish \u2014 please try again.");
+    },
+    // BROWSER: the member says the two check codes match. Only now do we become that account; the key is dropped.
+    async confirmBrowserLink(mnemonic, backedUp, name, avatar, churchPub) {
+      linkSk = null;
+      const r = await window.TrinityIdentity.importMnemonic(mnemonic);
+      if (backedUp) {
+        try {
+          const np = r && r.npub;
+          if (np) localStorage.setItem("trinityone.backedup." + np, backedUp);
+        } catch (e) {
+        }
+      }
+      if (name || avatar) {
+        try {
+          r.name = name || "";
+          r.avatar = avatar || null;
+          window.TrinityIdentity.current = r;
+          window.dispatchEvent(new CustomEvent("trinity-identity", { detail: r }));
+        } catch (e) {
+        }
+      }
+      return r;
+    },
+    endBrowserLink() {
+      linkSk = null;
     },
     // restore an identity from a pasted 12-word BIP-39 phrase. RECOVERY ALWAYS WINS: importing clears any
     // community-PIN lock and restores the plaintext seed, so a forgotten PIN can NEVER trap the key —

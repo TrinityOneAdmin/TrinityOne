@@ -2751,6 +2751,7 @@ function App() {
     openShareApp: () => setIdSheet('shareapp'),
     openRelays: () => setIdSheet('relays'),
     openMovePhone: () => setIdSheet('movephone'),
+    openConnectBrowser: () => setIdSheet('connectbrowser'),
     // U1: restore has a permanent home now. It used to live ONLY inside the first-run wizard, which
     // "Skip setup for now" hides for ever by writing trinityone.onboarded.
     openRestore: () => setIdSheet('restore'),
@@ -3285,7 +3286,7 @@ function App() {
                   </div>
                 ) : (
                   <div style={{ flex: 1, display: 'flex', justifyContent: (desktop && tab === 'today') ? 'flex-start' : 'center', minWidth: 0, background: 'var(--paper)' }}>
-                    <div style={{ position: 'relative', width: '100%', maxWidth: tab === 'library' ? 'none' : (tab === 'today' ? ((desktop && vw >= 1600) ? 1540 : 1180) : 920) }}>{screens[tab]}</div>
+                    <div style={{ position: 'relative', width: '100%', maxWidth: (tab === 'library' || tab === 'today') ? 'none' : 920 }}>{screens[tab]}</div>
                   </div>
                 )}
                 {plansSheet ? <DesktopPlansSheet ctx={ctx} /> : null}
@@ -3335,6 +3336,7 @@ function App() {
             <ShareAppSheet open={idSheet === 'shareapp'} onClose={() => setIdSheet(null)} ctx={ctx} />
             <RelaysSheet open={idSheet === 'relays'} onClose={() => setIdSheet(null)} ctx={ctx} />
             <MovePhoneSheet open={idSheet === 'movephone'} onClose={() => setIdSheet(null)} ctx={ctx} />
+            {window.ConnectBrowserSheet ? <ConnectBrowserSheet open={idSheet === 'connectbrowser'} onClose={() => setIdSheet(null)} ctx={ctx} /> : null}
             <NewIdentitySheet open={newId} identity={identity} onClose={() => setNewId(false)} onCreate={saveIdentity} ctx={ctx} />
             {WALLET_ENABLED && window.WalletSheet ? <WalletSheet open={walletSheet} onClose={() => setWalletSheet(false)} ctx={ctx} /> : null}
             <ChatRoom group={group} open={!!group && !desktop} onClose={() => setGroup(null)} ctx={ctx} />

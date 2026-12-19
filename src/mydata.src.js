@@ -54,12 +54,19 @@ function NostrBackend(cache) {
   // Nothing is lost by encrypting: pull() only ever reads authors:[pub] — your own docs — and no other
   // code in the tree subscribes to these d-tags. The relay-side default-deny gate (ea203ec) is the other
   // half of this fix; encrypting here means a non-enforcing relay in the pool can't leak them either.
-  // Personal documents (highlights, bookmarks, notes, journal, prayer, settings) are DEVICE-ONLY.
-  // Owner decision 2026-09-27 (D1): they stay on the phone, carried by the member's own backup file.
-  // They are NOT synced to relays. Only chatseen (unread marks) syncs — it is wiped at every lock
-  // and the relay copy is the only thing that restores it.
+  // Personal documents (highlights, bookmarks, notes, journal, prayer, settings) SYNC across the member's
+  // devices, encrypted (NIP-44, self-sealed; the relay admits author-only reads). Owner decision 2026-12-15
+  // REVERSES D1 (2026-09-27, device-only). chatseen is also wiped at lock and restores from here.
+  // NOTE the key shapes: the five list types are 'data/' + type; settings is the bare key 'settings'.
   var SYNC = {
-    'data/chatseen':   { d: 'trinityone/chatseen',  priv: true  },
+    'data/chatseen':    { d: 'trinityone/chatseen',    priv: true },
+    'data/highlights':  { d: 'trinityone/highlights',  priv: true },
+    'data/bookmarks':   { d: 'trinityone/bookmarks',   priv: true },
+    'data/notes':       { d: 'trinityone/notes',       priv: true },
+    'data/journal':     { d: 'trinityone/journal',     priv: true },
+    'settings':         { d: 'trinityone/settings',    priv: true },
+    // Device registry: a FLAT MAP keyed by device id (never an array) so the map reconcile merges per device.
+    'devices':          { d: 'trinityone/devices',     priv: true },
   };
   var D_TO_KEY = {};
   Object.keys(SYNC).forEach(function (k) { D_TO_KEY[SYNC[k].d] = k; });
@@ -104,6 +111,11 @@ function NostrBackend(cache) {
   // (EOSE or events). Reset at every startSync. publish() refuses to run before it.
   var _reconciled = false;
   var _pulling = null;
+  // Sync indicators (Phase 3): read by syncStatus(), announced by 'trinity-mydata-sync'.
+  var _syncing = false, _lastSyncTime = 0, _lastPushTime = 0, _touchedKeys = [];
+  function fire(name, detail) {
+    try { if (typeof window !== 'undefined' && window.dispatchEvent && typeof CustomEvent === 'function') window.dispatchEvent(new CustomEvent(name, { detail: detail })); } catch (e) {}
+  }
   // ONE pull at a time: startSync and a publish that finds itself unreconciled share it.
   function sharedPull() {
     if (!_pulling) _pulling = pull().then(function (r) { _pulling = null; return r; }, function (e) { _pulling = null; throw e; });
@@ -156,7 +168,7 @@ function NostrBackend(cache) {
       reconcileThen(function () { publish(key); });
       return;
     }
-    try { Promise.any(pool.publish(targets, evt)).catch(function () {}); } catch (e) { /* offline: local stays authoritative */ }
+    try { Promise.any(pool.publish(targets, evt)).then(function () { _lastPushTime = Date.now(); fire('trinity-mydata-sync', { kind: 'push' }); }).catch(function () {}); } catch (e) { /* offline: local stays authoritative */ }
   }
 
   // merge a remote payload into the local cache; returns true if local changed
@@ -209,7 +221,27 @@ function NostrBackend(cache) {
     // shipping the second one, by reading this branch rather than trusting it.
     if (payload && payload.settings) {
       var cur = cache.getDoc(key) || {};
-      var next = Object.assign({}, payload.settings, cur); // local wins (never lose a local pref)
+      var next;
+      if (key === 'devices') {
+        // Per-device merge: each entry is keyed by deviceId. For this device's own entry, local wins
+        // (our heartbeat is freshest). For OTHER devices, take whichever has the newer lastSeen —
+        // so a rename or remove from another device persists instead of being overwritten.
+        var myDevId = null;
+        try { myDevId = localStorage.getItem('trinityone.deviceId'); } catch (e) {}
+        next = {};
+        var allIds = {};
+        Object.keys(payload.settings).forEach(function (id) { allIds[id] = true; });
+        Object.keys(cur).forEach(function (id) { allIds[id] = true; });
+        Object.keys(allIds).forEach(function (id) {
+          var remote = payload.settings[id];
+          var local = cur[id];
+          if (!local) { next[id] = remote; }
+          else if (!remote) { next[id] = local; }
+          else { next[id] = (remote.lastSeen || '') >= (local.lastSeen || '') ? remote : local; }
+        });
+      } else {
+        next = Object.assign({}, payload.settings, cur); // local wins (never lose a local pref)
+      }
       cache.putDoc(key, next);
       if (JSON.stringify(next) !== JSON.stringify(payload.settings)) schedulePublish(key);
       return JSON.stringify(next) !== JSON.stringify(cur);
@@ -221,12 +253,14 @@ function NostrBackend(cache) {
     var targets = relays();
     if (!targets.length) { _deferred = true; return Promise.resolve({ touched: false, inconclusive: true }); }
     return new Promise(function (resolve) {
+      _syncing = true; fire('trinity-mydata-sync', { kind: 'start' });
+      var touchedKeys = new Set();
       var touched = false, done = false, eosed = false, evCount = 0, closed = false, idleT = null;
       _pullAuthed = false;
       var connects0 = _connects;
       // Resolve a RESULT, not just `touched`: `inconclusive` = we answered a challenge but received nothing,
       // which under default-deny can mean the replay was still in flight rather than the remote being empty.
-      var finish = function () { if (done) return; done = true; _onPullAuth = null; if ((eosed || evCount > 0) && _connects > connects0) _reconciled = true; if (touched) onChange(); resolve({ touched: touched, inconclusive: _pullAuthed && evCount === 0 }); };
+      var finish = function () { if (done) return; done = true; _onPullAuth = null; if ((eosed || evCount > 0) && _connects > connects0) _reconciled = true; _syncing = false; _touchedKeys = Array.from(touchedKeys); if ((eosed || evCount > 0) && _reconciled) _lastSyncTime = Date.now(); if (touched) onChange(); fire('trinity-mydata-sync', { kind: 'pull' }); if (touchedKeys.size) fire('trinity-mydata-remote', { keys: _touchedKeys.slice() }); resolve({ touched: touched, inconclusive: _pullAuthed && evCount === 0 }); };
       var closeNow = function () { if (closed) return; closed = true; clearTimeout(idleT); try { sub.close(); } catch (e) {} finish(); };
       var scheduleClose = function (ms) { if (closed) return; clearTimeout(idleT); idleT = setTimeout(closeNow, ms); };
       // A challenge that lands AFTER the first (unauth) EOSE means the replay is coming — hold the sub open.
@@ -237,7 +271,7 @@ function NostrBackend(cache) {
           var dTag = (e.tags.find(function (t) { return t[0] === 'd'; }) || [])[1];
           var key = D_TO_KEY[dTag];
           if (key) try {
-            if (reconcile(key, decode(key, e.content))) touched = true;
+            if (reconcile(key, decode(key, e.content))) { touched = true; if (key !== 'devices') touchedKeys.add(key); }   // the registry changes on every heartbeat: it must not raise the "Updated from another device" toast
             // C1: a legacy CLEARTEXT copy is still sitting on the relay. reconcile() only republishes when
             // the merged view differs, so an unchanged doc would leave the plaintext (and the membership
             // signal it carries) there indefinitely. Force one encrypted rewrite over the top of it.
@@ -263,6 +297,23 @@ function NostrBackend(cache) {
     // True once, if a sync was skipped for want of a proved relay; the caller re-runs startSync.
     takeDeferred: function () { var d = _deferred; _deferred = false; return d; },
     getDoc: function (key) { return cache.getDoc(key); },
+    // Re-pull with the identity already loaded (does NOT re-derive keys, unlike startSync).
+    resync: function () {
+      if (!sk) return Promise.resolve(false);
+      return sharedPull().then(function (r) {
+        if (_reconciled && !(r && r.inconclusive)) Object.keys(SYNC).forEach(function (k) { if (cache.getDoc(k) != null) schedulePublish(k); });
+        return true;
+      }).catch(function () { return false; });
+    },
+    syncStatus: function () {
+      var perType = {};
+      ['highlights', 'bookmarks', 'notes', 'journal'].forEach(function (t) {
+        var d = cache.getDoc('data/' + t);
+        perType[t] = { count: Array.isArray(d) ? d.length : 0, label: SCHEMA[t].label };
+      });
+      perType.settings = { count: null, label: 'Settings' };
+      return { syncing: _syncing, lastSync: _lastSyncTime, lastPush: _lastPushTime, deferred: _deferred, reconciled: _reconciled, perType: perType };
+    },
     putDoc: function (key, value) {
       if (SYNC[key] && Array.isArray(value)) {
         var prev = cache.getDoc(key) || [];
@@ -329,7 +380,6 @@ var SCHEMA = {
   bookmarks:  { label: 'Bookmarks',        icon: 'bookmark', visibility: 'public'  },
   notes:      { label: 'Notes',            icon: 'pen',      visibility: 'private' },
   journal:    { label: 'Journal',          icon: 'pen',      visibility: 'private' },
-  prayer:     { label: 'Prayer list',      icon: 'pray',     visibility: 'private' },
 };
 var TYPES = Object.keys(SCHEMA);
 
@@ -343,6 +393,16 @@ function MyDataStore(backend) {
   function read(type) { var d = backend.getDoc(docKey(type)); return Array.isArray(d) ? d : []; }
   function write(type, items) { backend.putDoc(docKey(type), items); emit(type); }
   function defVis(type) { return (SCHEMA[type] && SCHEMA[type].visibility) || 'private'; }
+
+  var MAX_DEVICES = 50;
+  function _detectPlatform() {
+    var ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+    if (/Android/i.test(ua)) return 'Android';
+    if (/iPhone|iPad|iPod/i.test(ua)) return 'iOS';
+    var browser = /Chrome/i.test(ua) ? 'Chrome' : /Firefox/i.test(ua) ? 'Firefox' : /Safari/i.test(ua) ? 'Safari' : 'Browser';
+    var os = /Mac/i.test(ua) ? 'macOS' : /Windows/i.test(ua) ? 'Windows' : /Linux/i.test(ua) ? 'Linux' : '';
+    return os ? browser + ' on ' + os : browser;
+  }
 
   var api = {
     backend: backend,
@@ -392,6 +452,63 @@ function MyDataStore(backend) {
     // which is precisely the trap this passthrough exists to close (caught before shipping, by checking
     // whether the store actually exposed these rather than assuming it did).
     getDoc: function (key) { return backend.getDoc(key); },
+    // Sync indicators (additive). Absent backends (local-only) report null / false.
+    syncStatus: function () { return backend.syncStatus ? backend.syncStatus() : null; },
+    syncNow: function () { return backend.resync ? backend.resync() : Promise.resolve(false); },
+    onSync: function (fn) {
+      var h = function (e) { try { fn(e && e.detail); } catch (err) {} };
+      window.addEventListener('trinity-mydata-sync', h);
+      return function () { window.removeEventListener('trinity-mydata-sync', h); };
+    },
+    // ---- device registry (flat map keyed by device id; see SYNC['devices']) ----
+    devices: {
+      id: function () {
+        var did = null;
+        try { did = localStorage.getItem('trinityone.deviceId'); } catch (e) {}
+        if (!did) {
+          did = Array.from(crypto.getRandomValues(new Uint8Array(6))).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+          try { localStorage.setItem('trinityone.deviceId', did); } catch (e) {}
+        }
+        return did;
+      },
+      heartbeat: function () {
+        var doc = Object.assign({}, backend.getDoc('devices') || {});
+        var myId = api.devices.id();
+        var isNative = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+        var now = new Date().toISOString();
+        var existing = doc[myId];
+        doc[myId] = {
+          type: isNative ? 'phone' : 'browser',
+          label: existing ? existing.label : (isNative ? 'Phone' : 'Browser'),
+          platform: _detectPlatform(),
+          firstSeen: existing ? existing.firstSeen : now,
+          lastSeen: now
+        };
+        var ids = Object.keys(doc);
+        if (ids.length > MAX_DEVICES) {
+          ids.sort(function (a, b) { return (doc[b].lastSeen || '').localeCompare(doc[a].lastSeen || ''); });
+          ids.slice(MAX_DEVICES).forEach(function (id) { delete doc[id]; });
+        }
+        backend.putDoc('devices', doc);
+      },
+      list: function () {
+        var doc = backend.getDoc('devices') || {};
+        return Object.keys(doc).map(function (id) { return Object.assign({ id: id }, doc[id]); });
+      },
+      remove: function (deviceId) {
+        var doc = Object.assign({}, backend.getDoc('devices') || {});
+        delete doc[deviceId];
+        backend.putDoc('devices', doc);
+      },
+      rename: function (deviceId, label) {
+        var doc = Object.assign({}, backend.getDoc('devices') || {});
+        if (!doc[deviceId]) return;
+        doc[deviceId] = Object.assign({}, doc[deviceId], { label: label, lastSeen: new Date().toISOString() });
+        backend.putDoc('devices', doc);
+      },
+      myId: function () { return api.devices.id(); }
+    },
+
     putDoc: function (key, value) { backend.putDoc(key, value); emit(key); },
     settings: {
       all: function () { return backend.getDoc('settings') || {}; },
@@ -443,6 +560,15 @@ function MyDataStore(backend) {
     window.addEventListener('trinity-admitted', function () { kick(); });
     // The gate proves relays AFTER boot. A sync skipped because none was proved yet re-runs when one is.
     window.addEventListener('trinity-relays-verified', function () { if (backend.takeDeferred && backend.takeDeferred()) kick(); });
+    // Device registry heartbeat: after every completed PULL (not push — a heartbeat publishes, and a push
+    // event would loop). Fires on re-kicks too, unlike api.ready, which only reflects the first sync.
+    window.addEventListener('trinity-mydata-sync', function (e) {
+      try {
+        if (!(e && e.detail && e.detail.kind === 'pull')) return;
+        var st = api.syncStatus();
+        if (st && !st.syncing && st.reconciled) api.devices.heartbeat();
+      } catch (err) {}
+    });
   } else {
     api.ready = Promise.resolve(false);
   }

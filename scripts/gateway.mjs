@@ -5,6 +5,8 @@
 //
 //   node scripts/gateway.mjs [port]        default port 8090
 import { createServer } from 'http';
+import { request as httpsRequest } from 'https';
+import { request as httpRequest } from 'http';
 import { WebSocketServer } from 'ws';
 import { readFileSync, writeFileSync, appendFileSync, renameSync, statSync, lstatSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, unlinkSync, rmSync, statfsSync, accessSync, openSync, fsyncSync, closeSync, constants as fsConstants } from 'fs';
 import { Transform } from 'stream';
@@ -4169,6 +4171,15 @@ const SUBS_FILE = join(DATA_DIR,'subscribers.json');
 let subscribers = []; try { const d = JSON.parse(readFileSync(SUBS_FILE, 'utf8')); if (Array.isArray(d)) subscribers = d; } catch {}
 const subSeen = new Set(subscribers.map(s => String(s.email || '').toLowerCase()));
 const SUB_RL = new Map();   // ip -> [recent signup timestamps] — basic per-IP anti-flood
+const LP_RL = new Map();   // ip -> [recent /link-preview request timestamps] — each request can make the box fetch a third-party page
+const LP_RL_MAX = 30, LP_RL_WINDOW_MS = 60000;   // 30 requests per IP per minute
+function linkPreviewRateOk(ip, now) {
+  const recent = (LP_RL.get(ip) || []).filter(t => now - t < LP_RL_WINDOW_MS);
+  if (recent.length >= LP_RL_MAX) { LP_RL.set(ip, recent); return false; }
+  recent.push(now); LP_RL.set(ip, recent);
+  if (LP_RL.size > 5000) { for (const [k, v] of LP_RL) { if (!v.some(t => now - t < LP_RL_WINDOW_MS)) LP_RL.delete(k); } }
+  return true;
+}
 
 // ---- web push (VAPID): notify members of serving requests in real time (PWA) ----
 const VAPID_PATH = join(DATA_DIR,'vapid.json');
@@ -5432,6 +5443,14 @@ function netDocWriteOk(e, d) {
 function accept(e, authed = null) {
   _lastRefusalDocCap = false;
   _lastRefusalTooBig = false;
+  // EPHEMERAL IDENTITY-TRANSFER (browser sign-in by QR). Kind 20078 d=trinityone/xfer is a sealed, throwaway-keyed
+  // hand-off between a phone and a browser that has no identity yet, so it cannot be a member and must be let through
+  // from anyone. It is NEVER stored and NEVER read-gated: the EVENT handler delivers it live to a matching subscriber
+  // and returns before store.put(). Held to those two d-tags and a small body so the door cannot carry anything else.
+  if (e.kind === 20078) {
+    const d = (e.tags || []).find(t => t[0] === 'd');
+    return !!(d && (d[1] === 'trinityone/xfer' || d[1] === 'trinityone/xfer-confirm') && String(e.content || '').length <= 8192);
+  }
   // AN UNCONFIGURED BOX HOLDS NOBODY'S DATA, SO IT ACCEPTS NOBODY'S.
   //
   // This used to `return true` — a relay with no churches took every write from anyone. Defensible while a
@@ -7746,7 +7765,7 @@ const decodeXml = (s) => String(s || '').replace(/&amp;/g, '&').replace(/&lt;/g,
 // ---- SSRF guard: the /feed and /audiofeed proxies fetch church-supplied URLs server-side. Only
 // allow public http(s) hosts, re-checked on every redirect hop, so the proxy can't be aimed at the
 // gateway's own network — cloud metadata (169.254.169.254), localhost, or LAN admin panels.
-// (Residual: DNS rebinding between this lookup and fetch's own resolution; acceptable for the pilot.)
+// DNS rebinding closed: fetchText pins the validated IP via a custom lookup callback.
 function isPrivateIp(ip) {
   ip = String(ip).toLowerCase();
   const v4 = ip.replace(/^::ffff:/, '').match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
@@ -7764,18 +7783,58 @@ async function assertPublicUrl(raw) {
   if (!host || /^(localhost|.*\.localhost|.*\.local|.*\.internal)$/i.test(host)) throw new Error('blocked host');
   let addrs; try { addrs = await dnsLookup(host, { all: true }); } catch { throw new Error('dns'); }
   for (const a of addrs) if (isPrivateIp(a.address)) throw new Error('blocked address');
-  return u;
+  return { url: u, address: addrs[0].address, family: addrs[0].family };
+}
+function _pinnedFetch(parsedUrl, pinnedAddr, pinnedFamily) {
+  const mod = parsedUrl.protocol === 'https:' ? httpsRequest : httpRequest;
+  const port = parsedUrl.port || (parsedUrl.protocol === 'https:' ? 443 : 80);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { req.destroy(); reject(new Error('timeout')); }, 8000);
+    const req = mod({
+      hostname: parsedUrl.hostname, port, path: parsedUrl.pathname + parsedUrl.search,
+      method: 'GET', headers: { 'user-agent': 'Mozilla/5.0 (compatible; TrinityOne/1.0)', host: parsedUrl.host },
+      servername: parsedUrl.hostname,
+      lookup: (_host, opts, cb) => { if (typeof opts === 'function') { cb = opts; } cb(null, opts && opts.all ? [{ address: pinnedAddr, family: pinnedFamily }] : pinnedAddr, pinnedFamily); },
+    }, (res) => {
+      clearTimeout(timer);
+      if (res.statusCode >= 300 && res.statusCode < 400) {
+        res.resume();
+        resolve({ status: res.statusCode, headers: { get: (k) => res.headers[k.toLowerCase()] || null }, ok: false, body: null });
+        return;
+      }
+      const chunks = []; let total = 0;
+      res.on('data', (c) => { total += c.length; if (total > MAX_PROXY_BYTES) { res.destroy(); reject(new Error('response too large')); } else chunks.push(c); });
+      res.on('end', () => resolve({ status: res.statusCode, ok: res.statusCode >= 200 && res.statusCode < 300, text: () => Buffer.concat(chunks).toString('utf8'), headers: { get: (k) => res.headers[k.toLowerCase()] || null } }));
+      res.on('error', reject);
+    });
+    req.on('error', (e) => { clearTimeout(timer); reject(e); });
+    req.end();
+  });
 }
 async function fetchText(url) {
   let cur = url;
   for (let hop = 0; hop < 5; hop++) {
-    await assertPublicUrl(cur);
-    const r = await fetch(cur, { headers: { 'user-agent': 'Mozilla/5.0 (compatible; TrinityOne/1.0)' }, redirect: 'manual', signal: AbortSignal.timeout(8000) });
+    const { url: validUrl, address, family } = await assertPublicUrl(cur);
+    const r = await _pinnedFetch(validUrl, address, family);
     if (r.status >= 300 && r.status < 400) { const loc = r.headers.get('location'); if (!loc) throw new Error('bad redirect'); cur = new URL(loc, cur).toString(); continue; }
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    return readCapped(r, MAX_PROXY_BYTES);
+    return typeof r.text === 'function' ? await r.text() : '';
   }
   throw new Error('too many redirects');
+}
+function _parseOg(html, url) {
+  const meta = (name) => {
+    const re = new RegExp('<meta[^>]+(?:property|name)=["\x27]' + name + '["\x27][^>]+content=["\x27]([^"\x27]*)["\x27]', 'i');
+    const re2 = new RegExp('<meta[^>]+content=["\x27]([^"\x27]*)["\x27][^>]+(?:property|name)=["\x27]' + name + '["\x27]', 'i');
+    return decodeXml((html.match(re) || html.match(re2) || [])[1] || '');
+  };
+  const title = meta('og:title') || meta('twitter:title') || decodeXml((html.match(/<title[^>]*>([^<]*)<\/title>/i) || [])[1] || '');
+  const description = meta('og:description') || meta('twitter:description') || meta('description');
+  let image = meta('og:image') || meta('twitter:image');
+  if (image && !/^https?:\/\//i.test(image)) { try { image = new URL(image, url).href; } catch { image = ''; } }
+  const siteName = meta('og:site_name') || '';
+  if (!title && !description && !image) return { error: 'no_metadata', url };
+  return { title: title.slice(0, 300), description: description.slice(0, 500), image: image || '', siteName: siteName.slice(0, 100), url };
 }
 function _ytVideos(xml) {   // parse a YouTube RSS (channel OR playlist) into our video list
   const videos = [];
@@ -10042,6 +10101,40 @@ function serveStatic(req, res) {
     }
     res.writeHead(405, H); res.end('{"error":"method"}'); return;
   }
+  // LINK PREVIEW — fetch og:title / og:description / og:image for a URL the member-app shows in chat.
+  // SSRF: assertPublicUrl rejects private IPs after DNS resolution. Response is JSON, cached 10 min.
+  if (route === '/link-preview' && req.method === 'GET') {
+    // Per-IP limit, counted BEFORE any work (mirrors SUB_RL's x-forwarded-for / socket-address rule for the tunnels).
+    const lpIp = String(req.headers['x-forwarded-for'] || (req.socket && req.socket.remoteAddress) || '').split(',')[0].trim();
+    if (!linkPreviewRateOk(lpIp, Date.now())) { res.writeHead(429, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': '60' }); res.end('{"error":"too many requests - try again shortly"}'); return; }
+    const q = new URL(req.url, 'http://x').searchParams;
+    const raw = q.get('url');
+    if (!raw) { res.writeHead(400, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end('{"error":"missing url"}'); return; }
+    const cacheKey = 'lp:' + raw;
+    const cached = feedCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < 600000) {
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=600', 'Access-Control-Allow-Origin': '*' });
+      res.end(JSON.stringify(cached.data)); return;
+    }
+    (async () => {
+      try {
+        await assertPublicUrl(raw);
+        const html = await fetchText(raw);
+        const og = _parseOg(html, raw);
+        if (og.image) try { await assertPublicUrl(og.image); } catch { og.image = ''; }
+        feedCache.set(cacheKey, { ts: Date.now(), data: og });
+        if (feedCache.size > 500) boundCache(feedCache);
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=600', 'Access-Control-Allow-Origin': '*' });
+        res.end(JSON.stringify(og));
+      } catch (e) {
+        const err = { error: 'fetch_failed', url: raw };
+        feedCache.set(cacheKey, { ts: Date.now(), data: err });
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300', 'Access-Control-Allow-Origin': '*' });
+        res.end(JSON.stringify(err));
+      }
+    })();
+    return;
+  }
   // audio (podcast) feed proxy
   // FEDERATION Phase 5 Tier 2 — self-hosted media blobs (Blossom-style, content-addressed).
   // CORS preflight: uploads mirror to a BACKUP host (different origin) and members fetch from it, so the
@@ -11416,6 +11509,18 @@ wss.on('connection', (ws, req) => {
           : _tooBig ? 'blocked: that receipt image is too large — please attach a smaller photo'
           : _docCap ? 'rate-limited: document limit reached — please contact a steward'
           : 'blocked: not a member or not permitted for this group']));
+        return;
+      }
+      // Ephemeral identity-transfer (kind 20078): accept() let it through; it is delivered live to whoever subscribed on
+      // its #p tag and is NEVER stored, never note()d, never push-notified, and not read-gated (the receiver is a browser
+      // with no identity yet — the payload is NIP-44 sealed to its throwaway key).
+      if (evt.kind === 20078) {
+        ws.send(JSON.stringify(['OK', evt.id, true, '']));
+        const _xj = JSON.stringify(evt);
+        for (const [client, m] of subs) { if (client.readyState !== 1) continue;
+          try { for (const [subId, filters] of m) if (matchAny(evt, filters)) client.send('["EVENT",' + JSON.stringify(subId) + ',' + _xj + ']'); }
+          catch (err) { try { console.warn('[relay] xfer broadcast to one client failed', (err && err.message) || err); } catch {} }
+        }
         return;
       }
       // NIP-17 gift-wrap flood control (finding 8). The stored wrap carries no sender, so the sender is limited HERE, on the
