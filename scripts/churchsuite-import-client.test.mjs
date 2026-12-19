@@ -69,7 +69,7 @@ async function checkAuth(api) {
   assert.equal(c.url, 'https://login.churchsuite.com/oauth2/token');
   assert.equal(c.opts.headers.Authorization, 'Basic ' + Buffer.from('my id:s3cr€t', 'utf8').toString('base64'));
   assert.equal(c.opts.headers.Accept, 'application/json');
-  assert.equal(c.opts.body, 'grant_type=client_credentials');
+  assert.equal(c.opts.body, 'grant_type=client_credentials&scope=addressbook.read%20children.read%20smallgroups.read%20calendar.read');
 }
 async function checkAuthFailureHidesSecret(api) {
   const http = mockHttp(() => ({ status: 401, headers: {}, body: { error: 'invalid_client' } }));
@@ -168,6 +168,7 @@ test('(h) a person in both modules dedups to one child row; id clash alone does 
 const fails = async (check, api) => assert.rejects(() => check(api), undefined, 'sabotaged build should fail the check');
 test('sabotage (a): Basic header dropped in getToken', () => fails(checkAuth, sabotage('getToken', "'Basic ' + b64(id + ':' + secret)", "'Bearer ' + b64(id + ':' + secret)")));
 test('sabotage (a): getToken error echoes the secret', () => fails(checkAuthFailureHidesSecret, sabotage('getToken', "'ChurchSuite sign-in failed (HTTP '", "'ChurchSuite sign-in failed ' + secret + ' (HTTP '")));
+test('sabotage (a): scope dropped from getToken token request', () => fails(checkAuth, sabotage('getToken', '&scope=addressbook.read%20children.read%20smallgroups.read%20calendar.read', '')));
 test('sabotage (b): pagination stops after page 1', () => fails(checkPaging, sabotage('pageAll', 'b.pagination && b.pagination.next_page ? b.pagination.next_page : null', 'null')));
 test('sabotage (c): Retry-After ignored', () => fails(checkRetry429, sabotage('getJson', 'await wait(secs * 1000)', 'await wait(1)')));
 test('sabotage (d): children mapped as adults', () => fails(checkSplitAndNames, sabotage('toImportRows', 'var c = await row(children[i] || {}, true);', 'var c = await row(children[i] || {}, false);')));

@@ -48,7 +48,10 @@
         Accept: 'application/json',
         'Content-Type': 'application/x-www-form-urlencoded',
       },
-      body: 'grant_type=client_credentials',
+      // ChurchSuite REQUIRES a space-delimited `scope` on the token request (%20 = space).
+      // Read scopes: Address Book + Children (people) and Small Groups + Calendar
+      // (groups/events previews). Access is still capped by the API user permissions.
+      body: 'grant_type=client_credentials&scope=addressbook.read%20children.read%20smallgroups.read%20calendar.read',
     });
     if (!res || res.status < 200 || res.status >= 300) {
       // Deliberately generic: never echo the request (it carries the secret) back into a message.
