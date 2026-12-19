@@ -402,7 +402,7 @@ test('the CSV parser reads headered and bare files, quoted commas, and the child
 function loadModal({ steward, gate, skPrintableLog }) {
   const { React, draw } = miniReact();
   const src = fnBody(STEW, 'function parseAccountsCsv(txt, info) {', 'parseAccountsCsv')
-    + '\n' + fnBody(STEW, 'function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated, initialRows }) {', 'SetupAccountsModal');
+    + '\n' + fnBody(STEW, 'function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated, initialRows, connectedSource }) {', 'SetupAccountsModal');
   const tmp = join(tmpdir(), 'setupmodal-' + process.pid + '-' + Math.random().toString(36).slice(2) + '.jsx');
   let js;
   try {

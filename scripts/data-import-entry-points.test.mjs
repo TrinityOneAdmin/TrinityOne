@@ -160,8 +160,8 @@ test('COPY: generic import surfaces do not hard-code ChurchSuite; the provider p
   assert.doesNotMatch(w, /ChurchSuite/, 'wizard row: ' + w);
   const page = reads(b.draw(b.mod.DashImportPage, {}));
   assert.match(page, /Moving from church management software\?/);
-  assert.equal((page.match(/ChurchSuite/g) || []).length, 1, 'the page names ChurchSuite once: ' + page);
-  assert.match(page, /connect ChurchSuite in the desktop app/);
+  assert.equal((page.match(/ChurchSuite/g) || []).length, 0, 'the import page is now generic and must not name ChurchSuite: ' + page);
+  assert.match(page, /connect your church software in the desktop app/);
   const card = reads(b.draw(b.mod.ImportOnboardingCard, { realCount: 0 }));
   assert.match(card, /Already using church management software, or a spreadsheet\?/);
   assert.doesNotMatch(card, /ChurchSuite/, 'card: ' + card);
