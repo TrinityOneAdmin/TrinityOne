@@ -24,7 +24,7 @@ const CS_SRC = readFileSync(join(ROOT, 'app/churchsuite.jsx'), 'utf8');
 function load({ bridge, extraWin = {} } = {}) {
   const { React, draw } = miniReact();
   const src = fnBody(STEW, 'function parseAccountsCsv(txt, info) {', 'parseAccountsCsv')
-    + '\n' + fnBody(STEW, 'function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated, initialRows }) {', 'SetupAccountsModal')
+    + '\n' + fnBody(STEW, 'function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated, initialRows, connectedSource }) {', 'SetupAccountsModal')
     + '\n' + stmt(STEW, 'const DATA_IMPORT_SOURCES = [', 'DATA_IMPORT_SOURCES')
     + '\n' + fnBody(STEW, 'function dataImportHttp() {', 'dataImportHttp')
     + '\n' + fnBody(STEW, 'function DataImportModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated }) {', 'DataImportModal')
@@ -60,12 +60,13 @@ const say = (t) => reads(t);
 const press = (t, label) => { const b = button(t, label).filter(n => !n.props.disabled); assert.ok(b.length, 'no enabled button reads "' + label + '"; screen says: ' + say(t)); return b[0].props.onClick(); };
 
 // A fake native bridge speaking the churchsuite.jsx adapter contract; records every call.
-function bridgeFor(log, { failToken = false } = {}) {
+function bridgeFor(log, { failToken = false, forbid = [] } = {}) {
   const page = (data) => ({ status: 200, headers: {}, body: { data, pagination: { next_page: null } } });
   return {
     post: async (url, o) => { log.push(['post', url, o]); return failToken ? { status: 401, headers: {}, body: null } : { status: 200, headers: {}, body: { access_token: 'tok', expires_in: 3600 } }; },
     get: async (url) => {
       log.push(['get', url]);
+      if (forbid.some(f => url.includes(f))) return { status: 403, headers: {}, body: { message: 'You do not have sufficient permissions for this action.' } };
       if (url.includes('/addressbook/contacts')) return page([{ id: 1, first_name: 'Maria', last_name: 'Gonzalez' }]);
       if (url.includes('/children/children')) return page([{ id: 7, first_name: 'Tam', last_name: 'Okafor' }]);
       if (url.includes('/smallgroups/groups')) return page([{ id: 3, name: 'Alpha' }]);
@@ -201,4 +202,97 @@ test('SetupAccountsModal without initialRows is unchanged: empty list, no pre-ti
   const { SetupAccountsModal } = await l;
   const t = draw(SetupAccountsModal, props());
   assert.equal(find(t, n => n.type === 'textarea')[0].props.value, '');
+});
+
+// ---- 2026-12-19 follow-ups: a forbidden module is skipped and said so; review screen locks to the source; connect copy ----
+async function toScope(forbid, extra = {}) {
+  const log = [];
+  const { draw, load: l } = load({ bridge: bridgeFor(log, { forbid }) });
+  const { DataImportModal } = await l; const p = props();
+  let t = draw(DataImportModal, p); press(t, 'Connect ChurchSuite'); t = draw(DataImportModal, p);
+  inputs(t).find(i => i.props.type === 'text').props.onChange({ target: { value: 'id' } }); t = draw(DataImportModal, p);
+  inputs(t).find(i => i.props.type === 'password').props.onChange({ target: { value: 'TOPSECRET' } }); t = draw(DataImportModal, p);
+  await press(t, 'Connect'); t = draw(DataImportModal, p);
+  const tick = (i, v) => { find(t, n => n.type === 'input' && n.props.type === 'checkbox')[i].props.onChange({ target: { checked: v } }); t = draw(DataImportModal, p); };
+  for (const [i, v] of Object.entries(extra)) tick(Number(i), v);
+  return { draw, DataImportModal, p, get t() { return t; }, set t(v) { t = v; } };
+}
+
+test('POINT OF USE: one forbidden module (Groups 403) is skipped and named; People and Events still reach the preview', async () => {
+  const h = await toScope(['/smallgroups/'], { 1: true, 2: true });
+  await press(h.t, 'Continue'); h.t = h.draw(h.DataImportModal, h.p);
+  const s = say(h.t);
+  assert.ok(s.includes('People: 2 (1 marked as children)'), s);
+  assert.ok(s.includes('Events: 1 events'), s);
+  assert.ok(s.includes('Groups were skipped'), 'the skip must be told: ' + s);
+  assert.ok(!s.includes('Groups:'), 'no Groups count for a skipped module: ' + s);
+  assert.ok(!s.includes('TOPSECRET') && !s.includes('403'), 'no secret or status in a forbidden note');
+});
+
+test('POINT OF USE: when the only ticked module is forbidden, Continue does not advance and says what to do', async () => {
+  const h = await toScope(['/smallgroups/'], { 0: false, 1: true });
+  await press(h.t, 'Continue'); h.t = h.draw(h.DataImportModal, h.p);
+  const s = say(h.t);
+  assert.equal(button(h.t, 'Continue').length, 1, 'still on the scope step: ' + s);
+  assert.ok(!s.includes('Here is what was found'), s);
+  assert.ok(s.includes('isn’t allowed to read Groups') && s.includes('Give it permission') && s.includes('untick Groups'), s);
+});
+
+test('regression: all-200 path reaches the preview with all three counts and no skip notes', async () => {
+  const h = await toScope([], { 1: true, 2: true });
+  await press(h.t, 'Continue'); h.t = h.draw(h.DataImportModal, h.p);
+  const s = say(h.t);
+  assert.ok(s.includes('People: 2') && s.includes('Groups: 1 groups') && s.includes('Events: 1 events'), s);
+  assert.ok(!s.includes('skipped') && !s.includes('couldn’t be read'), s);
+});
+
+test('POINT OF USE: People forbidden (no null sentinel) shows a People-skipped note, not "People: 0", and no Review people button', async () => {
+  const h = await toScope(['/addressbook/', '/children/'], { 2: true });
+  await press(h.t, 'Continue'); h.t = h.draw(h.DataImportModal, h.p);
+  const s = say(h.t);
+  assert.ok(s.includes('Events: 1 events'), s);
+  assert.ok(s.includes('People were skipped'), s);
+  assert.ok(!s.includes('People:'), 'must not read "People: 0": ' + s);
+  assert.equal(button(h.t, 'Review people').length, 0, 'no Review people on a skipped People module');
+  assert.equal(button(h.t, 'Done').length, 1);
+});
+
+test('POINT OF USE: a non-403 failure of every module still shows the generic error', async () => {
+  const log = []; const b = bridgeFor(log); const g = b.get;
+  b.get = async (u) => u.includes('/calendar/events') ? { status: 500, headers: {}, body: null } : g(u);
+  const { draw, load: l } = load({ bridge: b });
+  const { DataImportModal } = await l; const p = props();
+  let t = draw(DataImportModal, p); press(t, 'Connect ChurchSuite'); t = draw(DataImportModal, p);
+  inputs(t).find(i => i.props.type === 'text').props.onChange({ target: { value: 'id' } }); t = draw(DataImportModal, p);
+  inputs(t).find(i => i.props.type === 'password').props.onChange({ target: { value: 'S' } }); t = draw(DataImportModal, p);
+  await press(t, 'Connect'); t = draw(DataImportModal, p);
+  find(t, n => n.type === 'input' && n.props.type === 'checkbox')[0].props.onChange({ target: { checked: false } }); t = draw(DataImportModal, p);
+  find(t, n => n.type === 'input' && n.props.type === 'checkbox')[2].props.onChange({ target: { checked: true } }); t = draw(DataImportModal, p);
+  await press(t, 'Continue'); t = draw(DataImportModal, p);
+  assert.ok(say(t).includes('Couldn’t read everything from ChurchSuite'), say(t));
+  assert.ok(!say(t).includes('500'), 'no HTTP detail in the generic error');
+});
+
+test('POINT OF USE: the review screen reached from ChurchSuite reads "ChurchSuite" and offers no editable source selector', async () => {
+  const h = await toScope([]);
+  await press(h.t, 'Continue'); h.t = h.draw(h.DataImportModal, h.p);
+  press(h.t, 'Review people'); h.t = h.draw(h.DataImportModal, h.p);
+  assert.ok(say(h.t).includes('Which software is this exporting from?') && say(h.t).includes('ChurchSuite'), say(h.t));
+  assert.equal(find(h.t, n => n.type === 'select').length, 0, 'the source must be locked, not a select');
+  assert.ok(!say(h.t).includes('A plain list of names'), say(h.t));
+});
+
+test('SetupAccountsModal with no connectedSource still offers the editable selector defaulting to "A plain list of names"', async () => {
+  const { draw, load: l } = load({});
+  const { SetupAccountsModal } = await l;
+  const t = draw(SetupAccountsModal, props());
+  assert.equal(find(t, n => n.type === 'select').length, 1);
+  assert.ok(say(t).includes('A plain list of names'), say(t));
+});
+
+test('POINT OF USE: the ChurchSuite connect screen warns not to use an OAuth App', async () => {
+  const { draw, load: l } = load({ bridge: bridgeFor([]) });
+  const { DataImportModal } = await l;
+  let t = draw(DataImportModal, props()); press(t, 'Connect ChurchSuite'); t = draw(DataImportModal, props());
+  assert.ok(say(t).includes('OAuth App') && say(t).includes('API access'), say(t));
 });

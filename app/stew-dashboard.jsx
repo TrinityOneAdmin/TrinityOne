@@ -9026,7 +9026,7 @@ function parseAccountsCsv(txt, info) {
     .map(l => { const f = splitLine(l); return { name: f[nameAt] || '', isChild: childAt !== -1 && YES.includes(String(f[childAt] || '').toLowerCase()) }; })
     .filter(r => r.name);
 }
-function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated, initialRows }) {
+function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated, initialRows, connectedSource }) {
   const church = window.useStewardChurch ? window.useStewardChurch() : {};
   const gate = useGoPublicGate();   // handing out slips before the relay is public would hand out dead QR codes
   const [stage, setStage] = React.useState('input');   // input → confirm → running → done
@@ -9315,10 +9315,12 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
         {blockedKids.length ? <div role="alert" style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'var(--clay-soft)', border: '1px solid var(--clay)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="var(--clay-ink)" style={{ flexShrink: 0, marginTop: 1 }} /><div><b>{blockedKids.length === 1 ? '1 name in your list is' : blockedKids.length + ' names in your list are'} marked as children, and will be left out.</b> {childrenBlocked}</div></div> : null}
         {window.ImportMap && presets.length ? <div style={{ marginBottom: 10 }}>
           <label htmlFor="import-preset" style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--ink-3)', marginBottom: 5 }}>Which software is this exporting from?</label>
-          <select id="import-preset" value={presetId} onChange={e => onPreset(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 9, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', fontSize: 13, fontFamily: 'var(--font-ui)' }}>
+          {connectedSource
+            ? <div id="import-preset" aria-readonly="true" style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 9, border: '1px solid var(--line)', background: 'var(--surface-2)', color: 'var(--ink-2)', fontSize: 13, fontFamily: 'var(--font-ui)' }}>{connectedSource}</div>
+            : <select id="import-preset" value={presetId} onChange={e => onPreset(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 9, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', fontSize: 13, fontFamily: 'var(--font-ui)' }}>
             <option value="">A plain list of names</option>
             {presets.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
-          </select>
+          </select>}
         </div> : null}
         <div style={{ display: 'flex', gap: 10, marginBottom: 10, alignItems: 'center' }}>
           <label className="sk-btn sk-btn--ghost" style={{ padding: '8px 13px', fontSize: 13, cursor: 'pointer' }}><Icon name="globe" size={14} color="currentColor" /> Import CSV<input type="file" accept=".csv,text/csv" onChange={onFile} style={{ display: 'none' }} /></label>
@@ -9486,7 +9488,7 @@ window.SetupAccountsModal = SetupAccountsModal;
 const DATA_IMPORT_SOURCES = [   // more providers slot in here: { id, label, hint, live, lib }
   { id: 'csv', label: 'Upload a spreadsheet (CSV)', hint: 'Export your people from your church software and pick the file. Works everywhere.', live: false },
   { id: 'churchsuite', label: 'Connect ChurchSuite', hint: 'Bring people, groups and events straight across with your ChurchSuite API credentials.', live: true, lib: 'ChurchSuiteImport', scopes: ['people', 'groups', 'events'],
-    connectHelp: 'In ChurchSuite, create an API client (read-only is enough) and paste its details here. The secret is used once to sign in and is not saved.' },
+    connectHelp: 'In ChurchSuite: add a User, open their page and turn on API access, then sign in as that user and create a secret (My profile → Secrets). Paste that user’s Client ID and secret here — not an OAuth App. The secret signs in once and is never saved.' },
   { id: 'planningcenter', label: 'Connect Planning Center', hint: 'Bring people across with a Planning Center access token.', live: true, lib: 'PlanningCenterImport', scopes: ['people'],
     connectHelp: 'In Planning Center, create a Personal Access Token (api.planningcenteronline.com/personal_access_tokens) and paste its Application ID into Client ID and its Secret into the secret field. They are used to sign in and are not saved.' },
 ];
@@ -9508,7 +9510,7 @@ function DataImportModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated }
   const lib = source && source.lib ? window[source.lib] : null;
   const inner = { onClose, sg, kidPhotosAllowed, nameByPub, delegated };
   if (step === 'csv') return <SetupAccountsModal {...inner} />;
-  if (step === 'people') return <SetupAccountsModal {...inner} initialRows={(fetched && fetched.rows) || []} />;
+  if (step === 'people') return <SetupAccountsModal {...inner} initialRows={(fetched && fetched.rows) || []} connectedSource={source ? source.label.replace(/^Connect /, '') : ''} />;
   const pick = (s) => { setSource(s); setScope({ people: true, groups: false, events: false }); setErr(''); setStep(s.live ? 'connect' : 'csv'); };
   const connect = async () => {
     if (!lib || !http || busy) return;
@@ -9516,20 +9518,25 @@ function DataImportModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated }
     try {
       const t = await lib.getToken({ clientId: creds.clientId.trim(), clientSecret: creds.clientSecret }, http);
       setToken(t.token); setCreds({ clientId: creds.clientId, clientSecret: '' }); setStep('scope');
-    } catch (e) { setErr('Couldn’t connect. Check the client ID and secret, and that this computer is online.'); }
+    } catch (e) { setErr('Couldn’t connect. Check the Client ID and secret are an API user’s (not an OAuth App), and that this computer is online.'); }
     setBusy(false);
   };
   const anyScope = scope.people || scope.groups || scope.events;
+  const srcName = source ? source.label.replace('Connect ', '') : 'this source';
+  const scopeLabel = { people: 'People', groups: 'Groups', events: 'Events' };
+  const problemFor = (k) => (fetched && fetched.problems || []).some(p => p.scope === k);
   const gather = async () => {
     if (!lib || !http || busy || !anyScope) return;
     setBusy(true); setErr('');
-    try {
-      const out = { rows: [], groups: null, events: null };
-      if (scope.people) out.rows = (await lib.toImportRows(await lib.fetchPeople(token, http))).map(r => ({ name: String(r.name || '').replace(/\s+/g, ' ').trim(), isChild: !!r.isChild })).filter(r => r.name);
-      if (scope.groups) { const d = await lib.fetchGroups(token, http); out.groups = { models: lib.toGroupModel(d), memberships: (d.members || []).length, withChildren: new Set((d.members || []).filter(m => m && m.person && m.person.type === 'children_child').map(m => String(m.group_id))).size }; }
-      if (scope.events) { const d = await lib.fetchEvents(token, http); out.events = { models: lib.toEventModel(d) }; }
-      setFetched(out); setStep('preview');
-    } catch (e) { setErr('Couldn’t read everything from ' + source.label.replace('Connect ', '') + '. Nothing was changed — try again.'); }
+    const out = { rows: [], groups: null, events: null, problems: [] };
+    const fail = (k, e) => out.problems.push({ scope: k, forbidden: !!e && e.status === 403, status: e && e.status });
+    if (scope.people) { try { out.rows = (await lib.toImportRows(await lib.fetchPeople(token, http))).map(r => ({ name: String(r.name || '').replace(/\s+/g, ' ').trim(), isChild: !!r.isChild })).filter(r => r.name); } catch (e) { out.rows = []; fail('people', e); } }
+    if (scope.groups) { try { const d = await lib.fetchGroups(token, http); out.groups = { models: lib.toGroupModel(d), memberships: (d.members || []).length, withChildren: new Set((d.members || []).filter(m => m && m.person && m.person.type === 'children_child').map(m => String(m.group_id))).size }; } catch (e) { out.groups = null; fail('groups', e); } }
+    if (scope.events) { try { const d = await lib.fetchEvents(token, http); out.events = { models: lib.toEventModel(d) }; } catch (e) { out.events = null; fail('events', e); } }
+    const got = ['people', 'groups', 'events'].some(k => scope[k] && !out.problems.some(p => p.scope === k));
+    if (got) { setFetched(out); setStep('preview'); }
+    else if (out.problems.length && out.problems.every(p => p.forbidden)) setErr('This ' + srcName + ' login isn’t allowed to read ' + out.problems.map(p => scopeLabel[p.scope]).join(' or ') + '. Give it permission to read ' + (out.problems.length > 1 ? 'them' : 'it') + ' in ' + srcName + ', or untick ' + (out.problems.length > 1 ? 'them' : out.problems[0].scope === 'people' ? 'People' : scopeLabel[out.problems[0].scope]) + '.');
+    else setErr('Couldn’t read everything from ' + srcName + '. Nothing was changed — try again.');
     setBusy(false);
   };
   const box = { width: '100%', boxSizing: 'border-box', border: '1px solid var(--line)', borderRadius: 10, padding: '9px 11px', fontSize: 14, background: 'var(--surface-2)', color: 'var(--ink)', marginTop: 4 };
@@ -9569,13 +9576,16 @@ function DataImportModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated }
       </React.Fragment> : null}
       {step === 'preview' && fetched ? <React.Fragment>
         <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 10 }}>Here is what was found. Nothing has been made yet.</div>
-        {scope.people ? <div style={{ padding: '8px 0', fontSize: 14 }}><b>People:</b> {fetched.rows.length} ({fetched.rows.filter(r => r.isChild).length} marked as children) — you will review every name, and who is a child, before any account is made.</div> : null}
+        {scope.people && !problemFor('people') ? <div style={{ padding: '8px 0', fontSize: 14 }}><b>People:</b> {fetched.rows.length} ({fetched.rows.filter(r => r.isChild).length} marked as children) — you will review every name, and who is a child, before any account is made.</div> : null}
         {fetched.groups ? <div style={{ padding: '8px 0', fontSize: 14 }}><b>Groups:</b> {fetched.groups.models.length} groups, {fetched.groups.memberships} memberships{fetched.groups.withChildren ? ', ' + fetched.groups.withChildren + ' with children in them (you will be asked before any room is made)' : ''}.</div> : null}
         {fetched.events ? <div style={{ padding: '8px 0', fontSize: 14 }}><b>Events:</b> {fetched.events.models.length} events.</div> : null}
+        {(fetched.problems || []).map(p => <div key={p.scope} role="status" style={{ padding: '8px 0', fontSize: 13, color: 'var(--clay-ink)', lineHeight: 1.45 }}>{p.forbidden
+          ? scopeLabel[p.scope] + ' were skipped — this ' + srcName + ' login isn’t allowed to read them. Give it permission to read ' + scopeLabel[p.scope] + ' in ' + srcName + ', or leave ' + scopeLabel[p.scope] + ' unticked next time.'
+          : scopeLabel[p.scope] + ' couldn’t be read — try again, or untick ' + scopeLabel[p.scope] + '.' + (p.status ? ' (HTTP ' + p.status + ')' : '')}</div>)}
         {(fetched.groups || fetched.events) ? <div style={{ fontSize: 12.5, color: 'var(--ink-3)', margin: '8px 0' }}>Groups and events are a preview only for now — adding them to your church comes in the installed app, so nothing is published from here.</div> : null}
         <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
           <button onClick={() => setStep('scope')} className="sk-btn sk-btn--ghost">Back</button>
-          {scope.people && fetched.rows.length ? <button onClick={() => setStep('people')} className="sk-btn sk-btn--primary">Review people</button> : <button onClick={onClose} className="sk-btn sk-btn--primary">Done</button>}
+          {scope.people && !problemFor('people') && fetched.rows.length ? <button onClick={() => setStep('people')} className="sk-btn sk-btn--primary">Review people</button> : <button onClick={onClose} className="sk-btn sk-btn--primary">Done</button>}
         </div>
       </React.Fragment> : null}
     </CkModal>

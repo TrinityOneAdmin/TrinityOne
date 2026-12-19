@@ -69,7 +69,7 @@
         await wait(secs * 1000);
         continue;
       }
-      if (!res || res.status < 200 || res.status >= 300) throw new Error('Planning Center request failed (HTTP ' + (res && res.status) + ')');
+      if (!res || res.status < 200 || res.status >= 300) { var e = new Error('Planning Center request failed (HTTP ' + (res && res.status) + ')'); e.status = res && res.status; throw e; }
       return res.body || {};
     }
   }
