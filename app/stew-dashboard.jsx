@@ -5200,6 +5200,7 @@ function GroupChatModal({ group, onClose }) {
                   ) : null}
                 </div>
               </div>
+              {typeof TrinityLinkPreview !== 'undefined' && !m.card ? <TrinityLinkPreview.Previews text={m.text} hidden={group.linkPreviews === false} /> : null}
               {m.edited ? <span style={{ fontSize: 10.5, color: 'var(--ink-3)', margin: '2px 4px 0' }}>edited</span> : null}
               {m.reactions && m.reactions.length ? (
                 <div style={{ display: 'flex', gap: 3, marginTop: 3, flexWrap: 'wrap' }}>
@@ -5599,6 +5600,11 @@ function DashGroups() {
               <div style={sToggle}>
                 <div style={sLabel}><Icon name={g.childsafe ? 'check' : 'pray'} size={18} color={g.childsafe ? 'var(--sage)' : 'var(--ink-3)'} /><div><div style={sName}>Child-safe</div><div style={sSub}>{g.childsafe ? 'Members marked as a child can join' : 'Hidden from children'}</div></div></div>
                 <input type="checkbox" className="sw" title="Child-safe: on lets members marked as a child join this group; off keeps it adults only" checked={!!g.childsafe} aria-label={(g.name || 'This group') + ' — child-safe is ' + (g.childsafe ? 'on. Press to restrict it to adults' : 'off. Press to let members marked as a child join')} onChange={() => { pubOr(window.Steward.publishGroup({ ...raw(g), childsafe: !g.childsafe }), 'Couldn\'t change child-safe on "' + (g.name || 'that group') + '" — the relay didn\'t accept it, so it is unchanged. Check the relay and try again.'); setSettingsFor({ ...g, childsafe: !g.childsafe }); }} />
+              </div>
+
+              <div style={sToggle}>
+                <div style={sLabel}><Icon name="link" size={18} color={g.linkPreviews === false ? 'var(--ink-3)' : 'var(--clay-ink)'} /><div><div style={sName}>Link previews</div><div style={sSub}>{g.linkPreviews === false ? 'URLs show as plain text only' : 'URLs show a title and image preview'}</div></div></div>
+                <input type="checkbox" className="sw" title="Link previews: on shows title and image cards for URLs in chat; off hides them" checked={g.linkPreviews !== false} aria-label={(g.name || 'This group') + ' — link previews are ' + (g.linkPreviews === false ? 'off. Press to show previews' : 'on. Press to hide them')} onChange={() => { pubOr(window.Steward.publishGroup({ ...raw(g), linkPreviews: g.linkPreviews === false ? undefined : false }), 'Couldn\'t change link previews on "' + (g.name || 'that group') + '" — the relay didn\'t accept it.'); setSettingsFor({ ...g, linkPreviews: g.linkPreviews === false ? undefined : false }); }} />
               </div>
 
               <GroupIconPicker group={g} onPick={(ic) => { pubOr(window.Steward.publishGroup({ ...raw(g), icon: ic }), 'Couldn\'t change the icon — the relay didn\'t accept it.'); setSettingsFor({ ...g, icon: ic }); }} />
@@ -8464,7 +8470,7 @@ function _BibleProviderCard(props) {
       }
       var tr = r.translations || [];
       var had = {}; savedTr.forEach(function(t) { if (t.provider === card.provId) had[t.providerBibleId] = true; });
-      var pk = {}; tr.forEach(function(t) { if (had[t.providerBibleId]) pk[t.providerBibleId] = true; });
+      var pk = Object.assign({}, card.picked); tr.forEach(function(t) { if (had[t.providerBibleId] && !(t.providerBibleId in pk)) pk[t.providerBibleId] = true; });
       onUpdate(idx, { list: tr, picked: pk });
       if (!tr.length) setErr('That key is valid but unlocks no English translations.');
     }).catch(function() { onUpdate(idx, { list: null }); setErr('Could not reach ' + provider.name + '. Check your connection and try again.'); })
@@ -8501,8 +8507,18 @@ function _BibleProviderCard(props) {
               onChange={function(ev) { onUpdate(idx, { key: ev.target.value, list: null }); setErr(''); }} style={Object.assign({}, inp, { flex: 1 })} />
             <button onClick={validate} disabled={checking || !card.key.trim()} className="sk-btn sk-btn--clay" style={{ padding: '9px 16px', fontSize: 13.5, opacity: (checking || !card.key.trim()) ? .5 : 1 }}>Validate</button>
           </div>
+          {card.hadKey && !card.key ? <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 4 }}>Your key is stored securely. Re-enter it here to save changes.</div> : null}
           {checking ? <div role="status" style={{ marginTop: 8, fontSize: 13, color: 'var(--ink-2)' }}>Checking your key…</div> : null}
           {err ? <div role="alert" style={{ marginTop: 8, fontSize: 13.5, color: 'var(--rose, #b4533f)' }}>{err}</div> : null}
+          {!card.list && Object.keys(card.picked).length ? (
+            <div style={{ marginTop: 8, fontSize: 13, color: 'var(--ink-2)' }}>
+              <div style={{ fontWeight: 700, marginBottom: 2 }}>Previously offered:</div>
+              {savedTr.filter(function(t) { return t.provider === card.provId && card.picked[t.providerBibleId]; }).map(function(t) {
+                return <div key={t.providerBibleId} style={{ padding: '2px 0' }}>{t.name}{t.abbreviation ? ' (' + t.abbreviation + ')' : ''}</div>;
+              })}
+              <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 4 }}>Paste your key and validate to change selections.</div>
+            </div>
+          ) : null}
           {card.list && card.list.length ? (
             <div style={{ marginTop: 10 }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)', marginBottom: 4 }}>Tick translations to offer:</div>
@@ -8524,6 +8540,26 @@ function _BibleProviderCard(props) {
       )}
     </div>
   );
+}
+function _cardsFromSaved(saved, emptyCard) {
+  if (!saved || !saved.translations || !saved.translations.length) return [emptyCard()];
+  var byProv = {};
+  saved.translations.forEach(function(t) {
+    var p = t.provider || 'api-bible';
+    if (!byProv[p]) byProv[p] = [];
+    byProv[p].push(t);
+  });
+  var cards = Object.keys(byProv).map(function(p) {
+    var pk = {};
+    byProv[p].forEach(function(t) { pk[t.providerBibleId] = true; });
+    return { provId: p, key: '', list: null, picked: pk, hadKey: true };
+  });
+  if (saved.requests && saved.requests.length) {
+    saved.requests.forEach(function(r) {
+      cards.push({ provId: '_other', key: '', list: null, picked: {}, otherName: r.name, otherDetail: r.detail || '' });
+    });
+  }
+  return cards.length ? cards : [emptyCard()];
 }
 function DashLicensedBibles() {
   var _s = React.useState, _e = React.useEffect;
@@ -8598,7 +8634,7 @@ function DashLicensedBibles() {
             ) : null}
             {!editing ? (
               <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                <button onClick={function() { setEditing(true); setMsg(''); }} className="sk-btn sk-btn--ghost" style={{ padding: '8px 13px', fontSize: 13 }}>Change</button>
+                <button onClick={function() { setCards(_cardsFromSaved(saved, emptyCard)); var defTr = (saved && saved.translations || []).find(function(t) { return t.default; }); if (defTr) setDefId(defTr.providerBibleId); setEditing(true); setMsg(''); }} className="sk-btn sk-btn--ghost" style={{ padding: '8px 13px', fontSize: 13 }}>Change</button>
                 <button onClick={remove} disabled={busy} className="sk-btn sk-btn--ghost" style={{ padding: '8px 13px', fontSize: 13, opacity: busy ? .5 : 1 }}>Remove all</button>
               </div>
             ) : null}
@@ -17116,6 +17152,7 @@ function StewDmWindow({ peer, offset, onClose }) {
                   : m.replyTo ? TrinityReplyKit.quote({ variant: 'line', size: 11, missing: true }) : null}
                 {((m.noReply || m.eventId) && stewDmMayAnnounce(m, peer.pubkey, _dmStewards, _dmChurchKey)) ? <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: '.5px', textTransform: 'uppercase', color: 'var(--ink-3)', margin: '0 4px 3px' }}>{stewDmAnnounceLabel(m, _dmEvents)}</span> : null}
                 <div data-dm-rx="1" onClick={() => setRxFor(v => v === m.id ? '' : m.id)} title="Tap to react" style={{ padding: '8px 12px', borderRadius: 14, fontSize: 13.5, lineHeight: 1.4, whiteSpace: 'pre-wrap', background: m.mine ? 'var(--clay)' : 'var(--surface-2)', color: m.mine ? '#fff' : 'var(--ink)', border: m.mine ? 'none' : '1px solid var(--line)', cursor: 'pointer' }}>{m.text}</div>
+                {typeof TrinityLinkPreview !== 'undefined' ? <TrinityLinkPreview.Previews text={m.text} /> : null}
                 {canReply(m) ? (
                   <button data-dm-menu="1" onClick={() => setMenuFor(v => v === m.id ? '' : m.id)} title="Message actions" aria-label="Message actions" aria-haspopup="menu" aria-expanded={menuFor === m.id}
                     {...(() => { const base = { position: 'absolute', top: -6, [m.mine ? 'left' : 'right']: -26, border: '1px solid var(--line)', background: 'var(--surface)', borderRadius: 999, width: 24, height: 24, cursor: 'pointer', color: 'var(--ink-3)', display: 'flex', alignItems: 'center', justifyContent: 'center' };

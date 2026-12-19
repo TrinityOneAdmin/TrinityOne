@@ -245,7 +245,7 @@
 </style>
 </head>
 <body>
-<div id="root"><div style="display:flex;align-items:center;justify-content:center;height:100dvh;background:var(--paper)"><svg width="36" height="36" viewBox="0 0 36 36" style="animation:trinitySpin 1s linear infinite"><circle cx="18" cy="18" r="15" fill="none" stroke="var(--line)" stroke-width="3"/><circle cx="18" cy="18" r="15" fill="none" stroke="var(--clay)" stroke-width="3" stroke-dasharray="70 24" stroke-linecap="round"/></svg></div></div>
+  <div id="root"><div style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;position:fixed;inset:0;background:#F4EEE2"><svg width="36" height="36" viewBox="0 0 36 36" style="animation:trinitySpin 1s linear infinite"><circle cx="18" cy="18" r="15" fill="none" style="stroke:rgba(34,28,22,0.10);stroke-width:3"/><circle cx="18" cy="18" r="15" fill="none" style="stroke:#C25A38;stroke-width:3;stroke-dasharray:70 24;stroke-linecap:round"/></svg><div style="font-family:system-ui,sans-serif;font-size:14px;color:#6B6052">Loading&hellip;</div></div></div>
 
 <script src="vendor/react.production.min.js"></script>
 <script src="vendor/react-dom.production.min.js"></script>
@@ -308,6 +308,7 @@
 <script type="text/babel" src="app/backup.jsx"></script>
 <script type="text/babel" src="app/screens-serving.jsx"></script>
 <script type="text/babel" src="app/linkify.jsx"></script>
+<script type="text/babel" src="app/link-preview.jsx"></script>
 <script type="text/babel" src="app/reply-kit.jsx"></script>
 <script type="text/babel" src="app/screens-chat.jsx"></script>
 <script type="text/babel" src="app/help-illustrations.jsx"></script>

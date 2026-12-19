@@ -1,8 +1,8 @@
 // A MEMBER'S PERSONAL DOCUMENTS FOLLOW THEM FROM ONE DEVICE TO THE NEXT.
 // Run: node --test scripts/personal-data-syncs-across-devices.test.mjs
 //
-// Owner decision 2026-12-15 reverses D1 (2026-09-27, "device-only"): highlights, bookmarks, notes, journal,
-// prayer and settings sync through MyData, NIP-44 self-sealed, exactly like the unread marks (chatseen).
+// Owner decision 2026-12-15 reverses D1 (2026-09-27, "device-only"): highlights, bookmarks, notes, journal
+// and settings sync through MyData, NIP-44 self-sealed, exactly like the unread marks (chatseen).
 //
 // POINT OF USE (CLAUDE.md rules 1 and 3): the first block runs the SHIPPED bundle vendor/mydata.js in a vm
 // through its public API (window.MyData.put / remove / settings.set / list), against an in-memory relay that
@@ -35,7 +35,7 @@ const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abando
 const RELAY_URL = 'wss://proved.example/relay';
 const SK = privateKeyFromSeedWords(MNEMONIC), PK = getPublicKey(SK);
 const CK = nip44.utils.getConversationKey(SK, PK);
-const LISTS = ['highlights', 'bookmarks', 'notes', 'journal', 'prayer'];
+const LISTS = ['highlights', 'bookmarks', 'notes', 'journal'];
 const NEW_D = [...LISTS.map(t => 'trinityone/' + t), 'trinityone/settings'];
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 async function until(pred, label, ms = 12000) {
@@ -240,6 +240,12 @@ for (const d of NEW_D) {
     assert.equal(theirs.length, 0, 'another member could read mia\'s ' + d);
   });
 }
+
+test('prayer is NOT a synced type: the relay REFUSES trinityone/prayer as undeclared (sync was removed in d6bdeebc)', async () => {
+  const sealed = nip44.encrypt(JSON.stringify({ items: [{ id: 'i', ts: 1 }], deleted: [] }), nip44.utils.getConversationKey(mia.sk, mia.pub));
+  const frame = await publishAs(mia, docEv(mia, 'trinityone/prayer', sealed));
+  assert.equal(frame[2], false, 'the relay accepted trinityone/prayer - prayer must not sync: ' + JSON.stringify(frame));
+});
 
 test('control: the same member writing an undeclared type is refused (so the accepts above mean something)', async () => {
   const frame = await publishAs(mia, docEv(mia, 'trinityone/zzz:' + church.pub, '{"x":1}'));

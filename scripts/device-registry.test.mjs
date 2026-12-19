@@ -326,12 +326,12 @@ test('Rename prompts for a name and calls devices.rename; cancelling renames not
   assert.deepEqual(calls, []);
 });
 
-test('Connect a browser shows on the phone only; Sign out of this browser on a browser only', () => {
+test('Connect another device shows on the phone only; Sign out of this browser on a browser only', () => {
   const list = [{ id: 'me', type: 'phone', label: 'Phone', lastSeen: iso(1) }];
   const phone = texts(sheet(true, { v: ST() }, md(list, 'me', [])).tree).join(' | ');
   const web = texts(sheet(false, { v: ST() }, md(list, 'me', [])).tree).join(' | ');
-  assert.match(phone, /Connect a browser/); assert.ok(!/Sign out of this browser/.test(phone));
-  assert.match(web, /Sign out of this browser/); assert.ok(!/Connect a browser/.test(web));
+  assert.match(phone, /Connect another device/); assert.ok(!/Sign out of this browser/.test(phone));
+  assert.match(web, /Sign out of this browser/); assert.ok(!/Connect another device/.test(web));
 });
 
 test('another device\'s heartbeat does not raise a trinity-mydata-remote event (it would toast "Updated from another device" every time)', async () => {

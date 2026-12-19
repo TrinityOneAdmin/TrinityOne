@@ -297,7 +297,6 @@ const SHAPES = {
   'trinityone/bookmarks': () => finalizeEvent({ kind: 30078, created_at: now(), tags: [['d', 'trinityone/bookmarks']], content: 'SEALED' }, mia.sk),
   'trinityone/notes': () => finalizeEvent({ kind: 30078, created_at: now(), tags: [['d', 'trinityone/notes']], content: 'SEALED' }, mia.sk),
   'trinityone/journal': () => finalizeEvent({ kind: 30078, created_at: now(), tags: [['d', 'trinityone/journal']], content: 'SEALED' }, mia.sk),
-  'trinityone/prayer': () => finalizeEvent({ kind: 30078, created_at: now(), tags: [['d', 'trinityone/prayer']], content: 'SEALED' }, mia.sk),
   'trinityone/settings': () => finalizeEvent({ kind: 30078, created_at: now(), tags: [['d', 'trinityone/settings']], content: 'SEALED' }, mia.sk),
   'trinityone/devices': () => finalizeEvent({ kind: 30078, created_at: now(), tags: [['d', 'trinityone/devices']], content: 'SEALED' }, mia.sk),
   'trinityone/chatseen':        () => finalizeEvent({ kind: 30078, created_at: now(), tags: [['d', 'trinityone/chatseen']], content: 'SEALED' }, mia.sk),
@@ -310,6 +309,12 @@ test('every member-writable type has a shape in this file', () => {
   assert.deepEqual(unshaped, [], 'a member-writable type has no shape here, so nothing proves a member can still write it');
   const extra = Object.keys(SHAPES).filter(p => !derived.includes(p));
   assert.deepEqual(extra, [], 'a shape here is for a type the registry no longer calls member-writable');
+});
+
+test('trinityone/prayer is NOT a declared member type, and the relay refuses it (prayer sync removed in d6bdeebc)', async () => {
+  assert.ok(!derived.includes('trinityone/prayer'), 'the registry declares prayer again');
+  const frame = await publishAs(mia, finalizeEvent({ kind: 30078, created_at: now(), tags: [['d', 'trinityone/prayer']], content: 'SEALED' }, mia.sk));
+  assert.equal(frame[2], false, 'the relay accepted trinityone/prayer: ' + JSON.stringify(frame));
 });
 
 for (const p of derived) {

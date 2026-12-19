@@ -410,7 +410,7 @@ function ChatScreen({ ctx }) {
   //
   // So ask the engine, which distinguishes "this church says they are not a child" from "we have not heard",
   // and remembers the answer. Start from what we already know so nothing flickers.
-  const [assumeMinor, setAssumeMinor] = React.useState(false);
+  const [assumeMinor, setAssumeMinor] = React.useState(() => { try { return sessionStorage.getItem('t1.assumeMinor') !== 'false'; } catch (e) { return true; } });
   // WHICH CHURCH has the engine answered for? Only the tour's Groups step reads it (data-tour-minor below): until
   // THIS church has answered, "not a child" is a guess, and the tour must not word the step on a guess (audit L3).
   // Keyed by npub, not a yes/no: this screen is not keyed by church, so a yes/no would carry the last church's
@@ -421,7 +421,7 @@ function ChatScreen({ ctx }) {
     const np = ctx.church && ctx.church.npub;
     if (!np || !(window.Fellowship && window.Fellowship.assumeMinor)) return;
     Promise.resolve(window.Fellowship.assumeMinor(np))
-      .then(v => { if (live) { setAssumeMinor(!!v); setMinorFor(np); } })
+      .then(v => { if (live) { setAssumeMinor(!!v); setMinorFor(np); try { sessionStorage.setItem('t1.assumeMinor', String(!!v)); } catch (e) {} } })
       .catch(() => { if (live) { setAssumeMinor(true); setMinorFor(np); } });
     return () => { live = false; };
   }, [ctx.church && ctx.church.npub, ctx.safeguard && ctx.safeguard.clearanceKnown, ctx.safeguard && ctx.safeguard.isMinor]);
@@ -430,7 +430,7 @@ function ChatScreen({ ctx }) {
     ? realGroups
         .filter(g => g.visibility !== 'invite' || (Array.isArray(g.members) && myPub && g.members.includes(myPub)))
         .filter(g => !iAmMinor || g.childsafe)
-        .map(g => ({ id: g.id, name: g.name, kind: g.kind === 'broadcast' ? 'Broadcast' : g.kind === 'team' ? 'Team' : 'Group', broadcast: g.kind === 'broadcast', team: g.kind === 'team', sub: g.sub, accent: accentFor(g.id), prayer: g.kind === 'prayer' || /prayer/i.test(g.name || ''), invite: g.visibility === 'invite', encrypted: !!g.encrypted, childsafe: !!g.childsafe, category: g.category, icon: g.icon,
+        .map(g => ({ id: g.id, name: g.name, kind: g.kind === 'broadcast' ? 'Broadcast' : g.kind === 'team' ? 'Team' : 'Group', broadcast: g.kind === 'broadcast', team: g.kind === 'team', sub: g.sub, accent: accentFor(g.id), prayer: g.kind === 'prayer' || /prayer/i.test(g.name || ''), invite: g.visibility === 'invite', encrypted: !!g.encrypted, childsafe: !!g.childsafe, linkPreviews: g.linkPreviews, category: g.category, icon: g.icon,
           // CARRY THE PERMISSION FIELDS. This map builds a NEW object from an explicit list, so anything
           // not named here is dropped — and `members` below is deliberately turned into a COUNT. The
           // event-permission check needs the church's chosen tier, the group's named leaders and, for an
@@ -1298,7 +1298,7 @@ function ChatCardThoughts({ text, me }) {
   );
 }
 
-function Bubble({ m, ctx, summary, onReact, pickerOpen, onOpenPicker, live, canModerate, isPinned, menuOpen, onOpenMenu, onPin, onUnpin, onRemove, onReply, replyParent, onDelete, onEdit, modBusy, flash, reactors }) {
+function Bubble({ m, ctx, summary, onReact, pickerOpen, onOpenPicker, live, canModerate, isPinned, menuOpen, onOpenMenu, onPin, onUnpin, onRemove, onReply, replyParent, onDelete, onEdit, modBusy, flash, reactors, hidePreview }) {
   const me = m.me;
   const bg = me ? 'var(--clay)' : 'var(--surface)';
   const fg = me ? '#fff' : 'var(--ink)';
@@ -1424,6 +1424,7 @@ function Bubble({ m, ctx, summary, onReact, pickerOpen, onOpenPicker, live, canM
         border: me ? 'none' : '1px solid var(--line)', boxShadow: 'var(--shadow)',
         borderBottomRightRadius: me ? 5 : 18, borderBottomLeftRadius: me ? 18 : 5 }}>
         <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, textWrap: 'pretty', whiteSpace: 'pre-wrap' }}>{TrinityLinkify.render(m.text)}</p>
+        {typeof TrinityLinkPreview !== 'undefined' ? <TrinityLinkPreview.Previews text={m.text} hidden={hidePreview} /> : null}
       </div>
       {react}
     </Row>
@@ -1938,13 +1939,13 @@ function GroupInfo({ group, open, onClose, ctx }) {
   // src/fellowship.src.js _assumeMinor). So ask the engine, which answers false when the church clears
   // nobody (→ the list simply shows), and true when safeguarding is in use and this member is unheard-of or
   // offline (→ assume a minor, fail safe). Start from what we already know so nothing flickers.
-  const [assumeMinor, setAssumeMinor] = useC(false);
+  const [assumeMinor, setAssumeMinor] = useC(() => { try { return sessionStorage.getItem('t1.assumeMinor') !== 'false'; } catch (e) { return true; } });
   useCE(() => {
     let live = true;
     const np = ctx.church && ctx.church.npub;
     if (!open || !np || !(FS && FS.assumeMinor)) return undefined;
     Promise.resolve(FS.assumeMinor(np))
-      .then(v => { if (live) setAssumeMinor(!!v); })
+      .then(v => { if (live) { setAssumeMinor(!!v); try { sessionStorage.setItem('t1.assumeMinor', String(!!v)); } catch (e) {} } })
       .catch(() => { if (live) setAssumeMinor(true); });
     return () => { live = false; };
   }, [open, ctx.church && ctx.church.npub, ctx.safeguard && ctx.safeguard.clearanceKnown, ctx.safeguard && ctx.safeguard.isMinor]);
@@ -2556,7 +2557,7 @@ function ChatRoom({ group, open, onClose, ctx, docked }) {
         <span style={{ flex: 1, height: 1, background: 'var(--line)' }} />
       </div>
     ) : null}
-    <Bubble key={m.id} m={m} ctx={ctx}
+    <Bubble key={m.id} m={m} ctx={ctx} hidePreview={!group || group.linkPreviews === false || (!!group.childsafe && group.linkPreviews !== true)}
     summary={summaryFor(m.id)} reactors={reactions[m.id]} onReact={(emoji) => toggleReact(m.id, m.pubkey, emoji)}
     pickerOpen={pickerFor === m.id} onOpenPicker={() => setPickerFor(pickerFor === m.id ? null : m.id)}
     live={!!window.Fellowship}
@@ -2813,7 +2814,7 @@ function ChatRoom({ group, open, onClose, ctx, docked }) {
             ) : null}
           </div>
           <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={1}
-            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendText(); } }}
+            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !(typeof Capacitor !== 'undefined' && Capacitor.isNativePlatform && Capacitor.isNativePlatform())) { e.preventDefault(); sendText(); } }}
             placeholder={flag ? 'Share a ' + flag.label.toLowerCase() + '…' : 'Message…'} style={{
               flex: 1, resize: 'none', minHeight: 44, maxHeight: 96, padding: '12px 15px', borderRadius: 16,
               border: '1px solid var(--line)', background: 'var(--surface-2)', outline: 'none', fontSize: 16,
@@ -3296,6 +3297,19 @@ function DMThread({ peer, open, onClose, ctx, docked }) {
   const [dmReply, setDmReply] = useC(null);   // the message being answered, or null — mirrors group rooms
   const [dmEditing, setDmEditing] = useC(null);   // the OWN message being edited ({ id, text }) or null: the composer is then in edit mode
   const [dmMenuFor, setDmMenuFor] = useC(null);   // which message has its three-dots menu open — mirrors `menuFor` in ChatRoom
+  // LINK PREVIEWS ARE HIDDEN FROM A YOUNG PERSON (same reader derivation as ChatScreen: the engine's `assumeMinor`
+  // answer, or this member's own confirmed minor flag). Fails safe: if the engine errors we ASSUME a minor.
+  const [dmAssumeMinor, setDmAssumeMinor] = useC(() => { try { return sessionStorage.getItem('t1.assumeMinor') !== 'false'; } catch (e) { return true; } });
+  useCE(() => {
+    let live = true;
+    const np = ctx && ctx.church && ctx.church.npub, F = window.Fellowship;
+    if (!open || !np || !(F && F.assumeMinor)) return undefined;
+    Promise.resolve(F.assumeMinor(np))
+      .then(v => { if (live) { setDmAssumeMinor(!!v); try { sessionStorage.setItem('t1.assumeMinor', String(!!v)); } catch (e) {} } })
+      .catch(() => { if (live) setDmAssumeMinor(true); });
+    return () => { live = false; };
+  }, [open, ctx && ctx.church && ctx.church.npub, ctx && ctx.safeguard && ctx.safeguard.clearanceKnown, ctx && ctx.safeguard && ctx.safeguard.isMinor]);
+  const iAmMinor = !!(ctx && ctx.safeguard && ctx.safeguard.isMinor) || dmAssumeMinor;
   // TAP OFF TO CLOSE (owner 2026-10-15), same as the group room above and the console. The reactions picker
   // trigger is the bubble itself (data-dm-rx on the bubble AND the picker); the ⋯ menu lives in DMSwipe
   // (data-dm-menu on the dots button and the menu). Shared rule, local effect — see the note in ChatRoom.
@@ -3490,6 +3504,7 @@ function DMThread({ peer, open, onClose, ctx, docked }) {
                   This sibling was never reported — only the notice was — and fixing one of two is how half a
                   defect ships. */}
               <p style={{ fontFamily: 'var(--font-ui)', fontSize: 14.5, lineHeight: 1.45, margin: 0, textWrap: 'pretty', wordBreak: 'break-word', whiteSpace: 'pre-wrap' }}>{TrinityLinkify.render(m.content)}</p>
+              {typeof TrinityLinkPreview !== 'undefined' ? <TrinityLinkPreview.Previews text={m.content} hidden={iAmMinor} /> : null}
             </div>}
             {m.careOffer && !m.mine ? <CareOfferAccept offer={m.careOffer} ctx={ctx} /> : null}
             {/* THE STATE THE COMMIT CLAIMED AND DID NOT SHIP. c2aacf7 queued a failed private message and
@@ -3541,7 +3556,7 @@ function DMThread({ peer, open, onClose, ctx, docked }) {
           <UnsentNotice />
           <div style={{ display: 'flex', alignItems: 'flex-end', gap: 9 }}>
             <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={1}
-              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
+              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !(typeof Capacitor !== 'undefined' && Capacitor.isNativePlatform && Capacitor.isNativePlatform())) { e.preventDefault(); send(); } }}
               placeholder="Message privately…" style={{ flex: 1, resize: 'none', minHeight: 44, maxHeight: 96, padding: '12px 15px', borderRadius: 16,
                 border: '1px solid var(--line)', background: 'var(--surface-2)', outline: 'none', fontSize: 16, fontFamily: 'var(--font-ui)', color: 'var(--ink)', lineHeight: 1.35 }} />
             <button onClick={send} aria-label="Send" style={{ width: 44, height: 44, borderRadius: 14, border: 'none', flexShrink: 0,

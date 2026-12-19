@@ -54,11 +54,11 @@ const ready = async (id) => { try { await id.ready; } catch (e) {} return id; };
 
 test('the shipped bundle exposes the browser-link API', async () => {
   const id = await ready(device(makeRelay()));
-  for (const fn of ['beginBrowserLink', 'awaitBrowserLink', 'sendBrowserLink', 'confirmBrowserLink', 'endBrowserLink'])
+  for (const fn of ['beginBrowserLink', 'awaitBrowserLink', 'awaitBrowserHoldback', 'sendBrowserLink', 'releaseBrowserHoldback', 'confirmBrowserLink', 'endBrowserLink'])
     assert.equal(typeof id[fn], 'function', fn + ' missing from the shipped identity bundle');
 });
 
-test('round trip: the phone seals its words, the browser opens them, both show the same check code, and the browser becomes that account', async () => {
+test('round trip: phone seals words behind a holdback key, browser gets wrapped blob + SAS but NOT the mnemonic, holdback releases the mnemonic', async () => {
   const relay = makeRelay();
   const phone = await ready(device(relay)), browser = await ready(device(relay));
   const words = await phone.exportMnemonic();
@@ -70,16 +70,21 @@ test('round trip: the phone seals its words, the browser opens them, both show t
   const got = await waiting;
   assert.equal(got.sas, sent.sas, 'the two screens disagreed on the check code in the honest case');
   assert.match(got.sas, /^[2-9A-Z]{4} [2-9A-Z]{4}$/);
-  assert.equal(got.mnemonic, words);
-  // what crossed the relay is ciphertext addressed to the throwaway key, ephemeral kind, never the words
-  assert.equal(relay.seen.length, 1);
-  assert.equal(relay.seen[0].kind, 20078);
+  assert.ok(!got.mnemonic, 'awaitBrowserLink should NOT return the mnemonic before holdback');
+  assert.ok(got.wrapped, 'awaitBrowserLink should return the AES-wrapped blob');
+  // what crossed the relay is ciphertext, never the words
   assert.ok(!relay.seen[0].content.includes(words.split(' ')[0] + ' ' + words.split(' ')[1]), 'the words crossed the relay in the clear');
-  await browser.confirmBrowserLink(got.mnemonic);
+  // phone releases the holdback key
+  const holdbackWaiting = browser.awaitBrowserHoldback(RELAY, b.pub, got.wrapped, 5000);
+  await new Promise(r => setTimeout(r, 20));
+  await phone.releaseBrowserHoldback(sent.holdbackKey, sent.senderSk, sent.browserPub, sent.relayUrl);
+  const holdback = await holdbackWaiting;
+  assert.equal(holdback.mnemonic, words, 'holdback did not yield the mnemonic');
+  await browser.confirmBrowserLink(holdback.mnemonic, holdback.backedUp, holdback.name, holdback.avatar, holdback.churchPub);
   assert.equal(await browser.exportMnemonic(), words, 'the browser did not become the phone’s account');
 });
 
-test('profile hand-off: backup date, name and avatar travel INSIDE the ciphertext, reach the browser, and confirmBrowserLink applies them', async () => {
+test('profile hand-off: backup date, name and avatar travel INSIDE the double-wrapped ciphertext, reach the browser via holdback, and confirmBrowserLink applies them', async () => {
   const relay = makeRelay();
   const phone = await ready(device(relay)), browser = await ready(device(relay));
   const np = phone.current && phone.current.npub;
@@ -90,13 +95,18 @@ test('profile hand-off: backup date, name and avatar travel INSIDE the ciphertex
   const b = browser.beginBrowserLink(RELAY);
   const waiting = browser.awaitBrowserLink(RELAY, b.pub);
   await new Promise(r => setTimeout(r, 20));
-  await phone.sendBrowserLink(b.qr);
+  const sent = await phone.sendBrowserLink(b.qr);
   const wire = relay.seen[0].content;
   for (const secret of [NAME, 'Quillfeather', AV, 'QVZBVEFSWFlaMTIz', BK, '2026-12-01']) assert.ok(!wire.includes(secret), 'plaintext on the relay: ' + secret);
   const got = await waiting;
-  assert.equal(got.name, NAME); assert.equal(got.avatar, AV); assert.equal(got.backedUp, BK);
+  assert.ok(!got.name && !got.avatar && !got.backedUp, 'profile data leaked through awaitBrowserLink before holdback');
+  const holdbackWaiting = browser.awaitBrowserHoldback(RELAY, b.pub, got.wrapped, 5000);
+  await new Promise(r => setTimeout(r, 20));
+  await phone.releaseBrowserHoldback(sent.holdbackKey, sent.senderSk, sent.browserPub, sent.relayUrl);
+  const holdback = await holdbackWaiting;
+  assert.equal(holdback.name, NAME); assert.equal(holdback.avatar, AV); assert.equal(holdback.backedUp, BK);
   let fired = null; browser.__win.addEventListener('trinity-identity', e => { fired = e.detail; });
-  const r = await browser.confirmBrowserLink(got.mnemonic, got.backedUp, got.name, got.avatar);
+  const r = await browser.confirmBrowserLink(holdback.mnemonic, holdback.backedUp, holdback.name, holdback.avatar, holdback.churchPub);
   assert.equal(r.name, NAME); assert.equal(r.avatar, AV);
   assert.equal(browser.current.name, NAME); assert.equal(browser.current.avatar, AV);
   assert.ok(fired && fired.name === NAME, 'no trinity-identity event for the new profile');
@@ -109,10 +119,14 @@ test('profile hand-off: a phone with no name, avatar or backup date sends none, 
   const b = browser.beginBrowserLink(RELAY);
   const waiting = browser.awaitBrowserLink(RELAY, b.pub);
   await new Promise(r => setTimeout(r, 20));
-  await phone.sendBrowserLink(b.qr);
+  const sent = await phone.sendBrowserLink(b.qr);
   const got = await waiting;
-  assert.equal(got.backedUp, null); assert.equal(got.avatar, null);
-  const r = await browser.confirmBrowserLink(got.mnemonic, got.backedUp, got.name, got.avatar);
+  const holdbackWaiting = browser.awaitBrowserHoldback(RELAY, b.pub, got.wrapped, 5000);
+  await new Promise(r => setTimeout(r, 20));
+  await phone.releaseBrowserHoldback(sent.holdbackKey, sent.senderSk, sent.browserPub, sent.relayUrl);
+  const holdback = await holdbackWaiting;
+  assert.equal(holdback.backedUp, null); assert.equal(holdback.avatar, null);
+  const r = await browser.confirmBrowserLink(holdback.mnemonic, holdback.backedUp, holdback.name, holdback.avatar, holdback.churchPub);
   assert.equal(browser.__win.localStorage.getItem('trinityone.backedup.' + r.npub), null);
 });
 
@@ -202,7 +216,7 @@ test('screen: tapping "Sign in with my phone" shows the QR for the throwaway key
   const tree = draw();
   assert.deepEqual(calls.begin, ['wss://relay.example/ws'], 'the sign-in did not start on the church relay');
   const said = reads(tree);
-  assert.match(said, /Connect a browser/, 'the screen does not tell the member where to scan from');
+  assert.match(said, /Connect another device/, 'the screen does not tell the member where to scan from');
   assert.match(JSON.stringify(tree), /trinityone\/link#b{64}@wss:\/\/relay\.example\/ws/, 'the QR does not carry the throwaway key and relay');
   button(tree, 'Back')[0].props.onClick();
   assert.equal(calls.end, 1, 'Back left the throwaway key alive');
@@ -231,7 +245,9 @@ test('screen: after "They match" the member sees a spinner and "Signing you in�
   let lookupDone; const lookupGate = new Promise(r => { lookupDone = r; });
   const { draw } = onboarding(
     { Fellowship: { ready: lookupGate, recoverIdentityRetry: () => lookupGate.then(() => ({ churches: [], name: '' })), churchRelays: () => ['wss://relay.example/ws'], relays: [], CANONICAL_RELAYS: [] } },
-    { awaitBrowserLink: async () => ({ sas: 'ABCD EFGH', mnemonic: 'x', backedUp: null, name: '', avatar: null }), confirmBrowserLink: () => confirmGate });
+    { awaitBrowserLink: async () => ({ sas: 'ABCD EFGH', wrapped: '{}', senderPub: 'a'.repeat(64), relay: RELAY }),
+      awaitBrowserHoldback: async () => ({ mnemonic: 'x', backedUp: null, name: '', avatar: null, churchPub: null }),
+      confirmBrowserLink: () => confirmGate });
   button(draw(), 'Sign in with my phone')[0].props.onClick();
   draw(); await new Promise(r => setTimeout(r, 5));
   const checkTree = draw();
@@ -247,4 +263,72 @@ test('screen: after "They match" the member sees a spinner and "Signing you in�
   assert.match(reads(tree), /Finding your church…/, 'the church lookup does not say so');
   assert.doesNotMatch(reads(tree), /Signing you in…/);
   lookupDone();
+});
+
+// ── HOLDBACK-SPECIFIC SECURITY TESTS ──────────────────────────────────────────────────────────────────
+
+test('holdback: the wrapped blob alone does NOT yield the mnemonic (AES layer blocks it)', async () => {
+  const relay = makeRelay();
+  const phone = await ready(device(relay)), browser = await ready(device(relay));
+  const words = await phone.exportMnemonic();
+  const b = browser.beginBrowserLink(RELAY);
+  const waiting = browser.awaitBrowserLink(RELAY, b.pub);
+  await new Promise(r => setTimeout(r, 20));
+  await phone.sendBrowserLink(b.qr);
+  const got = await waiting;
+  assert.ok(got.wrapped, 'no wrapped blob');
+  assert.ok(!got.mnemonic, 'mnemonic leaked without holdback');
+  const parsed = JSON.parse(got.wrapped);
+  assert.ok(parsed.iv && parsed.ct, 'wrapped blob is not AES-GCM shaped');
+  assert.ok(!got.wrapped.includes(words.split(' ')[0]), 'a mnemonic word appears in the wrapped blob');
+});
+
+test('holdback: browser times out if holdback key never arrives', async () => {
+  const relay = makeRelay();
+  const phone = await ready(device(relay)), browser = await ready(device(relay));
+  const b = browser.beginBrowserLink(RELAY);
+  const waiting = browser.awaitBrowserLink(RELAY, b.pub);
+  await new Promise(r => setTimeout(r, 20));
+  await phone.sendBrowserLink(b.qr);
+  const got = await waiting;
+  await assert.rejects(browser.awaitBrowserHoldback(RELAY, b.pub, got.wrapped, 150), /please try again/, 'holdback did not time out');
+});
+
+test('holdback: an attacker with the QR pub cannot decrypt the holdback key event', async () => {
+  const relay = makeRelay();
+  const phone = await ready(device(relay)), browser = await ready(device(relay)), attacker = await ready(device(relay));
+  const b = browser.beginBrowserLink(RELAY);
+  const waiting = browser.awaitBrowserLink(RELAY, b.pub);
+  await new Promise(r => setTimeout(r, 20));
+  const sent = await phone.sendBrowserLink(b.qr);
+  await waiting;
+  await phone.releaseBrowserHoldback(sent.holdbackKey, sent.senderSk, sent.browserPub, sent.relayUrl);
+  await new Promise(r => setTimeout(r, 20));
+  const confirmEvt = relay.seen.find(e => { try { const o = JSON.parse(e.content); return o.t === 'trinityone/link-confirm'; } catch (e) { return false; } });
+  assert.ok(confirmEvt, 'holdback confirm event not found on relay');
+  const { v2: nip44v2 } = await import('nostr-tools/nip44');
+  const { generateSecretKey } = await import('nostr-tools/pure');
+  const attackerSk = generateSecretKey();
+  const o = JSON.parse(confirmEvt.content);
+  assert.throws(() => {
+    const ck = nip44v2.utils.getConversationKey(attackerSk, o.s);
+    nip44v2.decrypt(o.hk, ck);
+  }, 'attacker decrypted the holdback with a random key');
+  browser.endBrowserLink();
+});
+
+test('holdback: SAS rejection does NOT publish the holdback key', async () => {
+  const relay = makeRelay();
+  const phone = await ready(device(relay)), browser = await ready(device(relay));
+  const b = browser.beginBrowserLink(RELAY);
+  const waiting = browser.awaitBrowserLink(RELAY, b.pub);
+  await new Promise(r => setTimeout(r, 20));
+  await phone.sendBrowserLink(b.qr);
+  await waiting;
+  const eventsBeforeReject = relay.seen.length;
+  browser.endBrowserLink();
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(relay.seen.length, eventsBeforeReject, 'an extra event was published after SAS rejection');
+  const confirmEvts = relay.seen.filter(e => { try { const o = JSON.parse(e.content); return o.t === 'trinityone/link-confirm'; } catch (e) { return false; } });
+  assert.equal(confirmEvts.length, 0, 'a holdback confirm event was published despite SAS rejection');
 });

@@ -91,7 +91,7 @@ test('syncStatus() has the documented shape and leaves chatseen out', async () =
   const d = device(makeRelay()); await d.ready;
   const st = d.md.syncStatus();
   for (const k of ['syncing', 'lastSync', 'lastPush', 'deferred', 'reconciled', 'perType']) assert.ok(k in st, 'missing ' + k);
-  assert.deepEqual(Object.keys(st.perType).sort(), ['bookmarks', 'highlights', 'journal', 'notes', 'prayer', 'settings']);
+  assert.deepEqual(Object.keys(st.perType).sort(), ['bookmarks', 'highlights', 'journal', 'notes', 'settings']);
   assert.equal(st.perType.notes.label, 'Notes');
   assert.equal(st.perType.settings.count, null);
 });
@@ -178,7 +178,7 @@ function sheet(native, status, extra = {}) {
   return { tree, win, toasts, redraw: () => draw(mod.ProfileSheet, props) };
 }
 const ST = (o) => ({ syncing: false, lastSync: Date.now() - 5 * 60000, lastPush: 0, deferred: false, reconciled: true,
-  perType: { notes: { count: 12, label: 'Notes' }, bookmarks: { count: 8, label: 'Bookmarks' }, highlights: { count: 3, label: 'Highlights' }, journal: { count: 5, label: 'Journal' }, prayer: { count: 2, label: 'Prayer list' }, settings: { count: null, label: 'Settings' } }, ...o });
+  perType: { notes: { count: 12, label: 'Notes' }, bookmarks: { count: 8, label: 'Bookmarks' }, highlights: { count: 3, label: 'Highlights' }, journal: { count: 5, label: 'Journal' }, settings: { count: null, label: 'Settings' } }, ...o });
 const rowText = (tree, label) => {
   const hit = find(tree, n => n.type === 'button' && texts(n).join(' ').includes(label)).sort((a, b) => texts(a).join(' ').length - texts(b).join(' ').length)[0];
   assert.ok(hit, 'no ' + label + ' row');
@@ -199,7 +199,8 @@ test('YOUR DATA lists each type with its count; Sync now calls syncNow and is di
   const status = { v: ST() };
   const { tree } = sheet(true, status);
   const all = texts(tree).join(' | ');
-  for (const w of ['Notes', '12', 'Bookmarks', '8', 'Highlights', 'Journal', 'Prayer list', 'Settings']) assert.ok(all.includes(w), w + ' missing: ' + all);
+  for (const w of ['Notes', '12', 'Bookmarks', '8', 'Highlights', 'Journal', 'Settings']) assert.ok(all.includes(w), w + ' missing: ' + all);
+  assert.ok(!/prayer/i.test(all), 'prayer does not sync and must not be listed: ' + all);
   assert.ok(!/chatseen/i.test(all));
   const btn = find(tree, n => n.type === 'button' && n.props && 'data-sync-now' in n.props)[0];
   assert.ok(btn, 'no Sync now button');
