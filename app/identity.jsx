@@ -1764,6 +1764,9 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
   const [devs, setDevs] = useId({ list: [], me: null });
   const [warnGone, setWarnGone] = useId(false);   // browser info banner dismissed this render
   const [devAct, setDevAct] = useId(null);   // the other device whose Rename / Remove sheet is open
+  const [renaming, setRenaming] = useId(false);
+  const [renameVal, setRenameVal] = useId('');
+  const [confirmSignOut, setConfirmSignOut] = useId(false);
   useIdE(() => {
     const read = () => { try { const M = window.MyData; if (M && M.devices) setDevs({ list: M.devices.list(), me: M.devices.myId() }); } catch (e) {} };
     read();
@@ -2159,7 +2162,7 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
           {(() => {
             const native = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
             const others = devs.list.filter(d => d.id !== devs.me).sort((a, b) => String(b.lastSeen || '').localeCompare(String(a.lastSeen || '')));
-            const signOut = () => { if (confirm('Sign out of this browser? Your account stays safe on your phone.')) { try { localStorage.clear(); sessionStorage.clear(); } catch (e) {} location.reload(); } };
+            const signOut = () => { setConfirmSignOut(true); };
             return (<React.Fragment>
               {native
                 ? <Row icon="smartphone" label="This phone" sub={_syncLine(syncSt)} accent="var(--sage)" />
@@ -2221,13 +2224,35 @@ function ProfileSheet({ open, onClose, identity, onSave, ctx }) {
         <AppVersion />
       </div>
       {devAct ? (
-        <BottomSheet open={true} onClose={() => setDevAct(null)}>
+        <BottomSheet open={true} onClose={() => { setDevAct(null); setRenaming(false); }}>
           <div style={{ fontFamily: 'var(--font-ui)' }}>
             <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 2 }}>{devAct.label || 'Device'}</div>
             <div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginBottom: 14 }}>{_deviceSub(devAct)}</div>
-            <button data-device-rename onClick={() => { const id = devAct.id; const v = window.prompt('Name this device', devAct.label || ''); setDevAct(null); if (v && v.trim()) { try { window.MyData.devices.rename(id, v.trim().slice(0, 40)); setDevs({ list: window.MyData.devices.list(), me: window.MyData.devices.myId() }); } catch (e) {} } }} style={{ width: '100%', padding: '13px 0', border: '1px solid var(--line-2)', background: 'none', borderRadius: 12, fontSize: 14.5, fontWeight: 700, color: 'var(--ink)', cursor: 'pointer', marginBottom: 8 }}>Rename</button>
-            <button data-device-remove onClick={() => { const id = devAct.id; setDevAct(null); try { window.MyData.devices.remove(id); setDevs({ list: window.MyData.devices.list(), me: window.MyData.devices.myId() }); } catch (e) {} }} style={{ width: '100%', padding: '13px 0', border: '1px solid var(--line-2)', background: 'none', borderRadius: 12, fontSize: 14.5, fontWeight: 700, color: 'var(--clay-ink)', cursor: 'pointer' }}>Remove from this list</button>
-            <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 10 }}>This only tidies the list. It does not sign that device out.</div>
+            {renaming ? (
+              <div>
+                <input data-device-rename-input autoFocus value={renameVal} onChange={e => setRenameVal(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && renameVal.trim()) { const id = devAct.id; const name = renameVal.trim().slice(0, 40); setDevAct(null); setRenaming(false); try { window.MyData.devices.rename(id, name); setDevs({ list: window.MyData.devices.list(), me: window.MyData.devices.myId() }); } catch (e) {} } }} placeholder="Device name" style={{ width: '100%', padding: '11px 14px', border: '1px solid var(--line)', background: 'var(--surface)', borderRadius: 10, fontSize: 14.5, color: 'var(--ink)', fontFamily: 'var(--font-ui)', boxSizing: 'border-box', marginBottom: 10, outline: 'none' }} />
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button onClick={() => setRenaming(false)} style={{ flex: 1, padding: '12px 0', border: '1px solid var(--line-2)', background: 'none', borderRadius: 12, fontSize: 14, fontWeight: 700, color: 'var(--ink-3)', cursor: 'pointer' }}>Cancel</button>
+                  <button data-device-rename-save onClick={() => { if (!renameVal.trim()) return; const id = devAct.id; const name = renameVal.trim().slice(0, 40); setDevAct(null); setRenaming(false); try { window.MyData.devices.rename(id, name); setDevs({ list: window.MyData.devices.list(), me: window.MyData.devices.myId() }); } catch (e) {} }} style={{ flex: 1, padding: '12px 0', border: 'none', background: 'var(--sage)', borderRadius: 12, fontSize: 14, fontWeight: 700, color: '#fff', cursor: 'pointer' }}>Save</button>
+                </div>
+              </div>
+            ) : (
+              <div>
+                <button data-device-rename onClick={() => { setRenameVal(devAct.label || ''); setRenaming(true); }} style={{ width: '100%', padding: '13px 0', border: '1px solid var(--line-2)', background: 'none', borderRadius: 12, fontSize: 14.5, fontWeight: 700, color: 'var(--ink)', cursor: 'pointer', marginBottom: 8 }}>Rename</button>
+                <button data-device-remove onClick={() => { const id = devAct.id; setDevAct(null); try { window.MyData.devices.remove(id); setDevs({ list: window.MyData.devices.list(), me: window.MyData.devices.myId() }); } catch (e) {} }} style={{ width: '100%', padding: '13px 0', border: '1px solid var(--line-2)', background: 'none', borderRadius: 12, fontSize: 14.5, fontWeight: 700, color: 'var(--clay-ink)', cursor: 'pointer' }}>Remove from this list</button>
+                <div style={{ fontSize: 12, color: 'var(--ink-3)', marginTop: 10 }}>This only tidies the list. It does not sign that device out.</div>
+              </div>
+            )}
+          </div>
+        </BottomSheet>
+      ) : null}
+      {confirmSignOut ? (
+        <BottomSheet open={true} onClose={() => setConfirmSignOut(false)}>
+          <div style={{ fontFamily: 'var(--font-ui)', textAlign: 'center' }}>
+            <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 6 }}>Sign out of this browser?</div>
+            <div style={{ fontSize: 13.5, color: 'var(--ink-2)', marginBottom: 18, lineHeight: 1.5 }}>Your account stays safe on your phone.</div>
+            <button data-signout-confirm onClick={() => { setConfirmSignOut(false); try { localStorage.clear(); sessionStorage.clear(); } catch (e) {} location.reload(); }} style={{ width: '100%', padding: '13px 0', border: 'none', background: 'var(--clay)', borderRadius: 12, fontSize: 14.5, fontWeight: 700, color: '#fff', cursor: 'pointer', marginBottom: 8 }}>Sign out</button>
+            <button onClick={() => setConfirmSignOut(false)} style={{ width: '100%', padding: '13px 0', border: '1px solid var(--line-2)', background: 'none', borderRadius: 12, fontSize: 14.5, fontWeight: 700, color: 'var(--ink)', cursor: 'pointer' }}>Cancel</button>
           </div>
         </BottomSheet>
       ) : null}
