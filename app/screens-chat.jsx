@@ -2557,7 +2557,7 @@ function ChatRoom({ group, open, onClose, ctx, docked }) {
         <span style={{ flex: 1, height: 1, background: 'var(--line)' }} />
       </div>
     ) : null}
-    <Bubble key={m.id} m={m} ctx={ctx} hidePreview={group.linkPreviews === false || (!!group.childsafe && group.linkPreviews !== true)}
+    <Bubble key={m.id} m={m} ctx={ctx} hidePreview={!group || group.linkPreviews === false || (!!group.childsafe && group.linkPreviews !== true)}
     summary={summaryFor(m.id)} reactors={reactions[m.id]} onReact={(emoji) => toggleReact(m.id, m.pubkey, emoji)}
     pickerOpen={pickerFor === m.id} onOpenPicker={() => setPickerFor(pickerFor === m.id ? null : m.id)}
     live={!!window.Fellowship}
