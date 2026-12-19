@@ -5446,10 +5446,10 @@ function accept(e, authed = null) {
   // EPHEMERAL IDENTITY-TRANSFER (browser sign-in by QR). Kind 20078 d=trinityone/xfer is a sealed, throwaway-keyed
   // hand-off between a phone and a browser that has no identity yet, so it cannot be a member and must be let through
   // from anyone. It is NEVER stored and NEVER read-gated: the EVENT handler delivers it live to a matching subscriber
-  // and returns before store.put(). Held to that one d-tag and a small body so the door cannot carry anything else.
+  // and returns before store.put(). Held to those two d-tags and a small body so the door cannot carry anything else.
   if (e.kind === 20078) {
     const d = (e.tags || []).find(t => t[0] === 'd');
-    return !!(d && d[1] === 'trinityone/xfer' && String(e.content || '').length <= 8192);
+    return !!(d && (d[1] === 'trinityone/xfer' || d[1] === 'trinityone/xfer-confirm') && String(e.content || '').length <= 8192);
   }
   // AN UNCONFIGURED BOX HOLDS NOBODY'S DATA, SO IT ACCEPTS NOBODY'S.
   //
