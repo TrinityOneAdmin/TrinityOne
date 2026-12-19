@@ -41,7 +41,7 @@ function load({ bridge, extraWin = {} } = {}) {
   } finally { rmSync(tmp, { force: true }); }
   const CkModal = ({ title, children }) => React.createElement('div', { title }, children);
   const Panel = ({ title, children }) => React.createElement('section', { title }, children);
-  const w = { Steward: { relayAuthed: () => true, npub: 'npub1x' }, addEventListener: () => {}, removeEventListener: () => {}, useStewardChurch: () => ({ name: 'St Hilda’s' }), ...extraWin };
+  const w = { StewHelpLink: ({ label }) => React.createElement('button', {}, label), Steward: { relayAuthed: () => true, npub: 'npub1x' }, addEventListener: () => {}, removeEventListener: () => {}, useStewardChurch: () => ({ name: 'St Hilda’s' }), ...extraWin };
   new Function('window', MAP_SRC)(w);
   new Function('window', CS_SRC)(w);
   if (bridge) w.__t1NativeHttp = bridge;
@@ -294,5 +294,22 @@ test('POINT OF USE: the ChurchSuite connect screen warns not to use an OAuth App
   const { draw, load: l } = load({ bridge: bridgeFor([]) });
   const { DataImportModal } = await l;
   let t = draw(DataImportModal, props()); press(t, 'Connect ChurchSuite'); t = draw(DataImportModal, props());
-  assert.ok(say(t).includes('OAuth App') && say(t).includes('API access'), say(t));
+  assert.ok(say(t).includes('OAuth App') && !say(t).includes('API access'), say(t));
+  assert.ok(button(t, 'How to set this up').length, 'connect screen must offer the help link; says: ' + say(t));
+});
+
+test('POINT OF USE: the source step offers the "How importing works" guide link', async () => {
+  const { draw, load: l } = load({ bridge: bridgeFor([]) });
+  const { DataImportModal } = await l;
+  const t = draw(DataImportModal, props());
+  assert.ok(button(t, 'How importing works').length, say(t));
+});
+
+test('POINT OF USE: the ChurchSuite connect step is the one-line copy plus a "How to set this up" link', async () => {
+  const { draw, load: l } = load({ bridge: bridgeFor([]) });
+  const { DataImportModal } = await l;
+  let t = draw(DataImportModal, props()); press(t, 'Connect ChurchSuite'); t = draw(DataImportModal, props());
+  assert.ok(say(t).includes('not an OAuth App'), say(t));
+  assert.ok(!say(t).includes('My profile'), 'the long setup steps moved to the guide: ' + say(t));
+  assert.ok(button(t, 'How to set this up').length, say(t));
 });

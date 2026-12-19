@@ -9488,7 +9488,7 @@ window.SetupAccountsModal = SetupAccountsModal;
 const DATA_IMPORT_SOURCES = [   // more providers slot in here: { id, label, hint, live, lib }
   { id: 'csv', label: 'Upload a spreadsheet (CSV)', hint: 'Export your people from your church software and pick the file. Works everywhere.', live: false },
   { id: 'churchsuite', label: 'Connect ChurchSuite', hint: 'Bring people, groups and events straight across with your ChurchSuite API credentials.', live: true, lib: 'ChurchSuiteImport', scopes: ['people', 'groups', 'events'],
-    connectHelp: 'In ChurchSuite: add a User, open their page and turn on API access, then sign in as that user and create a secret (My profile → Secrets). Paste that user’s Client ID and secret here — not an OAuth App. The secret signs in once and is never saved.' },
+    connectHelp: 'Use a ChurchSuite API user’s Client ID and secret — not an OAuth App.' },
   { id: 'planningcenter', label: 'Connect Planning Center', hint: 'Bring people across with a Planning Center access token.', live: true, lib: 'PlanningCenterImport', scopes: ['people'],
     connectHelp: 'In Planning Center, create a Personal Access Token (api.planningcenteronline.com/personal_access_tokens) and paste its Application ID into Client ID and its Secret into the secret field. They are used to sign in and are not saved.' },
 ];
@@ -9544,7 +9544,7 @@ function DataImportModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated }
   return (
     <CkModal title="Bring your data in" onClose={onClose}>
       {step === 'source' ? <React.Fragment>
-        <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 12 }}>Where is your church’s information now?</div>
+        <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 12 }}>Where is your church’s information now? {window.StewHelpLink ? <window.StewHelpLink id="console-import" label="How importing works" /> : null}</div>
         {DATA_IMPORT_SOURCES.map(s => (s.live && !http)
           ? <div key={s.id} aria-disabled="true" style={{ padding: '12px 14px', marginBottom: 8, borderRadius: 12, border: '1px dashed var(--line)', color: 'var(--ink-3)', fontSize: 13.5 }}>
               <b>{s.label}</b><div style={{ fontSize: 12.5, marginTop: 3 }}>Available in the desktop app</div></div>
@@ -9552,7 +9552,7 @@ function DataImportModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated }
               <b>{s.label}</b><div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 3, fontWeight: 400 }}>{s.hint}</div></button>)}
       </React.Fragment> : null}
       {step === 'connect' ? <React.Fragment>
-        <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 10 }}>{(source && source.connectHelp) || ''}</div>
+        <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 10 }}>{(source && source.connectHelp) || ''} {window.StewHelpLink ? <window.StewHelpLink id="console-import" label="How to set this up" /> : null}</div>
         <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 10 }}>Client ID
           <input type="text" value={creds.clientId} autoComplete="off" spellCheck={false} onChange={e => setCreds(c => ({ ...c, clientId: e.target.value }))} style={box} /></label>
         <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600 }}>Client secret

@@ -803,6 +803,45 @@ window.HelpData = {
         { type: 'tech', text: 'A check-in record is a relay-side gated document sealed THREE times: to the safeguarding capability ring (the church plus every steward holding Safeguarding) in its content, under the session key in a [\'ck\'] tag, and to each guardian the record names in one [\'gk\'] tag apiece. The relay admits a reader who is the church, a safeguarding steward, a guardian named in the record’s [\'p\'] tags, or an in-window cleared helper of the session in its [\'session\'] tag — checked at request time, never cached. A guardian copy, once published, cannot be withdrawn from that guardian: removing the link stops FUTURE records naming them, and the records they were already named on stay readable to them.' },
       ],
     },
+    {
+      id: 'console-import',
+      illo: 'people',
+      title: 'Bringing your people across',
+      summary: 'Connect ChurchSuite (or a spreadsheet) and turn your existing people into ready-made accounts — you review every name, and who is a child, before anything is made.',
+      minutes: 4,
+      blocks: [
+        // ---- GENERAL: true for any connector (and mostly for a spreadsheet) ----
+        { type: 'p', text: 'Import reads the people out of your church software and turns them into ready-made accounts you review before anything is created. This works for any service TrinityOne can connect to, and for a plain spreadsheet. Connecting a live service (like ChurchSuite or Planning Center) needs the desktop Suite; a phone can’t reach them directly, so those options are greyed out there.' },
+        { type: 'steps', label: 'In TrinityOne — the same for every source', items: [
+          'Settings → Import, then pick your source: a spreadsheet, or a service to connect. A service asks for its sign-in details; a spreadsheet asks for the file.',
+          'Choose what to bring in. People become accounts you review; groups and events (where a service has them) are previewed only for now.',
+          'Review every name and who is a child. Children are flagged for you — check them before you continue. Nothing is created until the final step.',
+        ] },
+        { type: 'callout', tone: 'gold', text: 'If the connection can’t read one part — say your sign-in isn’t allowed to see Groups — that part is skipped and the rest still comes in. You’ll see a note naming what was skipped, with how to allow it or how to leave it out. This is the same for any service.' },
+        { type: 'list', items: [
+          { lead: 'People', text: 'Names, and whether each is a child. Photos come across when the service has them.' },
+          { lead: 'A child is never assumed an adult', text: 'Children a service marks as children are flagged, and you confirm every mark before any account is made.' },
+          { lead: 'Groups and events', text: 'Previewed with a count for now; publishing them into your church is a later step.' },
+          { lead: 'Your sign-in details', text: 'A service’s secret is used once to sign in and is never stored; reconnecting means entering it again. The import only reads — it never changes your church software.' },
+        ] },
+        // ---- PER-SERVICE: each connector's own sign-in step (the general section ends above) ----
+        { type: 'p', text: 'The rest of this guide covers each service’s own sign-in step — find yours below. Everything above is the same whichever you use.' },
+        { type: 'note', text: 'Stuck finding your sign-in details? They live in your church software, not in TrinityOne — so that service’s own help pages or support desk are the best place to ask. We can’t see or reset them for you.' },
+        { type: 'callout', tone: 'clay', text: 'ChurchSuite has two kinds of credential and only one works here. Create an API user, not an OAuth App. An OAuth App signs a person in; the import signs in as a read-only user with a Client ID and secret. If you see a screen asking for redirect URLs, you’re making the wrong thing.' },
+        { type: 'steps', label: 'ChurchSuite — make the API user', items: [
+          'Account → Users → add a User. Give them read (“Use”) access to the modules you want: Address Book and Children for people, Calendar for events, Small Groups for groups.',
+          'Open that user’s page and turn on API access (you do this as an administrator).',
+          'Sign in as that user, then go to My profile → Secrets. The identifier there is your Client ID; create a new secret for the Client Secret.',
+        ] },
+        { type: 'note', text: 'ChurchSuite: newly added records sit as Pending until you Process them, and the import only reads Active records. If a name is missing, check it isn’t still pending.' },
+        { type: 'steps', label: 'Planning Center — make an access token', items: [
+          'Go to api.planningcenteronline.com/personal_access_tokens and create a Personal Access Token.',
+          'Paste its Application ID into Client ID, and its Secret into Client secret. There’s no OAuth App and no per-module permission to set — the token reads what your account can.',
+        ] },
+        { type: 'note', text: 'Planning Center is new and still being tried out during the pilot — if the connection doesn’t work yet, that’s why. Tell us and we’ll sort it.' },
+        { type: 'tech', text: 'Connecting swaps your sign-in details for read access. ChurchSuite issues a short-lived OAuth2 client-credentials token scoped to Address Book, Children, Small Groups and Calendar, and caps it to what the API user may actually read — which is why a missing permission shows up as a skipped section rather than a failure. Planning Center uses the Personal Access Token directly (HTTP Basic), with no token step. Either way the desktop Suite makes the calls natively; a browser can’t, because the request would expose the secret to the page.' },
+      ],
+    },
   ],
   card: {
     title: 'Your TrinityOne account = your 12 words',
