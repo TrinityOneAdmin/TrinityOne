@@ -402,7 +402,7 @@ test('the CSV parser reads headered and bare files, quoted commas, and the child
 function loadModal({ steward, gate, skPrintableLog }) {
   const { React, draw } = miniReact();
   const src = fnBody(STEW, 'function parseAccountsCsv(txt, info) {', 'parseAccountsCsv')
-    + '\n' + fnBody(STEW, 'function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated }) {', 'SetupAccountsModal');
+    + '\n' + fnBody(STEW, 'function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated, initialRows, connectedSource }) {', 'SetupAccountsModal');
   const tmp = join(tmpdir(), 'setupmodal-' + process.pid + '-' + Math.random().toString(36).slice(2) + '.jsx');
   let js;
   try {
@@ -473,6 +473,10 @@ test('POINT OF USE: typing two names and driving the real modal creates two acco
   typeNames(tree, 'Maria Gonzalez\nJohn Park');
   tree = draw(SetupAccountsModal, props);
   assert.ok(texts(tree).join(' ').includes('already a member?'), 'a duplicate of an existing member name must be flagged on its row');
+  // data-import phase 1: an existing member's name is now SKIPPED by default (no second key on a re-run);
+  // this test's point is the create+print path, so it takes the explicit override.
+  press(tree, 'Make accounts for them anyway');
+  tree = draw(SetupAccountsModal, props);
   press(tree, 'Continue with');
   tree = draw(SetupAccountsModal, props);
   assert.ok(texts(tree).join(' ').includes('you will hold the sign-in code'), 'the key-custody warning must stand between typing and creating');

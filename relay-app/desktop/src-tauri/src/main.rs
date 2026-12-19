@@ -49,6 +49,7 @@ static QUIT: AtomicBool = AtomicBool::new(false);
 // The loopback-vs-network bind decision lives in its own dependency-free file so the node suite can compile and
 // run its tests with plain rustc (scripts/relay-bind-setting.test.mjs). relay_env() below is its only caller.
 mod bind_host;
+mod native_http;
 
 // Holds the running relay child so we can kill it on exit. CommandChild::kill consumes self, hence the Option.
 struct Relay(Mutex<Option<CommandChild>>);
@@ -2639,6 +2640,14 @@ fn main() {
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     let builder = builder.manage(Inhibitor(std::sync::Arc::new(Mutex::new(None))));
     builder
+        // Native-HTTP bridge (import connectors): the first #[tauri::command] in this app. The bridge JS is
+        // injected only into steward.html, which the control window reaches by an in-webview link.
+        .invoke_handler(tauri::generate_handler![native_http::native_http])
+        .on_page_load(|window, payload| {
+            if payload.url().path().ends_with("steward.html") {
+                let _ = window.eval(native_http::BRIDGE_JS);
+            }
+        })
         .setup(|app| {
             // THE DATA FOLDER IS DECIDED IN ONE PLACE (relay storage plan step 5, plan §2): the pointer
             // <app config dir>/storage.json, or the default <app data dir>/data when there is none (every install

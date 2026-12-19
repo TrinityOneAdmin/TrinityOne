@@ -209,6 +209,7 @@ const MOVED_OUT = ['Your name as a steward'];
 const ADDED_SINCE = [
   'Your website',   // feat/church-website-feeds, 2026-09-22: the public calendar feed's switch and address (owner-only)
   'Community relays',   // e71c384b (relaySeek B1, 2026-11): public-pool auto-discovery switch, on Move or copy history — help-data.jsx:541 sends stewards there
+  'Bring your data in',   // feat/import-surfaces, 2026-12: Settings -> Import (DashImportPage), which opens DataImportModal
 ];
 
 test('every panel that was on a tab is now on exactly one page, and nothing is left over', () => {

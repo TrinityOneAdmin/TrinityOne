@@ -1653,6 +1653,7 @@ function WizShell({ step, title, sub, children, footer }) {
 // a localStorage flag (set on finish/skip) keeps it from reappearing.
 function StewSetupWizard({ church, onDone, onTab, onSettings, onInvite, onNewPost }) {
   const [step, setStep] = React.useState(0);
+  const [importOpen, setImportOpen] = React.useState(false);   // the optional "bring your data in" offer on the last screen
   const [name, setName] = React.useState(church.name || '');
   const [busy, setBusy] = React.useState(false);
   // THE NAME STEP'S WAIT IS NAMED. Continue on step 0 registers the church with its relays and publishes the
@@ -2193,6 +2194,7 @@ function StewSetupWizard({ church, onDone, onTab, onSettings, onInvite, onNewPos
   );
 
   return (
+    <React.Fragment>
     <WizShell step={step} title="You’re all set 🎉" sub="Your church is live. Hand members a joining code from “Invite code”, and post your first note any time."
       footer={<React.Fragment>
         {/* THE SUITE'S GUIDED PATH ENDS ON THE LAUNCHER, not here (owner, 2026-09-22): the launcher's two doors
@@ -2212,6 +2214,8 @@ function StewSetupWizard({ church, onDone, onTab, onSettings, onInvite, onNewPos
           // first, which since 2026-09-09 is Church identity — not what these words promise.
           // The tour starts over the page this opens, not by sending them back to Overview (owner, 2026-11-19).
           ['globe', 'Relays & settings', 'Manage relays, video & audio in Settings.', () => { if (onSettings) onSettings('relays'); else if (onTab) onTab('settings'); if (onDone) onDone({ keepTab: true }); }],
+          // OPTIONAL AND NEVER ON THE PATH: a church may have nothing to import. Same members gate as every other entry.
+          ...(stewCapState('members').allowed ? [['download', 'Import your existing data', 'Bring people across from your church software or a spreadsheet.', () => setImportOpen(true)]] : []),
         ].map(([ic, t, d, act]) => (
           <button key={t} onClick={act} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 13px', borderRadius: 13, background: 'var(--surface-2)', border: '1px solid var(--line)', cursor: 'pointer', textAlign: 'left', width: '100%', fontFamily: 'var(--font-ui)' }}>
             <div style={{ width: 34, height: 34, borderRadius: 10, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--surface)', color: 'var(--clay-ink)' }}><Icon name={ic} size={17} color="currentColor" /></div>
@@ -2221,6 +2225,11 @@ function StewSetupWizard({ church, onDone, onTab, onSettings, onInvite, onNewPos
         ))}
       </div>
     </WizShell>
+    {/* A SIBLING OF WizShell, NOT ITS CHILD (owner test 2026-12-17: "a window inside a window"). WizShell's panel keeps
+        a transform from its lumenScale entrance, which makes it the containing block for CkModal's position:fixed
+        backdrop, so inside it the modal was clipped to the 520px card. Same trap as SkConfirm beside CkModal. */}
+    {importOpen ? <DataImportHost onClose={() => setImportOpen(false)} /> : null}
+    </React.Fragment>
   );
 }
 
@@ -4343,11 +4352,12 @@ function DashOverview({ onTab, onNewPost, onSettings, onResources }) {
     </Panel>
   );
 
+  const importCard = <ImportOnboardingCard realCount={realCount} />;
   const chatModal = chatGroup ? <GroupChatModal group={chatGroup} onClose={() => setChatGroup(null)} /> : null;
   if (narrow) {
     return (
       <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 16 }}>
-        {pendingBanner}{careReqBanner}{stewardReqBanner}{safeguardExpiryBanner}{bannerPair}{stat}{joinPanel}{groupsPanel}{activityPanel}
+        {pendingBanner}{careReqBanner}{stewardReqBanner}{safeguardExpiryBanner}{bannerPair}{importCard}{stat}{joinPanel}{groupsPanel}{activityPanel}
         {chatModal}
       </div>
     );
@@ -4356,7 +4366,7 @@ function DashOverview({ onTab, onNewPost, onSettings, onResources }) {
     // the Suite's window: the desktop stat row, then one column of content-sized cards — see `stacked`
     return (
       <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 18 }}>
-        {pendingBanner}{careReqBanner}{stewardReqBanner}{safeguardExpiryBanner}{bannerPair}{stat}{groupsPanel}{joinPanel}{activityPanel}
+        {pendingBanner}{careReqBanner}{stewardReqBanner}{safeguardExpiryBanner}{bannerPair}{importCard}{stat}{groupsPanel}{joinPanel}{activityPanel}
         {chatModal}
       </div>
     );
@@ -4368,6 +4378,7 @@ function DashOverview({ onTab, onNewPost, onSettings, onResources }) {
       {stewardReqBanner}
       {safeguardExpiryBanner}
       {bannerPair}
+      {importCard}
       {stat}
       <div style={{ display: 'grid', gridTemplateColumns: '1.45fr 1fr', gap: 18, flex: 1, minHeight: 0 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18, minHeight: 0 }}>{groupsPanel}</div>
@@ -9017,8 +9028,8 @@ window.BulkInviteModal = BulkInviteModal;
 // only when a header named one of CHILD_COLS. A file with no such column comes back all-adults, which is
 // indistinguishable in the rows from a file whose children were all left blank -- so the modal asks, and
 // SAYS when no child column was found. The yes-values and column names are deliberately NOT widened: a
-// wrongly pre-filled mark is its own harm, and the notice is the fix. Callers (rule 2): SetupAccountsModal's
-// onFile only.
+// wrongly pre-filled mark is its own harm, and the notice is the fix. Callers (rule 2): SetupAccountsModal's applyCsv (only when window.ImportMap is absent; otherwise ImportMap.parse, same output)
+// (onFile and onPreset, both via applyCsv) only.
 function parseAccountsCsv(txt, info) {
   if (info) info.childColumn = false;
   const lines = String(txt || '').split(/\r?\n/).filter(l => l.trim());
@@ -9051,20 +9062,38 @@ function parseAccountsCsv(txt, info) {
     .map(l => { const f = splitLine(l); return { name: f[nameAt] || '', isChild: childAt !== -1 && YES.includes(String(f[childAt] || '').toLowerCase()) }; })
     .filter(r => r.name);
 }
-function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated }) {
+function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated, initialRows, connectedSource }) {
   const church = window.useStewardChurch ? window.useStewardChurch() : {};
   const gate = useGoPublicGate();   // handing out slips before the relay is public would hand out dead QR codes
   const [stage, setStage] = React.useState('input');   // input → confirm → running → done
-  const [names, setNames] = React.useState('');
-  const [childMarks, setChildMarks] = React.useState({});   // row key (name + '#' + occurrence) → true; CSV pre-fills, the steward decides
+  // initialRows (optional, from DataImportModal's live-connection path): [{ name, isChild }] seeded exactly as a CSV
+  // file would seed them -- names into the box, child marks into childMarks under name#occurrence -- so every gate
+  // below (childMarks, lostMarks fail-closed, dedup, confirm) treats them like a CSV import. Absent = unchanged.
+  const [names, setNames] = React.useState(() => (initialRows || []).map(r => r.name).join('\n'));
+  const [childMarks, setChildMarks] = React.useState(() => { const m = {}, occ = Object.create(null); (initialRows || []).forEach(r => { const i = occ[r.name] || 0; occ[r.name] = i + 1; if (r.isChild) m[r.name + '#' + i] = true; }); return m; });   // row key (name + '#' + occurrence) → true; CSV pre-fills, the steward decides
   const [entries, setEntries] = React.useState([]);         // frozen at confirm, keys minted: [{ name, isChild, mnemonic }]
-  const [results, setResults] = React.useState(null);       // kept (keys included) until the modal CLOSES — reprint stays possible (I6)
+  const [results, setResults] = React.useState(null);       // kept (keys included) until the modal CLOSES — the Print button reprints all slips until then
   const [progressLog, setProgressLog] = React.useState([]);
   const [printed, setPrinted] = React.useState(false);
   const [err, setErr] = React.useState('');
   const [closing, setClosing] = React.useState(false);      // the close-without-print warning
   const [cleaning, setCleaning] = React.useState(false);
   const [csvNoChildCol, setCsvNoChildCol] = React.useState(false);   // the last imported file had no child column: said above the list (audit S4)
+  // PRESET PICKER (data-import phase 1): which church software the CSV came from. A preset only maps column
+  // names and PRE-TICKS the child toggles (and says when a safeguarding column exists) -- the steward still sees
+  // and confirms every row. Absent window.ImportMap (or no presets) the modal is the plain-CSV importer it was.
+  const [presetId, setPresetId] = React.useState('');
+  const [csvText, setCsvText] = React.useState('');
+  // COLUMN REMAP: null = the picked preset's own mapping is in force; an object = the steward overrode a column
+  // ({first,last,flag,role,dob,about}, each a header as written in the file or '' for "ignore"). Reset on a new file or preset.
+  const [mapFlat, setMapFlat] = React.useState(null);
+  const [remapOpen, setRemapOpen] = React.useState(false);   // the "Adjust columns" disclosure — collapsed by default, since the preset usually matches
+  const [csvSafeguardCol, setCsvSafeguardCol] = React.useState(false);   // the file carried a safeguarding-check column (a suggestion, never used for admission)
+  const [csvNameMissing, setCsvNameMissing] = React.useState(false);     // the chosen preset's name column was not in the file
+  const [csvDobUnreadable, setCsvDobUnreadable] = React.useState(0);       // DOB cells that were filled but unreadable
+  const [csvDropped, setCsvDropped] = React.useState(0);                 // data rows with no name, left out
+  const [includeExisting, setIncludeExisting] = React.useState(false);   // make accounts for names already in the church / already made here
+  const presets = (window.IMPORT_PRESETS && window.IMPORT_PRESETS.length) ? window.IMPORT_PRESETS : ((window.ImportMap && window.ImportMap.FALLBACK_PRESETS) || []);
   const [photoNote, setPhotoNote] = React.useState('');     // the batch's no-photo write did not happen: said on the done screen (audit S5)
   // Moment-of-use gates for the UI; the ENGINE re-reads auth and both lists again when it runs, so these
   // only decide what the screen offers, never what is written.
@@ -9081,7 +9110,7 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
   // constructor read Object.prototype as already marked (audit F6). onFile builds the same keys.
   const rows = (() => {
     const occ = Object.create(null);
-    return names.split('\n').map(n => n.trim()).filter(Boolean).slice(0, 200).map(n => {
+    return names.split('\n').map(n => n.trim()).filter(Boolean).map(n => {
       const i = occ[n] || 0; occ[n] = i + 1;
       const k = n + '#' + i, mk = !!childMarks[k];
       return { name: n, key: k, isChild: mk, blocked: !!childrenBlocked && mk };
@@ -9103,7 +9132,8 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
   // Deliberately NOT done: guessing which edited row the mark "moved" to. A wrong guess marks the wrong
   // person, and a silent guess is the same defect in the other direction.
   // What this cannot see: two rows with the SAME name swapping places -- the marks follow position among
-  // same-named rows, and nothing is orphaned. A row past the 200-row cap that carries a mark IS reported.
+  // same-named rows, and nothing is orphaned. (There is no row cap here any more: a list over 200 is made in
+  // batches of 200 by run(), so no row -- and no mark -- is ever past a cut-off.)
   const lostMarks = (() => {
     const live = new Set(rows.map(r => r.key));
     return Object.keys(childMarks).filter(k => childMarks[k] && !live.has(k));
@@ -9114,19 +9144,60 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
   const eligible = rows.filter(r => !r.blocked);
   const existingLower = React.useMemo(() => new Set(Object.values(nameByPub || {}).map(n => String(n).toLowerCase())), [nameByPub]);
   const dupInBatch = (() => { const seen = new Set(), d = new Set(); rows.forEach(r => { const k = r.name.toLowerCase(); if (seen.has(k)) d.add(k); seen.add(k); }); return d; })();
+  // NO DUPLICATE ACCOUNTS ON A RE-RUN (data-import audit HIGH): a name that is already a member of this church,
+  // or that this console already made an account for (kept per church for the life of the page), is SKIPPED
+  // rather than given a second key. The steward is told how many and can override ("make them anyway") --
+  // two real people can share a name. Rows within ONE file with the same name are NOT skipped (still just
+  // flagged "duplicate"): the file may genuinely hold two John Smiths.
+  const sessKey = String((window.Steward && window.Steward.npub) || '');
+  const madeHere = (window.__t1ImportMade && window.__t1ImportMade[sessKey]) || null;
+  const alreadyHere = (r) => existingLower.has(r.name.toLowerCase()) || !!(madeHere && madeHere.has(r.name.toLowerCase()));
+  const skipped = includeExisting ? [] : eligible.filter(alreadyHere);
+  const skippedKeys = new Set(skipped.map(r => r.key));
+  const toMake = eligible.filter(r => !skippedKeys.has(r.key));
+  const skippedKids = skipped.filter(r => r.isChild);
+  // fill the list from CSV text under a preset (or none). Re-applying replaces the marks: a fresh import.
+  const applyCsv = (text, preset) => {   // `preset` may be a preset OR a concrete field-mapping (the remap step)
+    const info = {};
+    let parsed;
+    if (window.ImportMap) { const out = window.ImportMap.parse(text, preset || null); parsed = out.rows; Object.assign(info, out.info); }
+    else parsed = parseAccountsCsv(text, info);
+    setCsvNoChildCol(parsed.length > 0 && !info.childColumn);
+    setCsvSafeguardCol(!!info.safeguardColumn && parsed.length > 0);
+    setCsvNameMissing(!!preset && info.nameFound === false);
+    setCsvDropped(info.rowsDropped || 0);
+    setCsvDobUnreadable(info.dobColumn ? (info.dobUnreadable || 0) : 0);
+    setNames(parsed.map(r => r.name).join('\n'));
+    const marks = {}, occ = Object.create(null);   // same name#occurrence keys as the rows (audit F6)
+    parsed.forEach(r => { const i = occ[r.name] || 0; occ[r.name] = i + 1; if (r.isChild) marks[r.name + '#' + i] = true; });
+    setChildMarks(marks);
+  };
   const onFile = (e) => {
     const f = e.target.files && e.target.files[0]; if (!f) return;
     const rdr = new FileReader();
     rdr.onload = () => {
-      const info = {};
-      const parsed = parseAccountsCsv(String(rdr.result || ''), info);
-      setCsvNoChildCol(parsed.length > 0 && !info.childColumn);
-      setNames(parsed.map(r => r.name).join('\n'));
-      const marks = {}, occ = Object.create(null);   // same name#occurrence keys as the rows (audit F6)
-      parsed.forEach(r => { const i = occ[r.name] || 0; occ[r.name] = i + 1; if (r.isChild) marks[r.name + '#' + i] = true; });
-      setChildMarks(marks);
+      const text = String(rdr.result || '');
+      setCsvText(text); setMapFlat(null);
+      applyCsv(text, presets.find(p => p.id === presetId) || null);
     };
     rdr.readAsText(f);
+  };
+  const onPreset = (id) => {
+    setPresetId(id); setMapFlat(null);
+    if (csvText) applyCsv(csvText, presets.find(p => p.id === id) || null);
+  };
+  // THE REMAP EDITOR: one <select> per canonical role, filled from the file's REAL header row. The picked preset pre-fills
+  // them; changing one re-parses the same file with the new mapping (marks are replaced with the names, as for a preset
+  // change -- the steward still confirms every row). The three child signals are exclusive: choosing one clears the others.
+  const curPreset = presets.find(p => p.id === presetId) || null;
+  const fileHeaders = (window.ImportMap && csvText) ? window.ImportMap.headers(csvText) : [];
+  const flat = mapFlat || (window.ImportMap && curPreset ? window.ImportMap.toFlat(curPreset, fileHeaders) : null);
+  const onRemap = (role, value) => {
+    if (!flat || !window.ImportMap) return;
+    const next = { ...flat, [role]: value };
+    if (value && (role === 'flag' || role === 'role' || role === 'dob')) ['flag', 'role', 'dob'].forEach(k => { if (k !== role) next[k] = ''; });
+    setMapFlat(next);
+    applyCsv(csvText, window.ImportMap.fromFlat(next, curPreset));
   };
   // leaving mid-batch, or with unprinted slips, loses the only copies of the keys — warn on tab close too
   React.useEffect(() => {
@@ -9137,20 +9208,39 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
     return () => window.removeEventListener('beforeunload', h);
   }, [stage, results, printed]);
   const toConfirm = () => {
-    if (!eligible.length) return;
+    if (!toMake.length) return;
     if (lostMarks.length) return;   // S3: fail closed -- the alert above the list says why, and how to go on
     setErr('');
-    setEntries(eligible.map(r => ({ name: r.name, isChild: r.isChild, mnemonic: window.Steward.mintAccountKey() })));   // minted ONCE; retry re-uses these
+    setEntries(toMake.map(r => ({ name: r.name, isChild: r.isChild, mnemonic: window.Steward.mintAccountKey() })));   // minted ONCE; retry re-uses these
     setStage('confirm');
   };
   const run = async () => {
     setStage('running'); setErr(''); setProgressLog([]);
-    let out = null;
-    try { out = await window.Steward.createMemberAccounts(entries, { onProgress: (p) => setProgressLog(log => [...log, p]) }); }
-    catch (e) { out = { results: [], refused: (e && e.message) || 'Something went wrong before anything was published.' }; }
-    if (out.refused) { setErr(out.refused); setStage('confirm'); return; }   // the engine stops BEFORE publishing when it refuses
+    // BATCHES OF 200 (data-import audit): the engine takes at most 200 entries and would silently drop the
+    // rest, so a longer list goes through it in sequential batches -- each batch is the engine's own
+    // mark -> admit -> join sequence, so a child's mark still lands before that child's account. Nothing is cut.
+    const BATCH = 200;
+    const all = [];
+    let childrenRefused = '', stopped = '';
+    for (let at = 0; at < entries.length; at += BATCH) {
+      let part = null;
+      try { part = await window.Steward.createMemberAccounts(entries.slice(at, at + BATCH), { onProgress: (p) => setProgressLog(log => [...log, p]) }); }
+      catch (e) { part = { results: [], refused: (e && e.message) || 'Something went wrong before anything was published.' }; }
+      if (part.refused) { stopped = part.refused; break; }   // the engine stops BEFORE publishing when it refuses
+      all.push(...part.results);
+      if (part.childrenRefused && !childrenRefused) childrenRefused = part.childrenRefused;
+    }
+    if (stopped && !all.length) { setErr(stopped); setStage('confirm'); return; }
+    const out = { results: all, childrenRefused };
     setResults(out.results);
-    if (out.childrenRefused) setErr('Children: ' + out.childrenRefused + '.');
+    // remember who was made, so running the same file again skips them instead of minting a second key
+    try {
+      const reg = (window.__t1ImportMade = window.__t1ImportMade || {});
+      const set = (reg[sessKey] = reg[sessKey] || new Set());
+      all.forEach(r => { if (r && r.attempted && r.name) set.add(String(r.name).toLowerCase()); });
+    } catch (e) {}
+    if (stopped) setErr((out.childrenRefused ? 'Children: ' + out.childrenRefused + '. ' : '') + all.length + ' of ' + entries.length + ' accounts were attempted; the rest were NOT made \u2014 ' + stopped + '. Print these slips, then import the file again: anyone already made is skipped.');
+    else if (out.childrenRefused) setErr('Children: ' + out.childrenRefused + '.');
     // THE OWNER'S RULE: a marked child goes on the no-photo list (unless this church allows children's
     // photos). Gated on sg.loaded exactly like the DashMembers reconcile effect, which is the standing
     // backstop for this write either way — a cold list must never be replaced (audit 2026-10-13).
@@ -9179,8 +9269,8 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
       }
     } catch (e) {}
   };
-  const print = async () => {
-    const ok = (results || []).filter(r => r.ok);
+  const print = async (only) => {   // `only`: a subset of results to (re)print; absent = every account made this session
+    const ok = (Array.isArray(only) ? only : (results || [])).filter(r => r.ok);
     if (!ok.length || !window.Steward.memberInviteUrl) return;
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
     const acc = (typeof church.accent === 'string' && /^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(church.accent.trim())) ? church.accent.trim() : '#b4533f';
@@ -9259,31 +9349,82 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
         <div className="set-note" style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 10 }}>Create ready-made accounts — one, or a whole list. Each person gets a printed <b>sign-in slip</b>: they scan it with “Someone set this up for me” and they’re in, named and joined, nothing to type.</div>
         {!authed && !delegated ? <div style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'color-mix(in oklab, var(--gold) 9%, var(--surface))', border: '1px solid color-mix(in oklab, var(--gold) 24%, transparent)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="#8a6717" style={{ flexShrink: 0, marginTop: 1 }} /><div>This console hasn’t finished connecting to your church’s relay. Accounts made now aren’t let in by you — in a church that approves joiners they will wait in the join queue — and children’s accounts can’t be made yet.</div></div> : null}
         {blockedKids.length ? <div role="alert" style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'var(--clay-soft)', border: '1px solid var(--clay)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="var(--clay-ink)" style={{ flexShrink: 0, marginTop: 1 }} /><div><b>{blockedKids.length === 1 ? '1 name in your list is' : blockedKids.length + ' names in your list are'} marked as children, and will be left out.</b> {childrenBlocked}</div></div> : null}
+        {window.ImportMap && presets.length ? <div style={{ marginBottom: 10 }}>
+          <label htmlFor="import-preset" style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--ink-3)', marginBottom: 5 }}>Which software is this exporting from?</label>
+          {connectedSource
+            ? <div id="import-preset" aria-readonly="true" style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 9, border: '1px solid var(--line)', background: 'var(--surface-2)', color: 'var(--ink-2)', fontSize: 13, fontFamily: 'var(--font-ui)' }}>{connectedSource}</div>
+            : <select id="import-preset" value={presetId} onChange={e => onPreset(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', borderRadius: 9, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', fontSize: 13, fontFamily: 'var(--font-ui)' }}>
+            <option value="">A plain list of names</option>
+            {presets.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>}
+        </div> : null}
         <div style={{ display: 'flex', gap: 10, marginBottom: 10, alignItems: 'center' }}>
           <label className="sk-btn sk-btn--ghost" style={{ padding: '8px 13px', fontSize: 13, cursor: 'pointer' }}><Icon name="globe" size={14} color="currentColor" /> Import CSV<input type="file" accept=".csv,text/csv" onChange={onFile} style={{ display: 'none' }} /></label>
           <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>{rows.length} name{rows.length === 1 ? '' : 's'}{rows.length ? ` · ${kids.length} child${kids.length === 1 ? '' : 'ren'}` : ''}</span>
         </div>
+        {flat && csvText && fileHeaders.length ? (() => {
+          const presetLabel = (presets.find(p => p.id === presetId) || {}).label || '';
+          const nameSummary = flat.first && flat.last ? (flat.first + ' + ' + flat.last) : (flat.first || flat.last || '—');
+          const childSummary = flat.flag ? ('the “' + flat.flag + '” column') : flat.role ? ('the “' + flat.role + '” role') : flat.dob ? ('date of birth (' + flat.dob + ')') : 'marked by hand below';
+          return <div data-remap="1" style={{ marginBottom: 10, borderRadius: 12, border: '1px solid var(--line)', background: 'var(--surface-2)', overflow: 'hidden' }}>
+            <button onClick={() => setRemapOpen(o => !o)} aria-expanded={remapOpen} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '9px 12px', border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', fontFamily: 'var(--font-ui)' }}>
+              <span aria-hidden="true" style={{ flexShrink: 0, color: '#2f7d52', fontWeight: 700, fontSize: 14 }}>{'✓'}</span>
+              <span style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.4 }}>
+                <span style={{ fontWeight: 700, color: 'var(--ink)' }}>{'Columns read' + (presetLabel ? ' from ' + presetLabel : '')}</span>
+                <span style={{ display: 'block' }}>{'Name: ' + nameSummary + '  ·  Children: ' + childSummary}</span>
+              </span>
+              <span style={{ flexShrink: 0, fontSize: 12, fontWeight: 700, color: 'var(--clay-ink)' }}>{remapOpen ? 'Done' : 'Adjust'}</span>
+            </button>
+            {remapOpen ? <div style={{ padding: '2px 12px 12px', borderTop: '1px solid var(--line)' }}>
+              <div style={{ fontSize: 12, color: 'var(--ink-3)', margin: '8px 0 10px', lineHeight: 1.45 }}>If a name or child mark looks wrong, pick the right column from your file — the list updates. Every child mark is still yours to confirm.</div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '9px 12px' }}>
+                {[['first', 'First / full name'], ['last', 'Last name'], ['flag', 'Child yes / no'], ['role', 'Family role'], ['dob', 'Date of birth'], ['about', 'About / notes']].map(([role, label]) => (
+                  <label key={role} htmlFor={'import-map-' + role} style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11.5, fontWeight: 600, color: 'var(--ink-3)' }}>{label}
+                    <select id={'import-map-' + role} value={flat[role] || ''} onChange={e => onRemap(role, e.target.value)} style={{ padding: '6px 7px', borderRadius: 8, border: '1px solid var(--line)', background: 'var(--surface)', color: 'var(--ink)', fontSize: 12.5, fontFamily: 'var(--font-ui)' }}>
+                      <option value="">— ignore —</option>
+                      {fileHeaders.map((h, i) => <option key={i} value={h}>{h}</option>)}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            </div> : null}
+          </div>;
+        })() : null}
         {lostMarks.length ? <div role="alert" style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'var(--clay-soft)', border: '1px solid var(--clay)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="var(--clay-ink)" style={{ flexShrink: 0, marginTop: 1 }} /><div>
           <b>{lostMarks.length === 1 ? 'A child mark was lost when the list changed.' : lostMarks.length + ' child marks were lost when the list changed.'}</b>{(lostMarks.length === 1 ? ' It was on: ' : ' They were on: ') + lostNames.join(', ') + '. Re-check who is a child \u2014 nothing can be created until you have.'}
           <div style={{ marginTop: 7 }}><button onClick={recheckedMarks} className="sk-btn sk-btn--ghost" style={{ padding: '5px 11px', fontSize: 12 }}>I have re-checked the list</button></div>
         </div></div> : null}
+        {csvDobUnreadable > 0 && rows.length ? <div role="status" style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'color-mix(in oklab, var(--gold) 9%, var(--surface))', border: '1px solid color-mix(in oklab, var(--gold) 24%, transparent)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="#8a6717" style={{ flexShrink: 0, marginTop: 1 }} /><div><b>{'We couldn\u2019t read the dates in ' + csvDobUnreadable + (csvDobUnreadable === 1 ? ' row' : ' rows')}</b>{', so ' + (csvDobUnreadable === 1 ? 'that person was' : 'those people were') + ' not marked as children \u2014 please mark any children yourself below.'}</div></div> : null}
         {csvNoChildCol && rows.length ? <div role="status" style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'color-mix(in oklab, var(--gold) 9%, var(--surface))', border: '1px solid color-mix(in oklab, var(--gold) 24%, transparent)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="#8a6717" style={{ flexShrink: 0, marginTop: 1 }} /><div><b>No child column found in that file</b>{' \u2014 everyone was imported as an adult. Mark children by hand below.'}</div></div> : null}
+        {csvSafeguardCol && rows.length ? <div role="status" style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'color-mix(in oklab, var(--gold) 9%, var(--surface))', border: '1px solid color-mix(in oklab, var(--gold) 24%, transparent)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="#8a6717" style={{ flexShrink: 0, marginTop: 1 }} /><div><b>That file has a background-check column</b>{' \u2014 it was read as a suggestion only. Nothing is cleared or trusted because of it; you still decide every account.'}</div></div> : null}
+        {csvNameMissing ? <div role="alert" style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'var(--clay-soft)', border: '1px solid var(--clay)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="var(--clay-ink)" style={{ flexShrink: 0, marginTop: 1 }} /><div><b>No name column matched that software.</b>{' Pick a different one above, or choose \u201cA plain list of names\u201d.'}</div></div> : null}
+        {csvDropped ? <div role="status" style={{ fontSize: 12.5, color: 'var(--ink-2)', marginBottom: 10 }}>{csvDropped} row{csvDropped === 1 ? '' : 's'} in the file had no name and {csvDropped === 1 ? 'was' : 'were'} left out.</div> : null}
+        {skipped.length ? <div role="status" style={{ display: 'flex', gap: 9, padding: '10px 12px', borderRadius: 11, background: 'color-mix(in oklab, var(--gold) 9%, var(--surface))', border: '1px solid color-mix(in oklab, var(--gold) 24%, transparent)', marginBottom: 10, fontSize: 12.5, color: 'var(--ink-2)', lineHeight: 1.45 }}><Icon name="shield" size={15} color="#8a6717" style={{ flexShrink: 0, marginTop: 1 }} /><div><b>{skipped.length} name{skipped.length === 1 ? ' is' : 's are'} already in your church (or already set up here) and will be skipped</b>{': ' + skipped.slice(0, 8).map(r => r.name).join(', ') + (skipped.length > 8 ? ' \u2026' : '') + '. '}{skippedKids.length ? 'A child mark on a skipped person does not change their existing account \u2014 mark them from Members. ' : ''}<button onClick={() => setIncludeExisting(true)} className="sk-btn sk-btn--ghost" style={{ padding: '3px 10px', fontSize: 12 }}>Make accounts for them anyway</button></div></div> : null}
         <textarea value={names} onChange={e => setNames(e.target.value)} placeholder={'Maria Gonzalez\nJohn Park\nGrace Okafor\n…'} style={{ width: '100%', boxSizing: 'border-box', minHeight: 120, border: '1px solid var(--line)', borderRadius: 12, padding: 12, fontSize: 14, fontFamily: 'var(--font-ui)', background: 'var(--surface-2)', color: 'var(--ink)', outline: 'none', resize: 'vertical' }} />
-        {rows.length ? <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 10, maxHeight: 200, overflowY: 'auto' }}>
-          {rows.map((r, i) => (
-            <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, padding: '5px 8px', borderRadius: 9, background: 'var(--surface-2)' }}>
-              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</span>
-              {existingLower.has(r.name.toLowerCase()) ? <span title="A member with this name already exists — you can still continue" style={{ fontSize: 11, fontWeight: 700, color: 'var(--clay-ink)' }}>already a member?</span> : null}
-              {dupInBatch.has(r.name.toLowerCase()) ? <span title="This name appears more than once in your list" style={{ fontSize: 11, fontWeight: 700, color: 'var(--clay-ink)' }}>duplicate</span> : null}
-              {r.blocked ? <span title={childrenBlocked} style={{ fontSize: 11, fontWeight: 700, color: 'var(--clay-ink)' }}>left out</span> : null}
+        {rows.length ? <React.Fragment>
+          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, margin: '12px 2px 6px' }}>
+            <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink)' }}>{'Review ' + rows.length + ' ' + (rows.length === 1 ? 'person' : 'people')}</span>
+            <span style={{ fontSize: 11.5, color: 'var(--ink-3)' }}>{kids.length ? (kids.length + ' marked as ' + (kids.length === 1 ? 'a child' : 'children') + ' · tap to change') : 'tap “Child?” to mark a young person'}</span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 220, overflowY: 'auto', paddingRight: 2 }}>
+          {rows.map((r, i) => {
+            const chip = { fontSize: 10.5, fontWeight: 700, color: 'var(--clay-ink)', background: 'var(--clay-soft)', padding: '2px 7px', borderRadius: 999, flexShrink: 0, whiteSpace: 'nowrap' };
+            return (
+            <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, padding: '7px 10px', borderRadius: 10, background: r.isChild ? 'color-mix(in oklab, var(--clay) 7%, var(--surface))' : 'var(--surface-2)', border: '1px solid ' + (r.isChild ? 'color-mix(in oklab, var(--clay) 22%, transparent)' : 'transparent') }}>
+              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--ink)' }}>{r.name}</span>
+              {existingLower.has(r.name.toLowerCase()) ? <span title="A member with this name already exists — you can still continue" style={chip}>already a member?</span> : null}
+              {dupInBatch.has(r.name.toLowerCase()) ? <span title="This name appears more than once in your list" style={chip}>duplicate</span> : null}
+              {r.blocked ? <span title={childrenBlocked} style={chip}>left out</span> : null}
               <button onClick={() => setChildMarks(m => ({ ...m, [r.key]: !m[r.key] }))} disabled={!!childrenBlocked} title={childrenBlocked || 'Mark this account as a young person’s — their protection is saved before the account is made'}
-                style={{ flexShrink: 0, border: '1px solid ' + (r.isChild ? 'var(--clay)' : 'var(--line)'), background: r.isChild ? 'color-mix(in oklab, var(--clay) 12%, var(--surface))' : 'var(--surface)', color: r.isChild ? 'var(--clay-ink)' : 'var(--ink-2)', borderRadius: 999, padding: '3px 10px', fontSize: 11.5, fontWeight: 700, cursor: childrenBlocked ? 'not-allowed' : 'pointer', opacity: childrenBlocked ? 0.5 : 1, fontFamily: 'var(--font-ui)' }}>{r.isChild ? 'Child ✓' : 'Child?'}</button>
+                style={{ flexShrink: 0, border: '1px solid ' + (r.isChild ? 'var(--clay)' : 'var(--line)'), background: r.isChild ? 'var(--clay)' : 'var(--surface)', color: r.isChild ? 'var(--on-clay)' : 'var(--ink-2)', borderRadius: 999, padding: '4px 11px', fontSize: 11.5, fontWeight: 700, cursor: childrenBlocked ? 'not-allowed' : 'pointer', opacity: childrenBlocked ? 0.5 : 1, fontFamily: 'var(--font-ui)' }}>{r.isChild ? 'Child ✓' : 'Child?'}</button>
             </div>
-          ))}
-        </div> : null}
+            );
+          })}
+          </div>
+        </React.Fragment> : null}
         <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
           <button onClick={requestClose} className="sk-btn sk-btn--ghost" style={{ flex: 1, padding: 11 }}>Cancel</button>
-          <button onClick={toConfirm} disabled={!eligible.length} className="sk-btn sk-btn--clay" style={{ flex: 2, padding: 11, opacity: eligible.length ? 1 : 0.5 }}><Icon name="qr" size={15} color="var(--on-clay)" /> Continue with {eligible.length || ''}</button>
+          <button onClick={toConfirm} disabled={!toMake.length} className="sk-btn sk-btn--clay" style={{ flex: 2, padding: 11, opacity: toMake.length ? 1 : 0.5 }}><Icon name="qr" size={15} color="var(--on-clay)" /> Continue with {toMake.length || ''}</button>
         </div>
       </React.Fragment> : null}
       {stage === 'confirm' ? <React.Fragment>
@@ -9293,7 +9434,7 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
             <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}><li>Print the slips and hand them out individually</li><li>Don’t keep copies of the slips</li><li>Shred any unclaimed slips</li></ul>
             A member can later ask you to reconnect them to a key they made themselves — but anything already sealed to this one stays readable by whoever kept the slip.</div>
         </div>
-        <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 8 }}>You’re about to create {entries.length} account{entries.length === 1 ? '' : 's'}{ekids.length ? ` — ${entries.length - ekids.length} adult${entries.length - ekids.length === 1 ? '' : 's'}, ${ekids.length} child${ekids.length === 1 ? '' : 'ren'}` : ''}.</div>
+        <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 8 }}>You’re about to create {entries.length} account{entries.length === 1 ? '' : 's'}{ekids.length ? ` — ${entries.length - ekids.length} adult${entries.length - ekids.length === 1 ? '' : 's'}, ${ekids.length} child${ekids.length === 1 ? '' : 'ren'}` : ''}{entries.length > 200 ? ` — made in ${Math.ceil(entries.length / 200)} batches of up to 200` : ''}.</div>
         <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.6, maxHeight: 180, overflowY: 'auto', marginBottom: 10 }}>
           {entries.filter(r => !r.isChild).map(r => r.name).join(', ')}
           {ekids.length ? <div style={{ marginTop: 6 }}><b>Children:</b> {ekids.map(r => r.name).join(', ')}</div> : null}
@@ -9305,12 +9446,17 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
           <button onClick={run} className="sk-btn sk-btn--clay" style={{ flex: 2, padding: 11 }}>Create {entries.length} account{entries.length === 1 ? '' : 's'}</button>
         </div>
       </React.Fragment> : null}
-      {stage === 'running' ? <React.Fragment>
-        <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Creating accounts… {progressLog.length} of {entries.length}</div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 240, overflowY: 'auto' }}>
-          {progressLog.map((p, i) => <div key={i} style={{ fontSize: 13, display: 'flex', gap: 8 }}><span>{p.ok ? '✓' : '✗'}</span><span style={{ flex: 1 }}>{p.current}</span>{!p.ok && p.reason ? <span style={{ color: 'var(--clay-ink)', fontSize: 12 }}>{p.reason}</span> : null}</div>)}
-        </div>
-      </React.Fragment> : null}
+      {stage === 'running' ? (() => {
+        // DETERMINATE PROGRESS, NOT A GROWING LIST: hundreds of names scrolling past is painful to watch.
+        // done = one onProgress push per account; total = the frozen entries list.
+        const total = entries.length, done = Math.min(progressLog.length, total);
+        return <React.Fragment>
+          <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 10 }}>Creating {done} of {total}…</div>
+          <div role="progressbar" aria-label="Creating accounts" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} style={{ height: 10, borderRadius: 999, background: 'var(--line)', overflow: 'hidden' }}>
+            <div style={{ height: '100%', width: (total ? (done / total * 100) : 0) + '%', background: 'var(--clay)', borderRadius: 999, transition: 'width .2s ease' }} />
+          </div>
+        </React.Fragment>;
+      })() : null}
       {stage === 'done' ? (() => {
         const ok = (results || []).filter(r => r.ok), failed = (results || []).filter(r => !r.ok);
         // THE CHILD MARK REACHED N OF M MACHINES (sim 2026-11-20 D3; owner-approved line, F7 — same rule and
@@ -9339,7 +9485,7 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
           </div>
           <div style={{ display: 'flex', gap: 10 }}>
             <button onClick={requestClose} className="sk-btn sk-btn--ghost" style={{ flex: 1, padding: 11 }}>{printed ? 'Done' : 'Close'}</button>
-            <button onClick={print} disabled={!ok.length} className="sk-btn sk-btn--clay" style={{ flex: 2, padding: 11, opacity: ok.length ? 1 : 0.5 }}><Icon name="qr" size={15} color="var(--on-clay)" /> {printed ? 'Print again' : ('Print ' + ok.length + ' slip' + (ok.length === 1 ? '' : 's'))}</button>
+            <button onClick={() => print()} disabled={!ok.length} className="sk-btn sk-btn--clay" style={{ flex: 2, padding: 11, opacity: ok.length ? 1 : 0.5 }}><Icon name="qr" size={15} color="var(--on-clay)" /> {printed ? 'Print again' : ('Print ' + ok.length + ' slip' + (ok.length === 1 ? '' : 's'))}</button>
           </div>
         </React.Fragment>;
       })() : null}
@@ -9359,6 +9505,183 @@ function SetupAccountsModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegate
   );
 }
 window.SetupAccountsModal = SetupAccountsModal;
+
+// ── DATA IMPORT, the "bring your data in" front door (increment 1) ──────────────────────────────────────────
+// Source → (Connect) → What to bring in → Preview → review/mint. CSV hands straight to SetupAccountsModal
+// (nothing duplicated). A live connection feeds the SAME modal through its `initialRows` prop, so the review
+// list, childMarks, lostMarks fail-closed, dedup and confirm gates are the existing ones, unchanged.
+//
+// SUITE-GATING: a live provider needs a native-HTTP bridge (a webview fetch hits CORS and would expose the
+// secret). PHASE-2 SLICE-2 MUST IMPLEMENT `window.__t1NativeHttp` = { get(url,{headers}), post(url,{headers,body}) },
+// each -> Promise<{status,headers,body}> -- exactly the `http` adapter documented at the top of app/churchsuite.jsx.
+// Until it exists (phone, browser) the live option shows as "Available in the desktop app" and cannot be clicked.
+// The client secret lives in React state only until Connect is pressed, is then blanked, and is never written anywhere.
+//
+// GROUPS & EVENTS are PREVIEW ONLY: publishing them is the Phase-3 runtime step, which is not wired. The preview
+// says so and offers no button that pretends otherwise.
+//
+// Callers (rule 2): DashImportPage (Settings → Import). Names here are unique across the shared classic-script scope.
+const DATA_IMPORT_SOURCES = [   // more providers slot in here: { id, label, hint, live, lib }
+  { id: 'csv', label: 'Upload a spreadsheet (CSV)', hint: 'Export your people from your church software and pick the file. Works everywhere.', live: false },
+  { id: 'churchsuite', label: 'Connect ChurchSuite', hint: 'Bring people, groups and events straight across with your ChurchSuite API credentials.', live: true, lib: 'ChurchSuiteImport', scopes: ['people', 'groups', 'events'],
+    connectHelp: 'Use a ChurchSuite API user’s Client ID and secret — not an OAuth App.' },
+  { id: 'planningcenter', label: 'Connect Planning Center', hint: 'Bring people across with a Planning Center access token.', live: true, lib: 'PlanningCenterImport', scopes: ['people'],
+    connectHelp: 'In Planning Center, create a Personal Access Token (api.planningcenteronline.com/personal_access_tokens) and paste its Application ID into Client ID and its Secret into the secret field. They are used to sign in and are not saved.' },
+];
+function dataImportHttp() {
+  const b = window.__t1NativeHttp;
+  return (b && typeof b.get === 'function' && typeof b.post === 'function')
+    ? { get: (u, o) => b.get(u, o), post: (u, o) => b.post(u, o) } : null;
+}
+function DataImportModal({ onClose, sg, kidPhotosAllowed, nameByPub, delegated }) {
+  const [step, setStep] = React.useState('source');   // source → connect → scope → preview → people | csv
+  const [source, setSource] = React.useState(null);
+  const [creds, setCreds] = React.useState({ clientId: '', clientSecret: '' });
+  const [token, setToken] = React.useState('');
+  const [scope, setScope] = React.useState({ people: true, groups: false, events: false });
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState('');
+  const [fetched, setFetched] = React.useState(null);   // { rows, groups, events } -- counts for the preview, rows for the review
+  const http = dataImportHttp();
+  const lib = source && source.lib ? window[source.lib] : null;
+  const inner = { onClose, sg, kidPhotosAllowed, nameByPub, delegated };
+  if (step === 'csv') return <SetupAccountsModal {...inner} />;
+  if (step === 'people') return <SetupAccountsModal {...inner} initialRows={(fetched && fetched.rows) || []} connectedSource={source ? source.label.replace(/^Connect /, '') : ''} />;
+  const pick = (s) => { setSource(s); setScope({ people: true, groups: false, events: false }); setErr(''); setStep(s.live ? 'connect' : 'csv'); };
+  const connect = async () => {
+    if (!lib || !http || busy) return;
+    setBusy(true); setErr('');
+    try {
+      const t = await lib.getToken({ clientId: creds.clientId.trim(), clientSecret: creds.clientSecret }, http);
+      setToken(t.token); setCreds({ clientId: creds.clientId, clientSecret: '' }); setStep('scope');
+    } catch (e) { setErr('Couldn’t connect. Check the Client ID and secret are an API user’s (not an OAuth App), and that this computer is online.'); }
+    setBusy(false);
+  };
+  const anyScope = scope.people || scope.groups || scope.events;
+  const srcName = source ? source.label.replace('Connect ', '') : 'this source';
+  const scopeLabel = { people: 'People', groups: 'Groups', events: 'Events' };
+  const problemFor = (k) => (fetched && fetched.problems || []).some(p => p.scope === k);
+  const gather = async () => {
+    if (!lib || !http || busy || !anyScope) return;
+    setBusy(true); setErr('');
+    const out = { rows: [], groups: null, events: null, problems: [] };
+    const fail = (k, e) => out.problems.push({ scope: k, forbidden: !!e && e.status === 403, status: e && e.status });
+    if (scope.people) { try { out.rows = (await lib.toImportRows(await lib.fetchPeople(token, http))).map(r => ({ name: String(r.name || '').replace(/\s+/g, ' ').trim(), isChild: !!r.isChild })).filter(r => r.name); } catch (e) { out.rows = []; fail('people', e); } }
+    if (scope.groups) { try { const d = await lib.fetchGroups(token, http); out.groups = { models: lib.toGroupModel(d), memberships: (d.members || []).length, withChildren: new Set((d.members || []).filter(m => m && m.person && m.person.type === 'children_child').map(m => String(m.group_id))).size }; } catch (e) { out.groups = null; fail('groups', e); } }
+    if (scope.events) { try { const d = await lib.fetchEvents(token, http); out.events = { models: lib.toEventModel(d) }; } catch (e) { out.events = null; fail('events', e); } }
+    const got = ['people', 'groups', 'events'].some(k => scope[k] && !out.problems.some(p => p.scope === k));
+    if (got) { setFetched(out); setStep('preview'); }
+    else if (out.problems.length && out.problems.every(p => p.forbidden)) setErr('This ' + srcName + ' login isn’t allowed to read ' + out.problems.map(p => scopeLabel[p.scope]).join(' or ') + '. Give it permission to read ' + (out.problems.length > 1 ? 'them' : 'it') + ' in ' + srcName + ', or untick ' + (out.problems.length > 1 ? 'them' : out.problems[0].scope === 'people' ? 'People' : scopeLabel[out.problems[0].scope]) + '.');
+    else setErr('Couldn’t read everything from ' + srcName + '. Nothing was changed — try again.');
+    setBusy(false);
+  };
+  const box = { width: '100%', boxSizing: 'border-box', border: '1px solid var(--line)', borderRadius: 10, padding: '9px 11px', fontSize: 14, background: 'var(--surface-2)', color: 'var(--ink)', marginTop: 4 };
+  const errBox = err ? <div role="alert" style={{ fontSize: 13, color: 'var(--clay-ink)', margin: '10px 0' }}>{err}</div> : null;
+  return (
+    <CkModal title="Bring your data in" onClose={onClose}>
+      {step === 'source' ? <React.Fragment>
+        <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 12 }}>Where is your church’s information now? {window.StewHelpLink ? <window.StewHelpLink id="console-import" label="How importing works" /> : null}</div>
+        {DATA_IMPORT_SOURCES.map(s => (s.live && !http)
+          ? <div key={s.id} aria-disabled="true" style={{ padding: '12px 14px', marginBottom: 8, borderRadius: 12, border: '1px dashed var(--line)', color: 'var(--ink-3)', fontSize: 13.5 }}>
+              <b>{s.label}</b><div style={{ fontSize: 12.5, marginTop: 3 }}>Available in the desktop app</div></div>
+          : <button key={s.id} onClick={() => pick(s)} className="sk-btn sk-btn--ghost" style={{ display: 'block', width: '100%', textAlign: 'left', padding: '12px 14px', marginBottom: 8 }}>
+              <b>{s.label}</b><div style={{ fontSize: 12.5, color: 'var(--ink-3)', marginTop: 3, fontWeight: 400 }}>{s.hint}</div></button>)}
+      </React.Fragment> : null}
+      {step === 'connect' ? <React.Fragment>
+        <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 10 }}>{(source && source.connectHelp) || ''} {window.StewHelpLink ? <window.StewHelpLink id="console-import" label="How to set this up" /> : null}</div>
+        <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600, marginBottom: 10 }}>Client ID
+          <input type="text" value={creds.clientId} autoComplete="off" spellCheck={false} onChange={e => setCreds(c => ({ ...c, clientId: e.target.value }))} style={box} /></label>
+        <label style={{ display: 'block', fontSize: 12.5, fontWeight: 600 }}>Client secret
+          <input type="password" value={creds.clientSecret} autoComplete="off" spellCheck={false} onChange={e => setCreds(c => ({ ...c, clientSecret: e.target.value }))} style={box} /></label>
+        {errBox}
+        <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+          <button onClick={() => { setErr(''); setStep('source'); }} className="sk-btn sk-btn--ghost">Back</button>
+          <button onClick={connect} disabled={busy || !creds.clientId.trim() || !creds.clientSecret} className="sk-btn sk-btn--primary">{busy ? 'Connecting…' : 'Connect'}</button>
+        </div>
+      </React.Fragment> : null}
+      {step === 'scope' ? <React.Fragment>
+        <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 10 }}>Connected. What would you like to bring in?</div>
+        {[['people', 'People', 'Become ready-made accounts you review before anything is made.'], ['groups', 'Groups', 'Previewed here; adding them to TrinityOne comes in the installed app.'], ['events', 'Events', 'Previewed here; adding them to TrinityOne comes in the installed app.']].filter(([k]) => ((source && source.scopes) || ['people', 'groups', 'events']).includes(k)).map(([k, n, d]) => (
+          <label key={k} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '8px 0', fontSize: 14 }}>
+            <input type="checkbox" checked={!!scope[k]} onChange={e => setScope(s => ({ ...s, [k]: e.target.checked }))} style={{ marginTop: 3 }} />
+            <span><b>{n}</b><span style={{ display: 'block', fontSize: 12.5, color: 'var(--ink-3)' }}>{d}</span></span></label>))}
+        {errBox}
+        <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+          <button onClick={gather} disabled={busy || !anyScope} className="sk-btn sk-btn--primary">{busy ? 'Reading…' : 'Continue'}</button>
+        </div>
+      </React.Fragment> : null}
+      {step === 'preview' && fetched ? <React.Fragment>
+        <div style={{ fontSize: 13, color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 10 }}>Here is what was found. Nothing has been made yet.</div>
+        {scope.people && !problemFor('people') ? <div style={{ padding: '8px 0', fontSize: 14 }}><b>People:</b> {fetched.rows.length} ({fetched.rows.filter(r => r.isChild).length} marked as children) — you will review every name, and who is a child, before any account is made.</div> : null}
+        {fetched.groups ? <div style={{ padding: '8px 0', fontSize: 14 }}><b>Groups:</b> {fetched.groups.models.length} groups, {fetched.groups.memberships} memberships{fetched.groups.withChildren ? ', ' + fetched.groups.withChildren + ' with children in them (you will be asked before any room is made)' : ''}.</div> : null}
+        {fetched.events ? <div style={{ padding: '8px 0', fontSize: 14 }}><b>Events:</b> {fetched.events.models.length} events.</div> : null}
+        {(fetched.problems || []).map(p => <div key={p.scope} role="status" style={{ padding: '8px 0', fontSize: 13, color: 'var(--clay-ink)', lineHeight: 1.45 }}>{p.forbidden
+          ? scopeLabel[p.scope] + ' were skipped — this ' + srcName + ' login isn’t allowed to read them. Give it permission to read ' + scopeLabel[p.scope] + ' in ' + srcName + ', or leave ' + scopeLabel[p.scope] + ' unticked next time.'
+          : scopeLabel[p.scope] + ' couldn’t be read — try again, or untick ' + scopeLabel[p.scope] + '.' + (p.status ? ' (HTTP ' + p.status + ')' : '')}</div>)}
+        {(fetched.groups || fetched.events) ? <div style={{ fontSize: 12.5, color: 'var(--ink-3)', margin: '8px 0' }}>Groups and events are a preview only for now — adding them to your church comes in the installed app, so nothing is published from here.</div> : null}
+        <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+          <button onClick={() => setStep('scope')} className="sk-btn sk-btn--ghost">Back</button>
+          {scope.people && !problemFor('people') && fetched.rows.length ? <button onClick={() => setStep('people')} className="sk-btn sk-btn--primary">Review people</button> : <button onClick={onClose} className="sk-btn sk-btn--primary">Done</button>}
+        </div>
+      </React.Fragment> : null}
+    </CkModal>
+  );
+}
+window.DataImportModal = DataImportModal;
+
+// THE ONE DOOR TO THE IMPORT FLOW. Every entry (Settings -> Import, the Overview onboarding card, the setup wizard's
+// offer) opens DataImportModal THROUGH THIS, so the members-capability gate lives in exactly one place: the flow can
+// mint adult accounts (SetupAccountsModal), and the relay accepts those admissions from ANY rostered steward -- it
+// does not enforce the members cap, the limit is UI-only. A delegate without Members therefore gets nothing here,
+// whichever door they came through. Callers (rule 2): DashImportPage, ImportOnboardingCard, StewSetupWizard.
+function DataImportHost({ onClose }) {
+  const church = window.useStewardChurch ? window.useStewardChurch() : {};
+  const sg = window.useStewardSafeguard ? window.useStewardSafeguard() : { minors: [], approved: [], nophoto: [] };
+  const members = window.useStewardMembers ? window.useStewardMembers() : [];
+  const nameByPub = {}; members.forEach(m => { if (m.name) nameByPub[m.pubkey] = m.name; });
+  const kidPhotosAllowed = !!(church && church.features && church.features.childPhotos === true);
+  const delegated = !!(window.Steward && window.Steward.isDelegated && window.Steward.isDelegated());
+  if (!stewCapState('members').allowed) return null;
+  return <DataImportModal onClose={onClose} sg={sg} kidPhotosAllowed={kidPhotosAllowed} nameByPub={nameByPub} delegated={delegated} />;
+}
+
+// Settings → Import: the page that opens the import flow. NOT "Backup & data" (that is TrinityOne's own export/restore).
+// Callers (rule 2): DashSettings, page key 'import'. The page is also hidden from the list for an under-capped
+// delegate (settingsPageCapOk); this body refuses too, so a deep link cannot get past the list.
+function DashImportPage() {
+  const [open, setOpen] = React.useState(false);
+  if (!stewCapState('members').allowed) return <StewCapBlocked cap='members' />;
+  return (
+    <Panel title="Bring your data in">
+      <div style={{ fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.55, marginBottom: 12 }}>
+        Moving from church management software? Bring your people across from a spreadsheet, or connect your church software in the desktop app to read people, groups and events. You review everything — especially who is a child — before any account is made. This is separate from <b>Backup &amp; data</b>, which saves and restores TrinityOne’s own copy.
+      </div>
+      <button onClick={() => setOpen(true)} className="sk-btn sk-btn--primary">Start an import</button>
+      {open ? <DataImportHost onClose={() => setOpen(false)} /> : null}
+    </Panel>
+  );
+}
+
+// Settings pages that need a capability to be listed at all. Pure, so the list filter and the test share it.
+// Callers (rule 2): DashSettings' `groups` filter.
+function settingsPageCapOk(p) { return p.k !== 'import' || stewCapState('members').allowed; }
+
+// Overview onboarding card: "Bring your church in". Shown ONLY to a steward holding Members AND while the church has
+// no real members (realCount === 0, DashOverview's own Members tile signal; null = still reading, so hidden). It
+// recedes by itself once anyone has joined. Callers (rule 2): DashOverview only.
+function ImportOnboardingCard({ realCount }) {
+  const [open, setOpen] = React.useState(false);
+  if (realCount !== 0 || !stewCapState('members').allowed) return null;
+  return (
+    <Panel title="Bring your church in">
+      <div style={{ fontSize: 13.5, color: 'var(--ink-2)', lineHeight: 1.55, marginBottom: 12 }}>
+        Already using church management software, or a spreadsheet? Bring your people across instead of typing them in. You review who is a child before any account is made.
+      </div>
+      <button onClick={() => setOpen(true)} className="sk-btn sk-btn--primary">Import your people</button>
+      {open ? <DataImportHost onClose={() => setOpen(false)} /> : null}
+    </Panel>
+  );
+}
 
 // Survives DashMembers unmounting when the steward leaves the Members tab — see the back-fill effect below.
 // (These files are classic scripts sharing ONE global scope, so this name must stay unique across app/*.jsx;
@@ -15885,6 +16208,7 @@ const SETTINGS_GROUPS = [
     // the console mirrors the public copies only in owner mode — a delegate's switch would flip nothing.
     { k: 'website', n: 'Your website', d: 'Your calendar on your own site', owner: true },
     { k: 'backup', n: 'Backup & data', d: 'Export, import and recovery' },
+    { k: 'import', n: 'Import', d: 'Bring people across from your church software or a spreadsheet' },   // NOT backup: that is TrinityOne's own copy
   ]],
   ['Congregation', [
     { k: 'features', n: 'Features', d: 'What members see' },
@@ -16082,7 +16406,7 @@ function DashSettings({ onTab, initialSection, initialIntent, onSectionConsumed,
   // one present in it always has a body.
   const groups = React.useMemo(() => SETTINGS_GROUPS
     .map(([g, items], gi) => [g, (gi === 0 && stewNetView(church)) ? [...items, NETWORK_WORDS_PAGE] : items])   // the network's own words page: network view only
-    .map(([g, items]) => [g, items.filter(p => (delegated ? !p.owner : !p.delegate) && (p.k !== 'network' || window.NETWORKS_ENABLED === true) && !(stewNetView(church) && !NETWORK_SETTINGS_PAGES.has(p.k)))])   // NETWORKS SWITCH: the Network page; NETWORK VIEW shows only NETWORK_SETTINGS_PAGES
+    .map(([g, items]) => [g, items.filter(p => (delegated ? !p.owner : !p.delegate) && settingsPageCapOk(p) && (p.k !== 'network' || window.NETWORKS_ENABLED === true) && !(stewNetView(church) && !NETWORK_SETTINGS_PAGES.has(p.k)))])   // NETWORKS SWITCH: the Network page; NETWORK VIEW shows only NETWORK_SETTINGS_PAGES
     .filter(([, items]) => items.length), [delegated, stewNetView(church)]);   // B2a: the view is a dependency (church <-> network on one mounted page)
   const pages = groups.reduce((a, [, items]) => a.concat(items), []);
   // ON A PHONE THE LIST IS THE FIRST SCREEN and a page opens on tap, so nothing is open to begin with. In a
@@ -16419,6 +16743,7 @@ function DashSettings({ onTab, initialSection, initialIntent, onSectionConsumed,
 
       {open === 'media' ? <DashMediaPanel church={church} /> : null}
       {open === 'backup' ? <DashBackup /> : null}
+      {open === 'import' ? <DashImportPage /> : null}
       {open === 'website' ? <DashWebsitePanel church={church} /> : null}
 
       {/* Giving and Practical care used to be cards of their own here. They are rows inside "Congregation

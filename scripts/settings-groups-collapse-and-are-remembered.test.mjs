@@ -148,7 +148,7 @@ const region = (tree) => find(tree, n => n.type === 'section' && n.props['aria-l
 const GROUPS = ['Church', 'Congregation', 'Infrastructure', 'Master key', 'Helpers'];
 const expanded = (tree) => headers(tree).map(b => b.props['aria-expanded']);
 const counts = (tree) => headers(tree).map(b => shownIn(b, 'set-grp-c'));
-const PAGES = 17;   // owner's pages across the FIVE groups (16 + voice + website, 2026-09-22; minus Branding, merged into identity 2026-11-12); a regroup moves no page, so the total is unchanged; a delegate has fewer
+const PAGES = 18;   // owner's pages across the FIVE groups (16 + voice + website, 2026-09-22; + import, 2026-12; minus Branding, merged into identity 2026-11-12); a regroup moves no page, so the total is unchanged; a delegate has fewer
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 // CONTROL — if this fails, every assertion below is meaningless.
@@ -181,7 +181,7 @@ test('a steward who has never chosen gets every group SHUT with its count — ex
   const ph = screen(null, { innerWidth: 500 });
   assert.deepEqual(expanded(ph.tree), [false, false, false, false, false],
     'on a phone, a steward who has never chosen does not get all five groups shut');
-  assert.deepEqual(counts(ph.tree), ['4', '4', '5', '2', '2'], 'the phone\'s shut groups do not each say their count');
+  assert.deepEqual(counts(ph.tree), ['5', '4', '5', '2', '2'], 'the phone\'s shut groups do not each say their count');
   // …and "never chosen" is still stored as nothing at all, so the default can tell a fresh console from a
   // deliberate one — a stored [] is now the one way to say "all open".
   assert.equal(s.store.size, 0,
@@ -429,8 +429,8 @@ test('the arrow keys move focus over the rows on screen, never into a shut group
   for (const label of congLabels) assert.equal(w.names.includes(label), false, 're-anchor: Congregation is still listed (' + label + ')');
 
   // THE BOUNDARY PRESS. The row after Church's last is the first row of the next group ON SCREEN.
-  const lastOfChurch = w.names.lastIndexOf('Backup & data');
-  assert.notEqual(lastOfChurch, -1, 're-anchor: Backup & data is not the last Church row');
+  const lastOfChurch = w.names.lastIndexOf('Import');
+  assert.notEqual(lastOfChurch, -1, 're-anchor: Import is not the last Church row');
   w.rows[lastOfChurch].props.onKeyDown({ key: 'ArrowDown', preventDefault() {} });
   assert.deepEqual(w.seen, ['Relays'],
     'ArrowDown at the edge of a shut group focused ' + JSON.stringify(w.seen) + ' instead of the next row on ' +

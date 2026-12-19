@@ -194,6 +194,7 @@ const CARDS_ON = {
   identity: ['Panel:Church identity', 'DashBrandingPanel'],   // Branding merged into identity 2026-11-12, as its second card
   media: ['DashMediaPanel'],
   backup: ['DashBackup'],
+  import: ['DashImportPage'],   // Settings -> Import: opens DataImportModal (feat/import-surfaces)
   website: ['DashWebsitePanel'],   // feat/church-website-feeds: the public calendar feed's switch and address
   // Both come out of DashFeaturesPanel, which owns their shared state; `show` picks which one it renders.
   features: ['DashFeaturesPanel'],

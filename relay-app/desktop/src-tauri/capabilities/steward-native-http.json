@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "steward-native-http",
+  "description": "Grants ONLY the native_http command, and only to the church console page (steward.html) served by the local gateway. The command itself enforces a named-host allow-list.",
+  "windows": ["control"],
+  "remote": { "urls": ["http://127.0.0.1:*/steward.html*", "http://localhost:*/steward.html*"] },
+  "permissions": ["allow-native-http"]
+}
