@@ -404,7 +404,7 @@ function BottomSheet({ open, onClose, children, maxHeight = '78%', pad = true, z
 }
 
 // ── Full overlay (slides up, opaque) ──
-function Overlay({ open, onClose, children, docked, label }) {
+function Overlay({ open, onClose, children, docked, label, compact = false }) {
   // docked = rendered inside a desktop pane (e.g. two-pane chat): fill the pane, no slide/backstack.
   useBackLayer(open && !docked, onClose);
   const [mounted, setMounted] = useU(open);
@@ -417,6 +417,26 @@ function Overlay({ open, onClose, children, docked, label }) {
     return (
       <div style={{ position: 'absolute', inset: 0, background: 'var(--paper)', display: 'flex', flexDirection: 'column' }}>
         {children}
+      </div>
+    );
+  }
+  if (compact) {
+    // compact = a centred modal (desktop web app) instead of the full-height page. The box needs a DEFINITE height:
+    // its content (ScreenScroll + sheets) is position:absolute; inset:0, so a height:auto box would collapse to 0.
+    // The BOX carries panelRef/role (useDialogA11y + useAutoDialogLabel work through panelRef.current), not the backdrop.
+    return (
+      <div onClick={onClose} onTransitionEnd={(e) => { if (!open && e.target === e.currentTarget) setMounted(false); }} style={{
+        position: 'fixed', inset: 0, zIndex: 55, background: 'rgba(20,14,8,.45)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        opacity: open ? 1 : 0, pointerEvents: open ? 'auto' : 'none',
+        transition: 'opacity .2s ease',
+      }}>
+        <div ref={panelRef} role="dialog" aria-modal="true" aria-label={_label} tabIndex={-1} onClick={(e) => e.stopPropagation()} style={{
+          position: 'relative', overflow: 'hidden', width: 'min(600px, 94vw)', height: 'min(760px, 82vh)', maxHeight: '94vh',
+          borderRadius: 18, background: 'var(--paper)', boxShadow: '0 24px 64px rgba(0,0,0,.35)', outline: 'none',
+        }}>
+          {children}
+        </div>
       </div>
     );
   }

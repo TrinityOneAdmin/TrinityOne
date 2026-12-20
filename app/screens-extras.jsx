@@ -557,7 +557,7 @@ function CurrencyScreen({ open, onClose, ctx }) {
 // ── Search as a page (note 3 — moved off the tab bar) ──
 function SearchOverlay({ open, onClose, ctx }) {
   return (
-    <Overlay open={open} onClose={onClose}>
+    <Overlay open={open} onClose={onClose} compact={!!ctx.desktop}>
       {open ? <SearchScreen ctx={ctx} onBack={onClose} /> : null}
     </Overlay>
   );
