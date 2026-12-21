@@ -4173,9 +4173,16 @@ const subSeen = new Set(subscribers.map(s => String(s.email || '').toLowerCase()
 const SUB_RL = new Map();   // ip -> [recent signup timestamps] — basic per-IP anti-flood
 const LP_RL = new Map();   // ip -> [recent /link-preview request timestamps] — each request can make the box fetch a third-party page
 const LP_RL_MAX = 30, LP_RL_WINDOW_MS = 60000;   // 30 requests per IP per minute
-function linkPreviewRateOk(ip, now) {
+// THE REAL BOUND IS THE GLOBAL CAP. Behind the Tailscale funnel every public client reaches this process from 127.0.0.1, and no
+// header (x-forwarded-for, cf-connecting-ip, tailscale-ingress-src) is trustworthy there, so a per-client key cannot be derived from
+// the request. LP_GLOBAL_MAX bounds the TOTAL outbound third-party fetches per minute whatever a client spoofs; the per-peer cap
+// below is best-effort and applies only to a non-loopback peer (a direct or tailnet connection with a real, distinct address).
+// Known siblings with the same x-forwarded-for pattern, left untouched on purpose: clientIp()/azRateLimited and SUB_RL.
+const LP_GLOBAL_MAX = Number(process.env.TRINITY_LP_GLOBAL_MAX) || 300;
+function lpClientKey(req) { return (req.socket && req.socket.remoteAddress) || 'unknown'; }
+function linkPreviewRateOk(ip, now, max = LP_RL_MAX) {
   const recent = (LP_RL.get(ip) || []).filter(t => now - t < LP_RL_WINDOW_MS);
-  if (recent.length >= LP_RL_MAX) { LP_RL.set(ip, recent); return false; }
+  if (recent.length >= max) { LP_RL.set(ip, recent); return false; }
   recent.push(now); LP_RL.set(ip, recent);
   if (LP_RL.size > 5000) { for (const [k, v] of LP_RL) { if (!v.some(t => now - t < LP_RL_WINDOW_MS)) LP_RL.delete(k); } }
   return true;
@@ -10104,9 +10111,6 @@ function serveStatic(req, res) {
   // LINK PREVIEW — fetch og:title / og:description / og:image for a URL the member-app shows in chat.
   // SSRF: assertPublicUrl rejects private IPs after DNS resolution. Response is JSON, cached 10 min.
   if (route === '/link-preview' && req.method === 'GET') {
-    // Per-IP limit, counted BEFORE any work (mirrors SUB_RL's x-forwarded-for / socket-address rule for the tunnels).
-    const lpIp = String(req.headers['x-forwarded-for'] || (req.socket && req.socket.remoteAddress) || '').split(',')[0].trim();
-    if (!linkPreviewRateOk(lpIp, Date.now())) { res.writeHead(429, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': '60' }); res.end('{"error":"too many requests - try again shortly"}'); return; }
     const q = new URL(req.url, 'http://x').searchParams;
     const raw = q.get('url');
     if (!raw) { res.writeHead(400, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end('{"error":"missing url"}'); return; }
@@ -10115,6 +10119,15 @@ function serveStatic(req, res) {
     if (cached && Date.now() - cached.ts < 600000) {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=600', 'Access-Control-Allow-Origin': '*' });
       res.end(JSON.stringify(cached.data)); return;
+    }
+    // CACHE MISS: the next step is an outbound fetch, so THIS is what is rate-limited (a cached preview costs nothing and is free).
+    // Global cap first (the real bound); then a per-peer cap for a NON-loopback peer only (all funnel users are 127.0.0.1).
+    {
+      const lpNow = Date.now(), lpRa = lpClientKey(req);
+      const lpLoop = lpRa === '127.0.0.1' || lpRa === '::1' || lpRa === '::ffff:127.0.0.1';
+      if (!linkPreviewRateOk('*', lpNow, LP_GLOBAL_MAX) || (!lpLoop && !linkPreviewRateOk('ra:' + lpRa, lpNow))) {
+        res.writeHead(429, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': '60' }); res.end('{"error":"too many requests - try again shortly"}'); return;
+      }
     }
     (async () => {
       try {

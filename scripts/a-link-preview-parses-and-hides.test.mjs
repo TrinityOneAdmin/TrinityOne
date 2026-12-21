@@ -215,27 +215,35 @@ describe('POINT OF USE: link preview in DMThread', () => {
   });
 });
 
-// ── 5. POINT OF USE: the REAL gateway rate-limits /link-preview per IP (audit 2026-12-17 #2) ─────────
-// Requests with no ?url= are answered 400 before any outbound fetch, so this never touches the network; the
-// limiter counts BEFORE that check. Deleting the limiter call from the route turns the 429 assertion red.
-describe('POINT OF USE: /link-preview rate limit (30 per IP per minute)', () => {
+// ── 5. POINT OF USE: the REAL gateway caps /link-preview OUTBOUND fetches (audit 2026-12-17 #2, reworked v0.9.79 audit P3) ───
+// This section used to assert per-x-forwarded-for bucket ISOLATION (a second "IP" was still served after the first was refused).
+// That isolation WAS the vulnerability: behind the funnel every client is 127.0.0.1 and any header is client-forged, so a random
+// x-forwarded-for per request minted a fresh bucket and defeated the cap. The bound is now a GLOBAL cap counted on a CACHE MISS,
+// before the outbound fetch (set to 5 here via TRINITY_LP_GLOBAL_MAX, below the per-peer 30 so it is the binding limit). The URLs
+// are loopback addresses that assertPublicUrl rejects, so nothing touches the network, and each is distinct so the error is not cached.
+// Deleting the limiter from the route, or reading x-forwarded-for again, turns the 429 assertions red.
+describe('POINT OF USE: /link-preview global cap on outbound fetches (spoofed x-forwarded-for mints no bucket)', () => {
   const GPORT = 19347;
   let proc, dataDir;
   before(async () => {
     await requireFreePort(GPORT, 'a-link-preview-parses-and-hides.test.mjs (it spawns its own gateway)');
     dataDir = mkdtempSync(join(tmpdir(), 'trin-lp-rl-'));
-    proc = spawn(process.execPath, ['scripts/gateway.mjs', String(GPORT)], { cwd: ROOT, stdio: 'ignore', env: { ...process.env, TRINITY_DATA_DIR: dataDir, TRINITY_TAILSCALE_BIN: '/nonexistent' } });
+    proc = spawn(process.execPath, ['scripts/gateway.mjs', String(GPORT)], { cwd: ROOT, stdio: 'ignore', env: { ...process.env, TRINITY_DATA_DIR: dataDir, TRINITY_TAILSCALE_BIN: '/nonexistent', TRINITY_LP_GLOBAL_MAX: '5' } });
     const t0 = Date.now();
     while (Date.now() - t0 < 25000) { try { if ((await fetch(`http://127.0.0.1:${GPORT}/status`)).ok) break; } catch {} await new Promise(r => setTimeout(r, 150)); }
   });
   after(() => { try { proc && proc.kill('SIGKILL'); } catch {} try { rmSync(dataDir, { recursive: true, force: true }); } catch {} });
-  const hit = (ip) => fetch(`http://127.0.0.1:${GPORT}/link-preview`, { headers: { 'x-forwarded-for': ip } }).then(r => r.status);
+  const hit = (n, xff) => fetch(`http://127.0.0.1:${GPORT}/link-preview?url=${encodeURIComponent('http://127.0.0.1:' + (20000 + n) + '/')}`, { headers: { 'x-forwarded-for': xff } }).then(r => r.status);
 
-  it('allows 30 requests from one IP, refuses the 31st with 429, and still serves a different IP', async () => {
+  it('allows 5 outbound-bound requests, refuses the 6th, and a DIFFERENT x-forwarded-for is STILL refused', async () => {
     const codes = [];
-    for (let i = 0; i < 30; i++) codes.push(await hit('203.0.113.7'));
-    assert.ok(codes.every(c => c === 400), 'under the cap every request should reach the handler (400 missing url), got ' + codes.join(','));
-    assert.equal(await hit('203.0.113.7'), 429, 'the 31st request in a minute from one IP was not refused');
-    assert.equal(await hit('198.51.100.9'), 400, 'a different IP was limited by someone else\'s requests');
+    for (let i = 0; i < 5; i++) codes.push(await hit(i, '203.0.113.' + (10 + i)));
+    assert.ok(codes.every(c => c === 200), 'under the cap every request should reach the handler, got ' + codes.join(','));
+    assert.equal(await hit(5, '203.0.113.99'), 429, 'the 6th outbound-bound request in a minute was not refused');
+    assert.equal(await hit(6, '198.51.100.9'), 429, 'a fresh x-forwarded-for minted a fresh bucket: the cap is bypassable by a header');
+  });
+
+  it('a CACHED preview makes no outbound call, so it is free even after the cap is hit', async () => {
+    assert.equal(await hit(0, '192.0.2.1'), 200, 'a cache hit was counted against the outbound budget');
   });
 });
