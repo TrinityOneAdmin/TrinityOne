@@ -1,10 +1,10 @@
 {
-  "versionCode": 236,
-  "versionName": "0.9.78",
+  "versionCode": 237,
+  "versionName": "0.9.79",
   "url": "trinityone.apk",
-  "stewardVersionCode": 236,
+  "stewardVersionCode": 237,
   "stewardUrl": "trinityone-steward.apk",
-  "financeVersionCode": 236,
+  "financeVersionCode": 237,
   "financeUrl": "trinityone-finance.apk",
-  "date": "2026-12-15"
+  "date": "2026-12-21"
 }
