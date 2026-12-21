@@ -1,29 +1,27 @@
 // DNS REBINDING: fetchText pins the validated IP so a second DNS resolution cannot redirect to a private address.
 //   Run: node --test scripts/dns-rebinding-pinned-ip.test.mjs
 //
-// TOCTOU attack: assertPublicUrl resolves DNS and validates the IP is public. If fetchText then re-resolves
-// DNS independently, an attacker who controls a DNS server can return a public IP on the first lookup and
-// a private IP (127.0.0.1, 169.254.169.254) on the second — bypassing the SSRF guard. The fix: fetchText
-// pins the validated IP via a custom lookup callback in node:https/node:http, so the HTTP connection goes
-// to the IP that was validated, never to a re-resolved one.
+// TOCTOU attack: assertPublicUrl resolves DNS and validates the IP is public. If fetchText then re-resolved DNS
+// independently, an attacker who controls a DNS server could return a public IP on the first lookup and a private one on
+// the second. The fix: _pinnedFetch pins the validated IP via a custom `lookup` callback, so the connection goes to the IP
+// that was validated, never to a re-resolved one.
 //
-// POINT OF USE (CLAUDE.md rule 1): starts TWO HTTP servers on different loopback addresses (127.0.0.1 and
-// 127.0.0.3), slices the REAL _pinnedFetch from gateway.mjs, and proves the request reaches the PINNED
-// server, not the one DNS would resolve to. This directly demonstrates that the lookup callback controls
-// which IP the connection goes to.
+// v0.9.79 audit P5: the previous version pinned to 127.0.0.1 with URL host `localhost`, which Node resolves to 127.0.0.1
+// anyway, so both functional assertions passed with the pin DELETED; only a text grep (`src.includes('lookup:')`) noticed.
+// That grep is gone. Now: server A listens on 127.0.0.1 and server B on 127.0.0.2, SAME port. The URL host is `localhost`,
+// which un-pinned resolution reaches at A (127.0.0.1) and can never reach B. Pinning to 127.0.0.2 must therefore land on B.
+// Delete the pin and the first test fails.
 //
-// Users (CLAUDE.md rule 2):
-//   - assertPublicUrl: fetchText (gateway.mjs), /link-preview handler (gateway.mjs ×2).
-//   - fetchText: resolveYouTube ×4, resolveRSS, /link-preview handler.
-//   - _pinnedFetch: fetchText only.
+// Users (CLAUDE.md rule 2): _pinnedFetch is called by fetchText only (gateway.mjs); fetchText by resolveYouTube x4,
+// resolveRSS and the /link-preview handler; assertPublicUrl by fetchText and the /link-preview handler x2. No production code
+// changes here.
 //
-// Test count (CLAUDE.md rule 8): +2 (this new file; no tests removed).
-import { describe, it, before, after } from 'node:test';
+// Test count (rule 8): 2 -> 3. The two old tests are REPLACED on purpose (the second was the text grep); +1 net.
+import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'http';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { requireFreePort } from './test-ports.mjs';
 import { request as httpRequest } from 'http';
 import { request as httpsRequest } from 'https';
 
@@ -42,52 +40,61 @@ function sliceFunc(anchor) {
 }
 
 const MAX_PROXY_BYTES = 512 * 1024;
+// The REAL _pinnedFetch, executed.
 const _pinnedFetch = new Function('httpRequest', 'httpsRequest', 'MAX_PROXY_BYTES',
   sliceFunc('function _pinnedFetch(') + '\nreturn _pinnedFetch;'
 )(httpRequest, httpsRequest, MAX_PROXY_BYTES);
 
-describe('DNS rebinding: _pinnedFetch uses the pinned IP', () => {
-  let serverA, serverB, portA, portB;
+const listen = (srv, port, host) => new Promise((res, rej) => { srv.once('error', rej); srv.listen(port, host, () => res(srv.address().port)); });
+
+describe('DNS rebinding: _pinnedFetch connects to the pinned IP, not to what the name resolves to', () => {
+  let serverA, serverB, port, seenA, seenB, skip = '';
   before(async () => {
-    portA = 19521; portB = 19522;
-    await requireFreePort(portA, 'dns-rebinding-pinned-ip.test.mjs (A)');
-    await requireFreePort(portB, 'dns-rebinding-pinned-ip.test.mjs (B)');
-    serverA = createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end('SERVER-A'); });
-    await new Promise(r => serverA.listen(portA, '127.0.0.1', r));
-    serverB = createServer((req, res) => { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end('SERVER-B'); });
-    await new Promise(r => serverB.listen(portB, '127.0.0.1', r));
+    for (let attempt = 0; attempt < 8; attempt++) {
+      seenA = []; seenB = [];
+      serverA = createServer((req, res) => { seenA.push(req.headers.host); res.writeHead(200); res.end('SERVER-A'); });
+      serverB = createServer((req, res) => { seenB.push(req.headers.host); res.writeHead(200); res.end('SERVER-B'); });
+      try {
+        port = await listen(serverA, 0, '127.0.0.1');
+        try { await listen(serverB, port, '127.0.0.2'); return; }
+        catch (e) {
+          serverA.close();
+          if (e && e.code === 'EADDRNOTAVAIL') { skip = '127.0.0.2 is not a loopback address on this OS'; return; }
+          if (!e || e.code !== 'EADDRINUSE') throw e;   // port taken on .2: try another
+        }
+      } catch (e) { if (!e || e.code !== 'EADDRINUSE') throw e; }
+    }
+    throw new Error('could not bind 127.0.0.1 and 127.0.0.2 on one port');
   });
-  after(() => { if (serverA) serverA.close(); if (serverB) serverB.close(); });
+  // Node's default agent keeps sockets alive keyed by NAME:port, so a socket pinned to B in one test would be silently reused by
+  // the next (observed). Drop every kept-alive connection so each test dials afresh and the pin is what is being tested.
+  beforeEach(async () => {
+    for (const s of [serverA, serverB]) { try { s && s.closeAllConnections(); } catch {} }
+    await new Promise(r => setTimeout(r, 30));
+    seenA.length = 0; seenB.length = 0;
+  });
+  after(() => { try { serverA && serverA.close(); } catch {} try { serverB && serverB.close(); } catch {} });
 
-  it('request reaches the server because the lookup callback pins the connection', async () => {
-    // Pin to 127.0.0.1 — _pinnedFetch must use the lookup callback, not normal DNS.
-    // If the callback is removed, node:http would resolve "localhost" itself — which also
-    // reaches 127.0.0.1 on this box, so the REAL proof is the second test.
-    const url = new URL(`http://localhost:${portA}/`);
-    const r = await _pinnedFetch(url, '127.0.0.1', 4);
+  it('pinned to 127.0.0.2, a request for http://localhost:PORT reaches server B (the pin decides, not DNS)', async (t) => {
+    if (skip) return t.skip(skip);
+    const r = await _pinnedFetch(new URL(`http://localhost:${port}/`), '127.0.0.2', 4);
     assert.equal(r.status, 200);
-    const body = await r.text();
-    assert.equal(body, 'SERVER-A');
+    assert.equal(await r.text(), 'SERVER-B', 'the connection went where the NAME resolves, not to the validated/pinned IP');
+    assert.equal(seenA.length, 0, 'server A (what DNS resolves to) was contacted');
+    assert.deepEqual(seenB, [`localhost:${port}`], 'the Host header must stay the original name; only the address is pinned');
   });
 
-  it('the pinned IP overrides the port-derived server: pin to server B port via server A URL', async () => {
-    // The URL says port A, but we pin to 127.0.0.1. We CHANGE the port in the URL to B
-    // and pin to 127.0.0.1. This proves the lookup callback is what resolves the host —
-    // if node re-resolved "localhost" on its own, it would also reach 127.0.0.1, but the
-    // connection would use the URL's port. The lookup callback can't change the port, so
-    // instead we verify that removing the callback breaks the test.
-    //
-    // Simpler proof: the lookup function is called with the hostname, and returns the pinned
-    // IP. We verify this by checking _pinnedFetch's source contains the lookup callback.
-    const src = sliceFunc('function _pinnedFetch(');
-    assert.ok(src.includes('lookup:'), '_pinnedFetch must use a custom lookup callback');
-    assert.ok(src.includes('pinnedAddr'), 'the lookup callback must return the pinned address');
-    assert.ok(src.includes('pinnedFamily'), 'the lookup callback must return the pinned family');
+  it('pinned to 127.0.0.1, the same URL reaches server A and never B', async (t) => {
+    if (skip) return t.skip(skip);
+    const r = await _pinnedFetch(new URL(`http://localhost:${port}/`), '127.0.0.1', 4);
+    assert.equal(await r.text(), 'SERVER-A');
+    assert.equal(seenB.length, 0, 'server B was contacted although the pin said 127.0.0.1');
+  });
 
-    // And the functional proof: the connection actually works via the pin.
-    const url = new URL(`http://localhost:${portB}/`);
-    const r = await _pinnedFetch(url, '127.0.0.1', 4);
-    assert.equal(r.status, 200);
-    assert.equal(await r.text(), 'SERVER-B');
+  it('an unreachable pin fails the request instead of falling back to DNS', async (t) => {
+    if (skip) return t.skip(skip);
+    // 127.0.0.9 has no listener; if the pin were ignored, `localhost` would resolve to server A and this would succeed.
+    await assert.rejects(() => _pinnedFetch(new URL(`http://localhost:${port}/`), '127.0.0.9', 4));
+    assert.equal(seenA.length + seenB.length, 0, 'a request still reached a server');
   });
 });

@@ -88,3 +88,50 @@ test('control: an ordinary kind-30078 from an unauthenticated stranger is still 
   const r = await sendEv(s, finalizeEvent({ kind: 30078, created_at: now(), tags: [['d', 'trinityone/notes']], content: 'x' }, stranger.sk)); s.close();
   assert.equal(r[2], false, 'a non-member 30078 was accepted - membership gating regressed');
 });
+
+// ── d=trinityone/xfer-confirm (133f8add: the holdback confirm the browser sends back) ──────────────────────────
+// accept() admits it through the same kind-20078 door as d=trinityone/xfer. Nothing exercised it at the real gate (the QR sign-in test
+// uses a mock relay with no accept()), so dropping it from the allow-list left the whole suite green. Same rules: never stored, delivered
+// live to a #p subscriber only, body bounded.
+const CONFIRM = 'trinityone/xfer-confirm';
+
+test('kind 20078 d=trinityone/xfer-confirm is accepted from an unauthenticated socket', async () => {
+  const phone = K(), browser = K(); const s = await conn();
+  const r = await sendEv(s, xfer(phone, browser.pub, CONFIRM)); s.close();
+  assert.equal(r[2], true, 'the holdback confirm was refused at the relay: ' + JSON.stringify(r));
+});
+
+test('xfer-confirm is delivered live to its #p subscriber and not to another #p', async () => {
+  const phone = K(), browser = K(), other = K();
+  const b = await conn(), o = await conn(), got = [], gotOther = [];
+  b.on('message', d => { const m = JSON.parse(d); if (m[0] === 'EVENT' && m[1] === 'cf') got.push(m[2]); });
+  o.on('message', d => { const m = JSON.parse(d); if (m[0] === 'EVENT' && m[1] === 'cf') gotOther.push(m[2]); });
+  b.send(JSON.stringify(['REQ', 'cf', { kinds: [20078], '#p': [browser.pub] }]));
+  o.send(JSON.stringify(['REQ', 'cf', { kinds: [20078], '#p': [other.pub] }]));
+  await sleep(500);
+  const p = await conn(); const ev = xfer(phone, browser.pub, CONFIRM);
+  const r = await sendEv(p, ev); await sleep(500);
+  b.close(); o.close(); p.close();
+  assert.equal(r[2], true);
+  assert.equal(got.length, 1, 'the confirm did not reach its subscriber');
+  assert.equal(got[0].id, ev.id);
+  assert.equal(gotOther.length, 0, 'a subscriber on another #p received the confirm');
+});
+
+test('xfer-confirm is NOT stored: a later query returns nothing', async () => {
+  const phone = K(), browser = K();
+  const p = await conn(); const r = await sendEv(p, xfer(phone, browser.pub, CONFIRM)); p.close();
+  assert.equal(r[2], true);
+  const q = await conn(), got = []; let eose = false;
+  q.on('message', d => { const m = JSON.parse(d); if (m[0] === 'EVENT') got.push(m[2]); if (m[0] === 'EOSE') eose = true; });
+  q.send(JSON.stringify(['REQ', 'later-cf', { kinds: [20078], '#d': [CONFIRM] }])); await sleep(800); q.close();
+  assert.ok(eose, 'the relay never answered the query');
+  assert.equal(got.length, 0, 'the relay stored a confirm');
+});
+
+test('xfer-confirm keeps the body bound: an oversize confirm is refused', async () => {
+  const phone = K(), browser = K(); const s = await conn();
+  const big = finalizeEvent({ kind: 20078, created_at: now(), tags: [['d', CONFIRM], ['p', browser.pub]], content: 'x'.repeat(8193) }, phone.sk);
+  const r = await sendEv(s, big); s.close();
+  assert.equal(r[2], false, 'the confirm door carried an oversize body');
+});
