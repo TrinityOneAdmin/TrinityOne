@@ -1,6 +1,6 @@
 [package]
 name = "trinityone-relay"
-version = "0.9.91"
+version = "0.9.93"
 edition = "2021"
 description = "Run your church's TrinityOne relay"
 
