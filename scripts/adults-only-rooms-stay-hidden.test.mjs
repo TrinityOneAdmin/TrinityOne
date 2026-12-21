@@ -147,7 +147,7 @@ test('the group list actually consults it', () => {
   assert.match(CHAT, /const iAmMinor = !!\(ctx\.safeguard && ctx\.safeguard\.isMinor\) \|\| assumeMinor;/,
     'the room filter is back to trusting isMinor alone, which is false before the church has answered');
   assert.match(CHAT, /window\.Fellowship\.assumeMinor\(np\)/, 'nothing asks the engine');
-  assert.match(CHAT, /\.catch\(\(\) => \{ if \(live\) setAssumeMinor\(true\); \}\)/,
+  assert.match(CHAT, /\.catch\(\(\) => \{ if \(live\) \{ setMinorAns\(\{ np: np, v: true \}\); setMinorFor\(np\); \} \}\)/,
     'a failure to ask is treated as "not a child"');
 });
 
@@ -190,7 +190,7 @@ const ROOM_HELPERS = (() => {
   return new Function('window', CHAT_SRC.slice(at, end) + '\nreturn { ROOM_KIND_LABEL, roomKindLabel, roomIcon };')({});
 })();
 
-function renderChatScreen({ isMinor = false, assumeMinor = false, groups = [], dmThreads = [] } = {}) {
+function renderChatScreen({ isMinor = false, assumeMinor = false, groups = [], dmThreads = [], ss = null, answer = null } = {}) {
   const src = transformSync(fnBody(CHAT_SRC, 'function ChatScreen({ ctx })', 'ChatScreen'),
     { loader: 'jsx', jsx: 'transform', jsxFactory: 'h', jsxFragment: 'Frag' }).code;
   let nodes = [];
@@ -237,7 +237,7 @@ function renderChatScreen({ isMinor = false, assumeMinor = false, groups = [], d
         subscribeGroups: () => () => {},
         subscribeChurchGroups: (np, cb) => { cb(groups); return () => {}; },
         subscribeChurchCategories: () => () => {},
-        assumeMinor: async (np) => { asked.push(np); return assumeMinor; },
+        assumeMinor: async (np) => { asked.push(np); return answer ? answer(np) : assumeMinor; },
         displayFor: () => ({ handle: 'x' }),
       },
       addEventListener: () => {}, removeEventListener: () => {},
@@ -261,6 +261,11 @@ function renderChatScreen({ isMinor = false, assumeMinor = false, groups = [], d
     console, Promise, Set, Map, JSON, Date, Math, Array, Object, String, Number, Boolean, RegExp,
     URLSearchParams, setTimeout, clearTimeout, CustomEvent: class {},
   };
+  // THE PER-CHURCH ANSWER CACHE HELPERS (module-level in app/screens-chat.jsx): the REAL ones, lifted over this rig's window and
+  // an injected sessionStorage (a Map-backed one when the test supplies it; otherwise none, which the helpers treat as "assume a minor").
+  { const sess = ss; const body = ['_minorCacheKey', '_minorCacheGet', '_minorCacheSet'].map(n => fnBody(CHAT_SRC, 'function ' + n + '(', n)).join('\n');
+    const lifted = new Function('window', 'sessionStorage', body + '\nreturn { _minorCacheKey, _minorCacheGet, _minorCacheSet };')(scope.window, sess || undefined);
+    Object.assign(scope, lifted); }
   // memberTapFor is a module-level helper next to ChatScreen: the REAL one, lifted over this rig's window (never faked)
   scope.memberTapFor = new Function('window', `return (${fnBody(CHAT_SRC, 'function memberTapFor(ctx, pk, opts) {', 'memberTapFor')});`)(scope.window);
   const proxy = new Proxy(scope, {
@@ -275,7 +280,7 @@ function renderChatScreen({ isMinor = false, assumeMinor = false, groups = [], d
   const flush = () => { const q = queued; queued = []; q.forEach(e => { try { e(); } catch (x) {} }); };
   pass();
   return {
-    asked,
+    asked, props, pass, flush,
     // every text child of the last pass, numbers included (draw() drops them) — a count is a number child
     nodes: () => nodes,
     text: () => nodes.map(n => n.kids.filter(k => typeof k === 'string' || typeof k === 'number').join('')).join(' | '),
@@ -351,4 +356,44 @@ test('POINT OF USE: the Community list heads private threads "Messages", with an
   assert.match(shown, /All messages \(4\)/, 'the overflow link does not read "All messages (4)". Rendered: ' + shown);
   assert.ok(!/Private messages|All private messages/.test(shown), 'the old "Private messages" wording is still drawn. Rendered: ' + shown);
   assert.match(shown, /hello a/, 'the threads themselves did not render — the heading test would be vacuous');
+});
+
+// ── P1 (v0.9.79 audit): THE ADULT ANSWER IS PER CHURCH ──────────────────────────────────────────────────────────
+// c94eebc4 cached the engine's answer under ONE key and kept it in component state, so church A's "not a child" was
+// the first frame in church B. Both layers are driven here against the real ChatScreen: a fresh mount reading the
+// cache, and the SAME mounted screen after a church switch (this screen is not keyed by church).
+// Users of the cache helpers (rule 2): ChatScreen, the DM-peers panel and DMThread, all in app/screens-chat.jsx;
+// DMThread is covered by scripts/assume-minor-cache-is-per-church.test.mjs.
+const CHURCH_B = 'm'.repeat(64);
+const mapStore = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, removeItem: (k) => { m.delete(k); }, _m: m }; };
+const shownNow = (r) => r.nodes().flatMap(n => n.kids.filter(k => typeof k === 'string')).join(' | ');
+
+test('P1 POINT OF USE: church A’s cached "adult" does not unhide adults-only rooms on a FRESH mount in church B', async () => {
+  const ss = mapStore();
+  const a = renderChatScreen({ ss, groups: ROOMS, answer: () => false });          // church A: engine says adult
+  await a.draw();
+  const b = renderChatScreen({ ss, groups: ROOMS, answer: () => new Promise(() => {}) });   // church B's answer never arrives
+  b.props.ctx.church = { npub: CHURCH_B, name: 'Other' };
+  b.pass(); b.flush(); b.pass();
+  assert.ok(!/Addiction Recovery/.test(shownNow(b)),
+    'a cached adult answer from another church let an adults-only room name paint before this church answered. Rendered: ' + shownNow(b));
+});
+
+test('P1 POINT OF USE: …nor on the SAME mounted screen after a church switch', async () => {
+  const ss = mapStore();
+  const r = renderChatScreen({ ss, groups: ROOMS, answer: (np) => (np === CHURCH ? false : new Promise(() => {})) });
+  const first = await r.draw();
+  assert.match(first, /Addiction Recovery/, 'precondition: in church A the adult sees every room');
+  r.props.ctx.church = { npub: CHURCH_B, name: 'Other' };
+  r.pass(); r.flush(); r.pass();                                                      // first frames after the switch; B has not answered
+  assert.ok(!/Addiction Recovery/.test(shownNow(r)),
+    'the screen carried church A’s adult answer into church B across a switch. Rendered: ' + shownNow(r));
+});
+
+test('P1 control: the SAME church’s cached adult answer is still used on a fresh mount (the flicker fix is kept)', async () => {
+  const ss = mapStore();
+  await renderChatScreen({ ss, groups: ROOMS, answer: () => false }).draw();
+  const again = renderChatScreen({ ss, groups: ROOMS, answer: () => new Promise(() => {}) });
+  again.pass(); again.flush(); again.pass();
+  assert.match(shownNow(again), /Addiction Recovery/, 'the per-church cache no longer remembers an adult in the church that answered');
 });

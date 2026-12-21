@@ -108,8 +108,25 @@
     return im ? (im.medium || im.small || im.large || '') : '';
   }
 
+  // SAFEGUARDING, FAIL-SAFE. An Address-Book contact is an adult UNLESS a date of birth puts them under 18 (a child held only in
+  // the Address Book used to import as an adult). This only ever ADDS a child flag: absent or unparseable DOB changes nothing
+  // here, and the per-row steward review in the import modal remains the human gate. The field name is UNVERIFIED (ChurchSuite's
+  // API docs were not retrievable), so several likely names are tried.
+  function dobIsMinor(r, ref) {
+    var raw = r && (r.date_of_birth || r.dob || r.birth_date || r.birthdate || r.birthday);
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(raw || ''));
+    if (!m) return false;
+    var age = ref.getUTCFullYear() - Number(m[1]);
+    var mo = Number(m[2]), d = Number(m[3]);
+    if (ref.getUTCMonth() + 1 < mo || (ref.getUTCMonth() + 1 === mo && ref.getUTCDate() < d)) age--;
+    return age < 18;
+  }
+
   async function toImportRows(people, options) {
     var transcode = options && options.transcode;
+    // `now` MUST default INSIDE this function: the modal calls toImportRows(people) with one argument.
+    var nowOpt = options && options.now;
+    var ref = (nowOpt != null) ? new Date(nowOpt) : new Date();
     var contacts = (people && people.contacts) || [], children = (people && people.children) || [];
     var rows = [], seen = {};
     // Children first: if the same person id appears in both modules the CHILD record wins (safer).
@@ -118,7 +135,7 @@
     var childKeys = {};
     children.forEach(function (c) { if (c && c.id != null) childKeys[String(c.id) + '|' + nameOf(c).toLowerCase()] = true; });
 
-    async function row(r, isChild) {
+    async function row(r, isChild, idKind) {
       var name = nameOf(r);
       if (!name) return null;
       var photo = '';
@@ -134,18 +151,18 @@
         name: name, isChild: isChild, about: '', photo: photo,
         safeguardChecked: false, // ChurchSuite exposes no DBS status via the API
         source: 'churchsuite',
-        externalId: 'cs:' + (isChild ? 'child' : 'contact') + ':' + String(r.id),
+        externalId: 'cs:' + (idKind || (isChild ? 'child' : 'contact')) + ':' + String(r.id),
       };
     }
 
     for (var i = 0; i < children.length; i++) {
-      var c = await row(children[i] || {}, true);
+      var c = await row(children[i] || {}, true, 'child');
       if (c && !seen[c.externalId]) { seen[c.externalId] = 1; rows.push(c); }
     }
     for (var j = 0; j < contacts.length; j++) {
       var k = contacts[j] || {};
       if (k.id != null && childKeys[String(k.id) + '|' + nameOf(k).toLowerCase()]) continue; // also in children module: keep child only
-      var a = await row(k, false);
+      var a = await row(k, dobIsMinor(k, ref), 'contact');
       if (a && !seen[a.externalId]) { seen[a.externalId] = 1; rows.push(a); }
     }
     return rows;

@@ -154,6 +154,32 @@ async function checkDedup(api) {
   assert.equal(clash.length, 2);
 }
 
+// v0.9.79 audit P2: a child held ONLY in the Address Book (no /children record) used to import as an adult, because DOB was
+// never read. Fail-safe: DOB under 18 => child; absent/unparseable DOB changes nothing (the steward's per-row review is the
+// backstop). The DOB field name is UNVERIFIED (docs were not retrievable), so the module tries several; `date_of_birth` is used here.
+async function checkDobChild(api) {
+  const NOW = '2026-12-21T12:00:00Z';
+  const kid = { id: 16, first_name: 'Mia', last_name: 'Young', date_of_birth: '2016-05-01' };
+  const adult = { id: 17, first_name: 'Ann', last_name: 'Old', date_of_birth: '1980-01-01' };
+  const junk = { id: 18, first_name: 'Jo', last_name: 'Junk', date_of_birth: 'not-a-date' };
+  const turns18Today = { id: 19, first_name: 'Eve', last_name: 'Eighteen', date_of_birth: '2008-12-21' };
+  const turns18Tomorrow = { id: 20, first_name: 'Sam', last_name: 'Seventeen', date_of_birth: '2008-12-22' };
+  const rows = await api.toImportRows({ contacts: [kid, adult, junk, turns18Today, turns18Tomorrow], children: [] }, { now: NOW });
+  const by = Object.fromEntries(rows.map((r) => [r.externalId, r]));
+  assert.equal(by['cs:contact:16'].isChild, true);        // id stays in the contact id-space, so it cannot collide with a children-module id
+  assert.equal(by['cs:contact:17'].isChild, false);
+  assert.equal(by['cs:contact:18'].isChild, false);       // unparseable never flags (and never clears: the steward reviews every row)
+  assert.equal(by['cs:contact:19'].isChild, false);       // 18 today
+  assert.equal(by['cs:contact:20'].isChild, true);        // 18 tomorrow
+  // production passes NO options: `now` must default inside the module. A DOB five years back is a child on any day this runs.
+  const y = new Date().getUTCFullYear() - 5;
+  const dflt = await api.toImportRows({ contacts: [{ id: 21, first_name: 'Tiny', last_name: 'Tim', date_of_birth: y + '-06-15' }], children: [] });
+  assert.equal(dflt[0].isChild, true);
+  // a children-module record is a child whatever DOB it carries
+  const k = await api.toImportRows({ contacts: [], children: [{ id: 22, first_name: 'No', last_name: 'Dob' }] }, { now: NOW });
+  assert.equal(k[0].isChild, true); assert.equal(k[0].externalId, 'cs:child:22');
+}
+
 // ---- tests on the shipped module ----------------------------------------------
 test('(a) getToken: Basic auth, grant_type, parses bearer + expiresIn', () => checkAuth(API));
 test('(a) getToken: failure message never carries the secret; blank creds refused', () => checkAuthFailureHidesSecret(API));
@@ -163,6 +189,7 @@ test('(d)(e) child/adult split is structural; name combine, formal_name fallback
 test('(f) photo = transcoded data URI for records with image, empty otherwise, never a raw URL', () => checkPhoto(API));
 test('(g) safeguardChecked is always false', () => checkSafeguard(API));
 test('(h) a person in both modules dedups to one child row; id clash alone does not', () => checkDedup(API));
+test('(i) an Address-Book contact under 18 by date of birth imports as a child; absent/unparseable DOB is not a flag', () => checkDobChild(API));
 
 // ---- scoped sabotage: each check must FAIL against its broken function --------
 const fails = async (check, api) => assert.rejects(() => check(api), undefined, 'sabotaged build should fail the check');
@@ -171,8 +198,11 @@ test('sabotage (a): getToken error echoes the secret', () => fails(checkAuthFail
 test('sabotage (a): scope dropped from getToken token request', () => fails(checkAuth, sabotage('getToken', '&scope=addressbook.read%20children.read%20smallgroups.read%20calendar.read', '')));
 test('sabotage (b): pagination stops after page 1', () => fails(checkPaging, sabotage('pageAll', 'b.pagination && b.pagination.next_page ? b.pagination.next_page : null', 'null')));
 test('sabotage (c): Retry-After ignored', () => fails(checkRetry429, sabotage('getJson', 'await wait(secs * 1000)', 'await wait(1)')));
-test('sabotage (d): children mapped as adults', () => fails(checkSplitAndNames, sabotage('toImportRows', 'var c = await row(children[i] || {}, true);', 'var c = await row(children[i] || {}, false);')));
+test('sabotage (d): children mapped as adults', () => fails(checkSplitAndNames, sabotage('toImportRows', 'var c = await row(children[i] || {}, true, \'child\');', 'var c = await row(children[i] || {}, false, \'child\');')));
 test('sabotage (e): nameless rows kept', () => fails(checkSplitAndNames, sabotage('row', 'if (!name) return null;', '')));
 test('sabotage (f): raw remote URL attached as photo', () => fails(checkPhoto, sabotage('row', "try { photo = (await transcode(url)) || ''; } catch (e) { photo = ''; }", 'photo = url;')));
 test('sabotage (g): safeguardChecked passes through', () => fails(checkSafeguard, sabotage('row', 'safeguardChecked: false,', 'safeguardChecked: r.safeguardChecked === true,')));
 test('sabotage (h): dedup removed', () => fails(checkDedup, sabotage('toImportRows', "if (k.id != null && childKeys[String(k.id) + '|' + nameOf(k).toLowerCase()]) continue;", '')));
+test('sabotage (i): the DOB is ignored when mapping contacts', () => fails(checkDobChild, sabotage('toImportRows', "row(k, dobIsMinor(k, ref), 'contact')", "row(k, false, 'contact')")));
+test('sabotage (i): the under-18 test is broken', () => fails(checkDobChild, sabotage('dobIsMinor', 'return age < 18;', 'return age < 0;')));
+test('sabotage (i): `now` stops defaulting inside the module', () => fails(checkDobChild, sabotage('toImportRows', ': new Date();', ': new Date(NaN);')));

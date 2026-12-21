@@ -30,6 +30,21 @@ function useIdentity() {
 //
 // Read/written in ONE place each so the location is stated once. window.MyData may not exist yet on a cold
 // first paint, so both fall back to the bare localStorage key rather than throwing.
+// THE "NOT A MINOR" ANSWER IS CACHED PER CHURCH AND ACCOUNT, NEVER GLOBALLY. It used to live under one key, so an adult
+// answer from church A (or from the previous person on a shared device) was the first frame in church B: a young person
+// saw link previews and adults-only rooms until the engine re-answered. No scope (no church npub, or no signed-in key)
+// means no cache, which means "assume a minor". The legacy un-scoped key is never read again.
+function _minorCacheKey(np) {
+  var me = ''; try { me = (window.Fellowship && window.Fellowship.myPubkey) || ''; } catch (e) {}
+  return (np && me) ? 't1.assumeMinor:' + np + ':' + me : null;
+}
+function _minorCacheGet(np) {
+  try { var k = _minorCacheKey(np); return k ? sessionStorage.getItem(k) !== 'false' : true; } catch (e) { return true; }
+}
+function _minorCacheSet(np, v) {
+  try { var k = _minorCacheKey(np); if (k) sessionStorage.setItem(k, String(!!v)); sessionStorage.removeItem('t1.assumeMinor'); } catch (e) {}
+}
+
 const CHATSEEN_KEY = 'data/chatseen';
 function readChatSeen() {
   try { if (window.MyData && window.MyData.getDoc) { const d = window.MyData.getDoc(CHATSEEN_KEY); if (d && typeof d === 'object') return d; } } catch (e) {}
@@ -410,7 +425,8 @@ function ChatScreen({ ctx }) {
   //
   // So ask the engine, which distinguishes "this church says they are not a child" from "we have not heard",
   // and remembers the answer. Start from what we already know so nothing flickers.
-  const [assumeMinor, setAssumeMinor] = React.useState(() => { try { return sessionStorage.getItem('t1.assumeMinor') !== 'false'; } catch (e) { return true; } });
+  const [minorAns, setMinorAns] = React.useState(null);   // { np, v }: the answer AND which church it is for
+  const assumeMinor = (minorAns && minorAns.np === (ctx.church && ctx.church.npub)) ? minorAns.v : _minorCacheGet(ctx.church && ctx.church.npub);
   // WHICH CHURCH has the engine answered for? Only the tour's Groups step reads it (data-tour-minor below): until
   // THIS church has answered, "not a child" is a guess, and the tour must not word the step on a guess (audit L3).
   // Keyed by npub, not a yes/no: this screen is not keyed by church, so a yes/no would carry the last church's
@@ -421,8 +437,8 @@ function ChatScreen({ ctx }) {
     const np = ctx.church && ctx.church.npub;
     if (!np || !(window.Fellowship && window.Fellowship.assumeMinor)) return;
     Promise.resolve(window.Fellowship.assumeMinor(np))
-      .then(v => { if (live) { setAssumeMinor(!!v); setMinorFor(np); try { sessionStorage.setItem('t1.assumeMinor', String(!!v)); } catch (e) {} } })
-      .catch(() => { if (live) { setAssumeMinor(true); setMinorFor(np); } });
+      .then(v => { if (live) { setMinorAns({ np: np, v: !!v }); setMinorFor(np); _minorCacheSet(np, v); } })
+      .catch(() => { if (live) { setMinorAns({ np: np, v: true }); setMinorFor(np); } });
     return () => { live = false; };
   }, [ctx.church && ctx.church.npub, ctx.safeguard && ctx.safeguard.clearanceKnown, ctx.safeguard && ctx.safeguard.isMinor]);
   const iAmMinor = !!(ctx.safeguard && ctx.safeguard.isMinor) || assumeMinor;
@@ -1939,14 +1955,15 @@ function GroupInfo({ group, open, onClose, ctx }) {
   // src/fellowship.src.js _assumeMinor). So ask the engine, which answers false when the church clears
   // nobody (→ the list simply shows), and true when safeguarding is in use and this member is unheard-of or
   // offline (→ assume a minor, fail safe). Start from what we already know so nothing flickers.
-  const [assumeMinor, setAssumeMinor] = useC(() => { try { return sessionStorage.getItem('t1.assumeMinor') !== 'false'; } catch (e) { return true; } });
+  const [minorAns, setMinorAns] = useC(null);   // { np, v }: the answer AND which church it is for
+  const assumeMinor = (minorAns && minorAns.np === (ctx.church && ctx.church.npub)) ? minorAns.v : _minorCacheGet(ctx.church && ctx.church.npub);
   useCE(() => {
     let live = true;
     const np = ctx.church && ctx.church.npub;
     if (!open || !np || !(FS && FS.assumeMinor)) return undefined;
     Promise.resolve(FS.assumeMinor(np))
-      .then(v => { if (live) { setAssumeMinor(!!v); try { sessionStorage.setItem('t1.assumeMinor', String(!!v)); } catch (e) {} } })
-      .catch(() => { if (live) setAssumeMinor(true); });
+      .then(v => { if (live) { setMinorAns({ np: np, v: !!v }); _minorCacheSet(np, v); } })
+      .catch(() => { if (live) setMinorAns({ np: np, v: true }); });
     return () => { live = false; };
   }, [open, ctx.church && ctx.church.npub, ctx.safeguard && ctx.safeguard.clearanceKnown, ctx.safeguard && ctx.safeguard.isMinor]);
   if (!group) return null;
@@ -3299,14 +3316,15 @@ function DMThread({ peer, open, onClose, ctx, docked }) {
   const [dmMenuFor, setDmMenuFor] = useC(null);   // which message has its three-dots menu open — mirrors `menuFor` in ChatRoom
   // LINK PREVIEWS ARE HIDDEN FROM A YOUNG PERSON (same reader derivation as ChatScreen: the engine's `assumeMinor`
   // answer, or this member's own confirmed minor flag). Fails safe: if the engine errors we ASSUME a minor.
-  const [dmAssumeMinor, setDmAssumeMinor] = useC(() => { try { return sessionStorage.getItem('t1.assumeMinor') !== 'false'; } catch (e) { return true; } });
+  const [dmMinorAns, setDmMinorAns] = useC(null);   // { np, v }: the answer AND which church it is for
+  const dmAssumeMinor = (dmMinorAns && dmMinorAns.np === (ctx && ctx.church && ctx.church.npub)) ? dmMinorAns.v : _minorCacheGet(ctx && ctx.church && ctx.church.npub);
   useCE(() => {
     let live = true;
     const np = ctx && ctx.church && ctx.church.npub, F = window.Fellowship;
     if (!open || !np || !(F && F.assumeMinor)) return undefined;
     Promise.resolve(F.assumeMinor(np))
-      .then(v => { if (live) { setDmAssumeMinor(!!v); try { sessionStorage.setItem('t1.assumeMinor', String(!!v)); } catch (e) {} } })
-      .catch(() => { if (live) setDmAssumeMinor(true); });
+      .then(v => { if (live) { setDmMinorAns({ np: np, v: !!v }); _minorCacheSet(np, v); } })
+      .catch(() => { if (live) setDmMinorAns({ np: np, v: true }); });
     return () => { live = false; };
   }, [open, ctx && ctx.church && ctx.church.npub, ctx && ctx.safeguard && ctx.safeguard.clearanceKnown, ctx && ctx.safeguard && ctx.safeguard.isMinor]);
   const iAmMinor = !!(ctx && ctx.safeguard && ctx.safeguard.isMinor) || dmAssumeMinor;
